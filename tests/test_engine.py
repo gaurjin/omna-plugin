@@ -745,6 +745,20 @@ REAL_FALSE_ALARMS = [
      [("menu", "PERSON"), ("pid", "PERSON"), ("old", "PERSON"), ("path", "PERSON"),
       ("filter", "PERSON"), ("release", "PERSON")]),
     ("Open omna.dev/admin/dashboard and check the IP column.", [("omna.dev/admin/dashboard", "PERSONAL_URL")]),
+    # #51 (client gate G23, 2026-11-23; recorded from omna-pii-mask 0.2.31): Claude Code
+    # reading command output. The scratchpad path masked as a value broke the next command.
+    ("omna: Mac: system proxy + certificate installed. Mac: VS Code wired too — Copilot Chat, Continue, "
+     "and similar extensions are masked. See src/omna_plugin/cli.py line 1302 and the sudo_rc key; "
+     "the pac file is http://127.0.0.1:7788/omna/proxy.pac. Output saved to /private/tmp/claude-501/"
+     "-Users-priyar-Developer-Omna-Labs/453c5f18-f8c8-4bb5-91ed-249b915a0566/scratchpad/log.json",
+     [("Mac", "PERSON"), ("Mac", "PERSON"), ("Chat", "ADDRESS"), ("Continue", "ADDRESS"), ("sudo_rc", "PERSON"),
+      ("http://", "PERSONAL_URL"), ("omna/proxy.pac", "PERSONAL_URL"),
+      ("private/tmp/claude-501/-Users-priyar", "PERSONAL_URL")]),
+    ("cd /var/folders/x7/k2lq9w0d5f1g_3h4j5k6l7m80000gn/T/claude-501/ && ls",
+     [("var/folders/x7/k2lq9w0d5f1g_3h4j5k6l7m80000gn/T/claude-501", "PERSONAL_URL")]),
+    ("listening on http://localhost:3000/api/health",
+     [("http://localhost:3000/api/health", "PERSONAL_URL")]),
+    ("see http://localhost:3000/", [("http://localhost:3000/", "PERSONAL_URL")]),
 ]
 
 
@@ -782,6 +796,21 @@ def test_technical_shapes_never_spare_a_value(home, monkeypatch):
         ("user menu_maria now", [("menu_maria", "PERSON")], "maria"),
         ("call MariaFilter now", [("MariaFilter", "PERSON")], "Maria"),
         ("it is engine.py:OWNER=maria now", [("engine.py:OWNER=maria", "PERSON")], "maria"),
+        # #51: a local address, a temp folder, a random id or the home folder
+        # written with dashes never spares a name or an email after it.
+        ("see http://localhost:3000/patients/maria-lopez", [("patients/maria-lopez", "PERSONAL_URL")], "maria"),
+        ("see http://127.0.0.1:7788/x?email=ana" + "@x.com", [("x?email=ana" + "@x.com", "PERSONAL_URL")], "ana"),
+        ("see http://maria:pw" + "@127.0.0.1/x", [("maria", "PERSON")], "maria"),
+        ("open /private/tmp/maria_lopez_cv.pdf", [("private/tmp/maria_lopez_cv.pdf", "PERSONAL_URL")], "maria"),
+        ("open /tmp/453c5f18-f8c8-4bb5-91ed-249b915a0566/maria.txt",
+         [("tmp/453c5f18-f8c8-4bb5-91ed-249b915a0566/maria.txt", "PERSONAL_URL")], "maria"),
+        ("in -Users-priyar-Maria-Lopez/x", [("-Users-priyar-Maria-Lopez", "PERSONAL_URL")], "Maria"),
+        ("in -Users-priyarmaria/x", [("-Users-priyarmaria", "PERSONAL_URL")], "maria"),
+        ("Chat with Maria later", [("Maria", "PERSON")], "Maria"),
+        ("Claude Dupont called", [("Claude", "PERSON")], "Claude"),
+        ("Claude called about the invoice", [("Claude", "PERSON")], "Claude"),
+        ("send it to claude tomorrow", [("claude", "PERSON")], "claude"),
+        ("Continue Ana now", [("Continue Ana", "PERSON")], "Ana"),
     ]
     for text, found, leaked in cases:
         assert leaked not in _catches(monkeypatch, text, found), text

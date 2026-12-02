@@ -1228,7 +1228,17 @@ on off is by full name names the of to in for and or with from as at it only all
 start stop restart worker ready step case cases file files folder list key type text line lines error
 result output input request response message messages process thread port host hosts cmd version
 versions number words word
+vs copilot chat continue sudo rc pac scratchpad health
 """.split())
+# #51 (client gate G23): places in command output that are made by the computer,
+# never typed by a person. A catch there is judged on what is left after them.
+# This Mac's own address, as a web address with nothing before the host.
+_LOCAL_URL = re.compile(r"((?:https?|wss?)://(?:localhost|127(?:\.\d{1,3}){3}|\[::1\]|0\.0\.0\.0)(?::\d{1,5})?)/?(.*)",
+                        re.I)
+# The Mac's temporary folders, and Claude Code's own folder inside them.
+_TEMP_ROOT = re.compile(r"^/?(?:private/)?(?:tmp|var/folders/\w{2}/\w+/T)(?:/|$)(?:claude-\d+(?:/|$))?")
+# A random id made by software (a UUID), never a person's value.
+_UUID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I)
 _VERSIONS = re.compile(r"v?\d{1,3}(?:\.\d{1,3}){1,3}(?:(?:/|,|->|→)v?\d{1,3}(?:\.\d{1,3}){1,3})*")
 _NUMBER_KINDS = frozenset({"PERSON", "ADDRESS", "LOCATION", "ORGANIZATION", "ORG"})
 
@@ -1264,8 +1274,19 @@ def _technical(text: str, a: int, b: int, entity, caught, homes) -> bool:
     path/code name made only of TECH_WORDS — never a value (#30)."""
     wa, wb = _word_around(text, a, b)
     word = text[wa:wb]
+    local = _LOCAL_URL.fullmatch(word) if entity in _NAME_KINDS else None
+    if local:
+        word = local.group(2)               # the rest is judged like any path
+        if b <= wa + local.end(1) or not word.strip("/"):   # only "http://127.0.0.1:7788/"
+            return True
     for h in homes:
         word = word.replace(h, "/")
+        # Claude Code names folders after the home path with dashes: "-Users-name-Developer".
+        word = re.sub(re.escape(h.replace("/", "-")) + r"(?=[-/]|$)", "/", word)
+    cut = _UUID.sub("/", _TEMP_ROOT.sub("/", word))
+    if cut != word and entity in _NAME_KINDS and not cut.strip("/-"):
+        return True                         # nothing but a temp folder / random id
+    word = cut
     if entity in _NAME_KINDS | {"NATIONAL_ID"} and _VERSIONS.fullmatch(word) and all(
             len(re.sub(r"\D", "", v)) <= 6 for v in re.split(r"/|,|->|→", word)):
         return True
