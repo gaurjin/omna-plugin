@@ -767,7 +767,8 @@ REAL_FALSE_ALARMS = [
     ('ok()   { echo "PASS  $1"; PASS=$((PASS+1)); }', [("PASS  $1", "GENERIC_SECRET"), ("PASS=$", "GENERIC_SECRET")]),
     ("API Error: SSL certificate verification failed (UNABLE_TO_VERIFY_LEAF_SIGNATURE).",
      [("UNABLE_TO_VERIFY_LEAF_SIGNATURE", "GENERIC_SECRET")]),
-    ("masked as EMAIL_3 and DIGITAL_1", [("EMAIL_3", "GENERIC_SECRET"), ("DIGITAL_1", "GENERIC_SECRET")]),
+    ("if (ALLOW_LIST_V_2) then", [("ALLOW_LIST_V_2", "GENERIC_SECRET")]),
+    ("TOKEN_BUDGET=4000", [("TOKEN_BUDGET", "GENERIC_SECRET")]),
     ("syntax OK\n== new G17, other:\nPASS  G17 no Keychain pop-up\nFAIL  G07", [("PASS", "PERSON"), ("FAIL", "PERSON")]),
 ]
 
@@ -831,6 +832,19 @@ def test_technical_shapes_never_spare_a_value(home, monkeypatch):
         ("pw HORSE_BATTERY_9X", [("HORSE_BATTERY_9X", "GENERIC_SECRET")], "HORSE_BATTERY_9X"),
         ("PASS=hunter2x9", [("PASS=hunter2x9", "GENERIC_SECRET")], "hunter2x9"),
         ("call T2 Maria", [("Maria", "PERSON")], "Maria"),
+        # Security review 2026-12-02 (before release): a secret word before it, or no code around it.
+        ("passphrase CORRECT_HORSE_BATTERY_STAPLE", [("CORRECT_HORSE_BATTERY_STAPLE", "GENERIC_SECRET")], "HORSE"),
+        ("my vault passphrase is PURPLE_MONKEY_DISHWASHER", [("PURPLE_MONKEY_DISHWASHER", "GENERIC_SECRET")], "MONKEY"),
+        ("the api secret is ABCD_EFGH_IJKL_42", [("ABCD_EFGH_IJKL_42", "GENERIC_SECRET")], "ABCD_EFGH"),
+        ("it is TIGER_SCOTT now", [("TIGER_SCOTT", "GENERIC_SECRET")], "TIGER_SCOTT"),
+        ("ADMIN_123", [("ADMIN_123", "GENERIC_SECRET")], "ADMIN_123"),
+        ("Steam Guard code 7KXQ2", [("7KXQ2", "GENERIC_SECRET")], "7KXQ2"),
+        ("use this recovery code: XK7P2", [("XK7P2", "GENERIC_SECRET")], "XK7P2"),
+        ("my pin: ab12", [("ab12", "GENERIC_SECRET")], "ab12"),
+        ("then India$1 was it", [("India$1", "GENERIC_SECRET")], "India$1"),
+        ("blob QUJD== end", [("QUJD==", "GENERIC_SECRET")], "QUJD"),
+        ("go $abc12 now", [("$abc12", "GENERIC_SECRET")], "abc12"),
+        ("nums 12 34 here", [("12 34", "GENERIC_SECRET")], "12 34"),
     ]
     for text, found, leaked in cases:
         assert leaked not in _catches(monkeypatch, text, found), text

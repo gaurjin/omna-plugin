@@ -1353,7 +1353,7 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
                 continue
             if _only_our_name(text[a:b], sp.get("entity")):
                 continue
-            if sp.get("layer") == "L3" and _code_not_secret(text[a:b], sp.get("entity")):
+            if sp.get("layer") == "L3" and _code_not_secret(text, a, b, sp.get("entity")):
                 continue
             if sp.get("layer") == "L3" and _technical(text, a, b, sp.get("entity"),
                                                      [c for c in caught if c != (a, b)], home_dirs):
@@ -1367,24 +1367,37 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
 
 
 # T2-10 (2026-12-02): the compact model read short codes ("T2", "PASS", "L3")
-# and constant names ("UNABLE_TO_VERIFY_LEAF_SIGNATURE", "EMAIL_3") as a
-# "generic secret" in Claude Code chats, and every copy was hidden. Shell bits
-# around a word ("PASS  $1", "OWNER=") are not part of it.
-_SHELL_BITS = re.compile(r"^(?:\s|[=$])+|(?:\s|=|\$\d?|\$\(+)+$")
+# and constant names ("UNABLE_TO_VERIFY_LEAF_SIGNATURE") as a "generic secret"
+# in Claude Code chats, and every copy was hidden. Narrowed after the security
+# review before release (2026-12-02): a passphrase in capitals with "_", or a
+# 5-character code after "code", went out. So a secret word just before the
+# catch always keeps it masked; a constant's name only counts inside code.
+_SECRET_WORD = re.compile(r"pass(?:word|phrase|wd|code)|\bp(?:w|wd|in)\b|secret|\bcode|\botp\b|token|\bkeys?\b"
+                          r"|recovery|backup|credential|vault|\b[25]fa\b|\bmfa\b|\bauth", re.I)
+# A shell bit glued to the word: "PASS  $1" (a space, then $1) and "OWNER=" / "PASS=$(".
+_SHELL_TAIL = re.compile(r"(?:\s+\$\d|=\$?\(*)$")
+_SHORT_CODE = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)?")
 _CONSTANT = re.compile(r"[A-Z]+(?:_[A-Z]+)*_(?:[A-Z]+|\d{1,3})")
 
 
-def _code_not_secret(value: str, entity) -> bool:
-    """A model (L3) "secret" that is provably no secret: under
-    ``disguise.MIN_LEN`` characters and not only digits (a short PIN stays
-    masked), or a constant's name — capitals joined by "_", at most a short
-    number at the end. A rule (L2) catch never comes here."""
+def _code_not_secret(text: str, a: int, b: int, entity) -> bool:
+    """A model (L3) "secret" that is provably no secret, judged only when no
+    secret word stands in the 40 characters before it: under
+    ``disguise.MIN_LEN`` letters and digits (only digits = a PIN: stays), or
+    a constant's name that sits in code — in brackets, or assigned with "=".
+    A rule (L2) catch never comes here."""
     if "SECRET" not in str(entity) and "PASSWORD" not in str(entity):
         return False
-    word = _SHELL_BITS.sub("", value)
-    if not word or (len(word) < disguise.MIN_LEN and not word.isdigit()):
+    if _SECRET_WORD.search(text[max(0, a - 40):a]):
+        return False
+    value = text[a:b]
+    word = _SHELL_TAIL.sub("", value)
+    if _SHORT_CODE.fullmatch(word) and len(word) < disguise.MIN_LEN and not word.isdigit():
         return True
-    return _CONSTANT.fullmatch(word) is not None
+    if not _CONSTANT.fullmatch(word):
+        return False
+    before, after = text[a - 1:a] if a else "", text[b:b + 1]
+    return (before, after) in (("(", ")"), ("[", "]"), ("{", "}"), ("`", "`")) or value != word or after == "="
 
 
 def _spans_in_chars(text: str, spans: list[dict]) -> list[dict]:
