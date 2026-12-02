@@ -1,0 +1,13 @@
+user: maria pass: Ab12x
+wifi pass Lkj92
+psw: Ab12x
+passw: Ab12x
+SSID HomeNet / Lkj92
+guest wifi: Lkj92
+router login admin/Ab12x
+my locker lock is Qz8Kp
+hey can you remember this for me, the password for the shared drive that we created last week is Kd93x
+Ab12x is my password
+Ab12x is the PIN for my card
+config(DB_PASSWORD_VALUE) where value is the password
+psk=Lkj92
