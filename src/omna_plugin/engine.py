@@ -1178,7 +1178,8 @@ def _secret_fingerprint(value: str) -> str:
 
 # Words the masking engine has flagged as a person's name that never are one
 # (client test 2026-11-21: "Wi-Fi" as PERSON, from a rule). Exact words only.
-NOT_NAMES = frozenset({"wi-fi", "wi\u2011fi", "wifi"})
+# T2-10: "PASS" / "FAIL" at the start of a test line, read as a name.
+NOT_NAMES = frozenset({"wi-fi", "wi\u2011fi", "wifi", "pass", "fail"})
 # Our own company name is never private (owner 2026-11-22, #31: "never mask
 # Omna in any case"). A catch made only of these words is dropped: "Omna",
 # "OMNA", "Omna's", "Omna Labs", "Omna for Chrome". A catch with any other
@@ -1352,6 +1353,8 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
                 continue
             if _only_our_name(text[a:b], sp.get("entity")):
                 continue
+            if sp.get("layer") == "L3" and _code_not_secret(text[a:b], sp.get("entity")):
+                continue
             if sp.get("layer") == "L3" and _technical(text, a, b, sp.get("entity"),
                                                      [c for c in caught if c != (a, b)], home_dirs):
                 continue
@@ -1361,6 +1364,27 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
     audit = raw.get("audit") or []
     return {**raw, "spans": [raw["spans"][i] for i in keep],
             "audit": [audit[i] for i in keep if i < len(audit)]}
+
+
+# T2-10 (2026-12-02): the compact model read short codes ("T2", "PASS", "L3")
+# and constant names ("UNABLE_TO_VERIFY_LEAF_SIGNATURE", "EMAIL_3") as a
+# "generic secret" in Claude Code chats, and every copy was hidden. Shell bits
+# around a word ("PASS  $1", "OWNER=") are not part of it.
+_SHELL_BITS = re.compile(r"^(?:\s|[=$])+|(?:\s|=|\$\d?|\$\(+)+$")
+_CONSTANT = re.compile(r"[A-Z]+(?:_[A-Z]+)*_(?:[A-Z]+|\d{1,3})")
+
+
+def _code_not_secret(value: str, entity) -> bool:
+    """A model (L3) "secret" that is provably no secret: under
+    ``disguise.MIN_LEN`` characters and not only digits (a short PIN stays
+    masked), or a constant's name — capitals joined by "_", at most a short
+    number at the end. A rule (L2) catch never comes here."""
+    if "SECRET" not in str(entity) and "PASSWORD" not in str(entity):
+        return False
+    word = _SHELL_BITS.sub("", value)
+    if not word or (len(word) < disguise.MIN_LEN and not word.isdigit()):
+        return True
+    return _CONSTANT.fullmatch(word) is not None
 
 
 def _spans_in_chars(text: str, spans: list[dict]) -> list[dict]:

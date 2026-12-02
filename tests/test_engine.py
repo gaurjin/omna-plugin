@@ -759,6 +759,16 @@ REAL_FALSE_ALARMS = [
     ("listening on http://localhost:3000/api/health",
      [("http://localhost:3000/api/health", "PERSONAL_URL")]),
     ("see http://localhost:3000/", [("http://localhost:3000/", "PERSONAL_URL")]),
+    # T2-10 (2026-12-02, recorded from omna-pii-mask 0.2.31 + the compact model): short
+    # codes and constant names read as a "generic secret" in Claude Code chats.
+    ('what is "fix T2-10". and then let\'s fix them...', [("T2", "GENERIC_SECRET")]),
+    ("Row T2-10 and L3 are open", [("T2-10", "GENERIC_SECRET"), ("L3", "GENERIC_SECRET")]),
+    ("PASS  G17 no Keychain pop-up; OWNER decision", [("PASS", "GENERIC_SECRET"), ("OWNER", "GENERIC_SECRET")]),
+    ('ok()   { echo "PASS  $1"; PASS=$((PASS+1)); }', [("PASS  $1", "GENERIC_SECRET"), ("PASS=$", "GENERIC_SECRET")]),
+    ("API Error: SSL certificate verification failed (UNABLE_TO_VERIFY_LEAF_SIGNATURE).",
+     [("UNABLE_TO_VERIFY_LEAF_SIGNATURE", "GENERIC_SECRET")]),
+    ("masked as EMAIL_3 and DIGITAL_1", [("EMAIL_3", "GENERIC_SECRET"), ("DIGITAL_1", "GENERIC_SECRET")]),
+    ("syntax OK\n== new G17, other:\nPASS  G17 no Keychain pop-up\nFAIL  G07", [("PASS", "PERSON"), ("FAIL", "PERSON")]),
 ]
 
 
@@ -811,6 +821,16 @@ def test_technical_shapes_never_spare_a_value(home, monkeypatch):
         ("Claude called about the invoice", [("Claude", "PERSON")], "Claude"),
         ("send it to claude tomorrow", [("claude", "PERSON")], "claude"),
         ("Continue Ana now", [("Continue Ana", "PERSON")], "Ana"),
+        # T2-10: a short code or a constant name is let through; a real secret never is.
+        ("my pin is 4821", [("4821", "GENERIC_SECRET")], "4821"),
+        ("token hunter2x9", [("hunter2x9", "GENERIC_SECRET")], "hunter2x9"),
+        ("use Xk9#qL2m here", [("Xk9#qL2m", "GENERIC_SECRET")], "Xk9#qL2m"),
+        ("key 7f3a9c2e1b4d0a8e", [("7f3a9c2e1b4d0a8e", "GENERIC_SECRET")], "7f3a9c2e1b4d0a8e"),
+        ("key AKIAIOSFODNN7EXAMPLE", [("AKIAIOSFODNN7EXAMPLE", "GENERIC_SECRET")], "AKIAIOSFODNN7EXAMPLE"),
+        ("pw SUPERSECRETPASSWORD", [("SUPERSECRETPASSWORD", "GENERIC_SECRET")], "SUPERSECRETPASSWORD"),
+        ("pw HORSE_BATTERY_9X", [("HORSE_BATTERY_9X", "GENERIC_SECRET")], "HORSE_BATTERY_9X"),
+        ("PASS=hunter2x9", [("PASS=hunter2x9", "GENERIC_SECRET")], "hunter2x9"),
+        ("call T2 Maria", [("Maria", "PERSON")], "Maria"),
     ]
     for text, found, leaked in cases:
         assert leaked not in _catches(monkeypatch, text, found), text
