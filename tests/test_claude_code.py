@@ -1,4 +1,5 @@
 import json
+import time
 
 from omna_plugin import claude_code, config
 
@@ -116,3 +117,73 @@ def test_a_users_own_certificate_file_is_never_overwritten(tmp_path):
     assert env["NODE_EXTRA_CA_CERTS"] == "/etc/corp-ca.pem" and "HTTPS_PROXY" not in env
     claude_code.uninstall(p)
     assert json.loads(p.read_text())["env"] == {"NODE_EXTRA_CA_CERTS": "/etc/corp-ca.pem"}
+
+
+def _record_blank_step(monkeypatch, p):
+    """What the file held while open chats were given time to take it (row 7)."""
+    seen = []
+    monkeypatch.setattr(time, "sleep", lambda s: seen.append(json.loads(p.read_text())))
+    return seen
+
+
+def test_uninstall_blanks_our_values_for_open_chats_before_deleting_them(tmp_path, monkeypatch):
+    # Row 7 (G28b, 2026-12-01): an open Claude Code chat never deletes a value
+    # that vanished from settings.json, so it kept Omna's dead proxy address.
+    # An empty value does reach it and means "no proxy" there.
+    p = tmp_path / "settings.json"
+    claude_code.init(p, system=True)
+    data = json.loads(p.read_text())
+    data["env"]["FOO"] = "bar"
+    p.write_text(json.dumps(data))
+    seen = _record_blank_step(monkeypatch, p)
+    claude_code.uninstall(p)
+    assert len(seen) == 1
+    assert seen[0]["env"] == {"FOO": "bar", claude_code.PROXY_KEY: "", claude_code.CA_KEY: ""}
+    assert json.loads(p.read_text())["env"] == {"FOO": "bar"}
+
+
+def test_uninstall_blanks_the_api_door_address_too(tmp_path, monkeypatch):
+    p = tmp_path / "settings.json"
+    claude_code.init(p)
+    seen = _record_blank_step(monkeypatch, p)
+    claude_code.uninstall(p)
+    assert seen[0]["env"] == {claude_code.ENV_KEY: ""}
+    assert json.loads(p.read_text()) == {}
+
+
+def test_nothing_of_ours_means_no_wait(tmp_path, monkeypatch):
+    p = tmp_path / "settings.json"
+    p.write_text(json.dumps({"env": {"HTTPS_PROXY": "http://corp:8080"}}))
+    seen = _record_blank_step(monkeypatch, p)
+    claude_code.uninstall(p)
+    claude_code.uninstall(tmp_path / "missing.json")
+    assert seen == [] and json.loads(p.read_text())["env"] == {"HTTPS_PROXY": "http://corp:8080"}
+
+
+def test_switching_doors_blanks_the_old_one_for_open_chats(tmp_path, monkeypatch):
+    p = tmp_path / "settings.json"
+    claude_code.init(p, system=True)
+    seen = _record_blank_step(monkeypatch, p)
+    claude_code.init(p)                                  # door off -> API door
+    assert seen[0]["env"][claude_code.PROXY_KEY] == "" and seen[0]["env"][claude_code.CA_KEY] == ""
+    env = json.loads(p.read_text())["env"]
+    assert claude_code.PROXY_KEY not in env and env[claude_code.ENV_KEY] == config.base_url()
+    seen.clear()
+    claude_code.init(p, system=True)                     # and back
+    assert seen[0]["env"][claude_code.ENV_KEY] == ""
+    assert claude_code.ENV_KEY not in json.loads(p.read_text())["env"]
+
+
+def test_ctrl_c_during_the_wait_still_leaves_the_clean_file(tmp_path, monkeypatch):
+    import pytest
+
+    p = tmp_path / "settings.json"
+    claude_code.init(p, system=True)
+
+    def interrupted(_s):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(time, "sleep", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        claude_code.uninstall(p)
+    assert json.loads(p.read_text()) == {}

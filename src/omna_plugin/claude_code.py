@@ -8,9 +8,11 @@ marked and reversible; ``uninstall`` removes only what ``init`` added.
 
 from __future__ import annotations
 
+import copy
 import json
 import shutil
 import sys
+import time
 from pathlib import Path
 
 from . import config
@@ -28,6 +30,35 @@ HOOK_MARK = "omna ensure"
 # Control works, and /v1/messages is masked and restored exactly as before
 # (verified live the same day). A proxy the person already set is never
 # overwritten: then the API door (ANTHROPIC_BASE_URL) is used, as before.
+
+
+# Row 7 (client gate G28b, 2026-12-01): a Claude Code chat that is already open
+# copies this file's ``env`` values into its own memory whenever the file
+# changes, but never DELETES one (2.1.334: ``Object.assign(process.env, ...)``).
+# Removing our line therefore left every open chat pointing at Omna's port after
+# Omna was gone: "api_retry ... unknown" until it gave up. An EMPTY value does
+# reach open chats and means "no proxy" / "default address" there. So a value of
+# ours is first set to "", open chats get OPEN_CHAT_WAIT_S to take it, and only
+# then is the line deleted; the file ends exactly as before Omna.
+# Measured live 2026-12-01 (Claude Code 2.1.334): waits of 0.05/0.5/1.0 s FAIL,
+# 1.5/2.0/2.5/3.0 s PASS (its file watcher waits ~1 s for the file to settle);
+# 5 s leaves room for a busy Mac. Live check: scripts/live/open_chat_after_uninstall.py.
+OPEN_CHAT_WAIT_S = 5.0
+
+
+def _write(path: Path, data: dict, dropped: list[str]) -> None:
+    """Write ``data``; if it drops env values of ours, blank them for open chats first."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if dropped:
+        interim = copy.deepcopy(data)
+        interim.setdefault("env", {}).update({k: "" for k in dropped})
+        path.write_text(json.dumps(interim, indent=2) + "\n")
+        try:
+            time.sleep(OPEN_CHAT_WAIT_S)
+        finally:   # Ctrl-C during the wait must not leave the blanks behind (reviewer 2026-12-01)
+            path.write_text(json.dumps(data, indent=2) + "\n")
+        return
+    path.write_text(json.dumps(data, indent=2) + "\n")
 
 
 def _door_url() -> str:
@@ -83,6 +114,7 @@ def init(path: Path, port: int = config.DEFAULT_PORT, system: bool = False) -> d
             shutil.copyfile(path, backup)
             changes["backup"] = str(backup)
     env = data.setdefault("env", {})
+    dropped = []
     # Anything the person set themselves wins: their own proxy (either
     # spelling) or their own certificate file (checker finding 2026-11-21).
     theirs = (env.get(PROXY_KEY) not in (None, _door_url())
@@ -93,12 +125,15 @@ def init(path: Path, port: int = config.DEFAULT_PORT, system: bool = False) -> d
         want = {PROXY_KEY: _door_url(), CA_KEY: _ca_path()}
         if _ours_base(env.get(ENV_KEY)):
             del env[ENV_KEY]
+            dropped.append(ENV_KEY)
             changes["env"] = True
     else:
         want = {ENV_KEY: config.base_url(port)}
         if env.get(PROXY_KEY) == _door_url():
             env.pop(PROXY_KEY, None)
-            env.pop(CA_KEY, None)
+            dropped.append(PROXY_KEY)
+            if env.pop(CA_KEY, None) is not None:
+                dropped.append(CA_KEY)
             changes["env"] = True
     for k, v in want.items():
         if env.get(k) != v:
@@ -110,8 +145,7 @@ def init(path: Path, port: int = config.DEFAULT_PORT, system: bool = False) -> d
     if not already:
         starts.append({"hooks": [{"type": "command", "command": _omna_command(), "timeout": 30}]})
         changes["hook"] = True
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n")
+    _write(path, data, dropped)
     return changes
 
 
@@ -126,14 +160,11 @@ def uninstall(path: Path) -> dict:
         return changes
     data = _load(path)
     env = data.get("env") or {}
-    if _ours_base(env.get(ENV_KEY)):
-        del env[ENV_KEY]
-        changes["env"] = True
-    if env.get(PROXY_KEY) == _door_url():
-        del env[PROXY_KEY]
-        changes["env"] = True
-    if env.get(CA_KEY) == _ca_path():
-        del env[CA_KEY]
+    dropped = [k for k, ours in ((ENV_KEY, _ours_base(env.get(ENV_KEY))),
+                                 (PROXY_KEY, env.get(PROXY_KEY) == _door_url()),
+                                 (CA_KEY, env.get(CA_KEY) == _ca_path())) if ours]
+    for k in dropped:
+        del env[k]
         changes["env"] = True
     if not env:
         data.pop("env", None)
@@ -154,7 +185,7 @@ def uninstall(path: Path) -> dict:
             hooks.pop("SessionStart", None)
         if not hooks:
             data.pop("hooks", None)
-    path.write_text(json.dumps(data, indent=2) + "\n")
+    _write(path, data, dropped)
     return changes
 
 

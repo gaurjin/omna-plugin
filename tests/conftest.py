@@ -68,3 +68,13 @@ def _never_touch_the_real_menu_bar_app(monkeypatch, tmp_path_factory):
     from omna_plugin.mac import app_bundle
 
     monkeypatch.setattr(app_bundle, "APP_PATH", tmp_path_factory.mktemp("apps") / "Omna Plugin.app")
+
+
+@pytest.fixture(autouse=True)
+def _no_wait_for_open_claude_chats(monkeypatch):
+    """Row 7: claude_code waits OPEN_CHAT_WAIT_S (5 s) so open Claude Code chats
+    take a blanked value before the line is deleted. No test chat is open;
+    tests that check the order record the in-between file themselves."""
+    from omna_plugin import claude_code
+
+    monkeypatch.setattr(claude_code, "OPEN_CHAT_WAIT_S", 0, raising=False)
