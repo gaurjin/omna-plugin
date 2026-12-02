@@ -816,3 +816,70 @@ def test_technical_shapes_never_spare_a_value(home, monkeypatch):
         assert leaked not in _catches(monkeypatch, text, found), text
 
 
+
+
+# T2-10 (2026-12-02): in Claude Code chats the compact model (L3) read short
+# codes ("T2", "L3", "G17", "T2-10") as a "generic secret", and "PASS"/"FAIL"
+# at a test line's start as a name. Plan (MASTER.md T2-10): an EXACT-shape
+# allowlist only — [A-Z]{1,2}\d{1,3}(-\d{1,3})? and the words PASS, FAIL,
+# OWNER — and every case from both security reviews stays masked.
+T2_10_FALSE_ALARMS = [
+    ('what is "fix T2-10". and then let\'s fix them...', [("T2", "GENERIC_SECRET")]),
+    ("Row T2-10 and L3 are open", [("T2-10", "GENERIC_SECRET"), ("L3", "GENERIC_SECRET")]),
+    ("PASS  G17 no Keychain pop-up; OWNER decision",
+     [("PASS", "GENERIC_SECRET"), ("G17", "GENERIC_SECRET"), ("OWNER", "GENERIC_SECRET")]),
+    ("syntax OK\n== new G17, other:\nPASS  G17 no Keychain pop-up\nFAIL  G07",
+     [("PASS", "PERSON"), ("FAIL", "PERSON")]),
+    ("PASS  G16 one\nPASS  G17 two\nFAIL  G18 three",
+     [("PASS", "GENERIC_SECRET"), ("PASS", "GENERIC_SECRET"), ("FAIL", "GENERIC_SECRET")]),
+]
+
+
+def test_t2_10_short_codes_and_test_words_are_not_masked(home, monkeypatch):
+    for text, found in T2_10_FALSE_ALARMS:
+        assert _catches(monkeypatch, text, found) == text, text
+
+
+def _t2_10_review_cases():
+    from pathlib import Path
+    rows = (Path(__file__).parent / "fixtures" / "t2_10_review_cases.tsv").read_text().splitlines()
+    return [tuple(r.split("\t")) for r in rows if r and not r.startswith("# ")]
+
+
+def test_t2_10_every_review_case_stays_masked(home, monkeypatch):
+    cases = _t2_10_review_cases()
+    assert len(cases) == 121
+    for text, value in cases:
+        for entity in ("GENERIC_SECRET", "PASSWORD"):
+            assert value not in _catches(monkeypatch, text, [(value, entity)]), text
+
+
+def test_t2_10_allowlist_shape_is_exact(home, monkeypatch):
+    # The allowed shape next to a secret word, or only part of a longer
+    # value, or a near miss of the shape: always stays masked.
+    cases = [
+        ("door code AB12, pls note", "AB12"), ("my pin is AB12", "AB12"), ("the code is T2", "T2"),
+        ("otp G17", "G17"), ("password: PASS", "PASS"), ("my password is OWNER", "OWNER"),
+        ("pin A1", "A1"), ("AB12 is the PIN for my card", "AB12"), ("Your verification: G17", "G17"),
+        ("DB_PASS=AB12", "AB12"), ("wifi: X9-12", "X9-12"), ("login AB123", "AB123"),
+        ("use AB12XQ now", "AB12"), ("use AB12!x now", "AB12"), ("use ab12 now", "ab12"),
+        ("use ABC12 now", "ABC12"), ("use AB1234 now", "AB1234"), ("use AB12-1234 now", "AB12-1234"),
+        ("use Pass now", "Pass"), ("use PASSED now", "PASSED"), ("use PASS1 now", "PASS1"),
+        ("use $AB12 now", "AB12"), ("use AB12$ now", "AB12"), ("use 12AB now", "12AB"),
+        # Fresh reviewer 2026-12-02: "PASS:" is a label; only ASCII digits count.
+        ("USER: admin PASS: AB123", "AB123"), ("USER: admin PASS = AB12", "AB12"),
+        ("use AB\u0661\u0662\u0663 now", "AB\u0661\u0662\u0663"), ("use AB\uff11\uff12 now", "AB\uff11\uff12"),
+    ]
+    for text, value in cases:
+        assert value not in _catches(monkeypatch, text, [(value, "GENERIC_SECRET")]), text
+
+
+def test_t2_10_rule_catches_are_never_let_through(home, monkeypatch):
+    # The allowlist only judges the smart model (L3); a rule (L2) catch stays.
+    from omna_plugin import smart as smart_models
+    text = "use AB12 now"
+    a = text.index("AB12")
+    fake = {"spans": [{"start": a, "end": a + 4, "entity": "GENERIC_SECRET", "layer": "L2",
+                       "token": "[GENERIC_SECRET_1]"}], "audit": []}
+    monkeypatch.setattr(smart_models, "mask", lambda t, sm, r=None: fake if t == text else {"spans": [], "audit": []})
+    assert "AB12" not in MaskingSession().mask_text(text).masked

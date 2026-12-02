@@ -1352,6 +1352,8 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
                 continue
             if _only_our_name(text[a:b], sp.get("entity")):
                 continue
+            if sp.get("layer") == "L3" and _work_code(text, a, b):
+                continue
             if sp.get("layer") == "L3" and _technical(text, a, b, sp.get("entity"),
                                                      [c for c in caught if c != (a, b)], home_dirs):
                 continue
@@ -1361,6 +1363,46 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
     audit = raw.get("audit") or []
     return {**raw, "spans": [raw["spans"][i] for i in keep],
             "audit": [audit[i] for i in keep if i < len(audit)]}
+
+
+# T2-10 (2026-12-02): the compact model read short codes ("T2", "L3", "G17",
+# "T2-10") as a "generic secret" and "PASS"/"FAIL" at a test line's start as a
+# name in Claude Code chats. Two broader tries leaked real short passwords and
+# codes in security review, so this is an EXACT-shape allowlist and nothing
+# broader (plan in MASTER.md). Constant names (UNABLE_TO_VERIFY_LEAF_SIGNATURE)
+# are deliberately NOT on it: a passphrase looks the same.
+_WORK_CODE = re.compile(r"[A-Z]{1,2}[0-9]{1,3}(?:-[0-9]{1,3})?|PASS|FAIL|OWNER")
+# A word that labels a secret, near the catch on either side ("door code AB12",
+# "AB12 is the PIN"): the catch then always stays masked. Over-matching here
+# only masks more.
+_SECRET_LABEL = re.compile(
+    r"(?<![a-z])(?:pass|pw|psw|psk|pin|secret|code|otp|one.?time|token|keys?\b|recovery|backup|credential"
+    r"|vault|2fa|mfa|auth|log.?in|sign.?in|verif|confirm|access|unlock|combo|combination|wi.?fi|ssid|lock"
+    r"|kennwort|contrase|mot de passe|seed|phrase|magic)", re.I)
+# The allowlisted words themselves are no label: test output has many "PASS"
+# lines. But "PASS:" / "PASS=" IS a label ("USER: admin PASS: AB123", review
+# 2026-12-02), so those stay for the label check.
+_WORK_WORD = re.compile(r"\b(?:PASS|FAIL|OWNER)\b(?!\s*[:=])")
+_WORD_EDGE = "\"'`([{<)]}>.,;:"
+
+
+def _work_code(text: str, a: int, b: int) -> bool:
+    """A model (L3) catch that is exactly a work code — the whole word around
+    it, not just part of a longer value — with no secret label within 40
+    characters on either side. A rule (L2) catch never comes here."""
+    while a < b and text[a].isspace():
+        a += 1
+    while b > a and text[b - 1].isspace():
+        b -= 1
+    s, e = a, b
+    while s > 0 and not text[s - 1].isspace():
+        s -= 1
+    while e < len(text) and not text[e].isspace():
+        e += 1
+    if not _WORK_CODE.fullmatch(text[s:e].strip(_WORD_EDGE)):
+        return False
+    near = _WORK_WORD.sub(" ", text[max(0, s - 40):s] + " " + text[e:e + 40])
+    return not _SECRET_LABEL.search(near)
 
 
 def _spans_in_chars(text: str, spans: list[dict]) -> list[dict]:
