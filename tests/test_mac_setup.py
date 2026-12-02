@@ -176,11 +176,17 @@ def test_revert_stops_the_daemon_subprocess_and_removes_both_launchd_agents(monk
     monkeypatch.setattr(setup.app_bundle, "disable_login_item", lambda: calls.append("disable_login_item"))
     monkeypatch.setattr(setup.app_bundle, "remove", lambda: calls.append("remove_app_bundle"))
     monkeypatch.setattr(setup, "remove_deep_redirector_app", lambda: calls.append("remove_deep_redirector_app"))
+    from omna_plugin import menubar
+    monkeypatch.setattr(menubar, "stop_other_menu_bars", lambda: calls.append("stop_menu_bars") or [])
 
     setup.revert()
 
     # (The look at the network settings is a read: is Omna's routing file still set?)
+    # Client test 2026-11-26 row 6: `omna uninstall` typed in Terminal left the
+    # menu bar running — and the menu bar restarts a stopped service. It must
+    # be closed FIRST, before the service is stopped.
     assert [c for c in calls if c[:2] != ("networksetup", "-getautoproxyurl")] == [
+        "stop_menu_bars",
         tuple(setup.config.self_command() + ["stop"]), launchd.LABEL, launchd.MENUBAR_LABEL,   # #34a: by full path
         "disable_login_item", "remove_app_bundle", "remove_deep_redirector_app",
     ]

@@ -115,6 +115,13 @@ def _points_at_omna(service: str) -> bool:
 def revert() -> dict:
     cert = config.ca_dir() / "mitmproxy-ca-cert.pem"
     services = netproxy.list_services(include_disabled=True)
+    # Client test 2026-11-26 row 6: `omna uninstall` typed in Terminal left the
+    # menu bar running. The menu bar restarts a stopped service, and the "off
+    # on purpose" note it checks lives in config.home(), deleted below — so it
+    # must be closed FIRST, and gone, before the service is stopped.
+    from .. import menubar
+    for mb_pid in menubar.stop_other_menu_bars() or []:
+        _wait_for_daemon_exit(mb_pid)
     # The daemon has no launchd job to bootout anymore; stop the supervised
     # subprocess directly so it doesn't keep running after uninstall. Read its
     # pid before stopping it (cmd_stop unlinks the pidfile immediately), then

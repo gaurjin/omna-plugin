@@ -412,17 +412,18 @@ _MENUBAR_CMD = re.compile(r"(?:/bin/omna|python\S*(?: -\S+)* -m omna_plugin\.cli
 _APP_MENUBAR = re.compile(r"\.app/Contents/MacOS/omna-menubar$")
 
 
-def stop_other_menu_bars() -> None:
+def stop_other_menu_bars() -> list[int]:
     """#35: close every OTHER Omna menu-bar process. An old one — still running
     from a tool folder an upgrade deleted — shows no icon and makes a click on
     the app (or `omna init`'s `open`) do nothing, because macOS only brings the
     running one forward. Only menu-bar processes are touched; the curl command
-    (plugin/proxy) service keeps running."""
+    (plugin/proxy) service keeps running. Returns the ids of the processes
+    asked to close, so a caller can wait for them."""
     try:
         out = getattr(subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True), "stdout", "")
         progs = getattr(subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, text=True), "stdout", "")
     except OSError:
-        return
+        return []
     # What program each process really is. A menu bar is always Python (or the
     # packaged `omna`) — never less, vim, grep or sh that merely shows the
     # words "omna menubar" (checker 2, 2026-11-21).
@@ -431,6 +432,7 @@ def stop_other_menu_bars() -> None:
         pid_s, _, prog = line.strip().partition(" ")
         program[pid_s] = prog.strip().rsplit("/", 1)[-1]
     me = os.getpid()
+    stopped = []
     for line in (out or "").splitlines():
         pid_s, _, command = line.strip().partition(" ")
         try:
@@ -443,8 +445,10 @@ def stop_other_menu_bars() -> None:
             continue
         try:
             os.kill(pid, signal.SIGTERM)
+            stopped.append(pid)
         except (ProcessLookupError, PermissionError):
             pass
+    return stopped
 
 
 def run(port: int = config.DEFAULT_PORT) -> int:
