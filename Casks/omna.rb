@@ -1,6 +1,6 @@
 cask "omna" do
-  version "1.5"
-  sha256 "836765db3e287ee61efd85fc6634eb67f29c2aa3f9d25a10b58155a49a8dbf62"
+  version "1.6"
+  sha256 "0b2bcbf6938347379e5fda54cfc741f69564551d4028317b1fc384a8e9fd2183"
 
   url "https://github.com/gaurjin/omna-plugin/releases/download/v#{version}/omna-#{version}-macos-arm64.zip",
       verified: "github.com/gaurjin/omna-plugin/"
