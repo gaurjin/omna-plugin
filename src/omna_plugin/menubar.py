@@ -60,9 +60,11 @@ def _health(port: int) -> dict | None:
 # Menu words (#44, client test 2026-11-22): plain words, the same as `omna
 # status` and Omna for Chrome use.
 REPORTS_LABEL = "Keep receipts on this Mac"
-RESTORE_LABEL = "Restore on reply (shield mode)"
-STYLE_LABEL = "Realistic stand-ins in browsers"
+RESTORE_LABEL = "Show my real details in AI replies (browsers)"
+STYLE_LABEL = "Use lifelike stand-ins (browsers)"
+LOGIN_LABEL = "Open Omna at login"
 QUIT_LABEL = "Hide this icon (Omna keeps masking)"
+PAUSE_LABEL = "Pause for 15 minutes"
 
 ROUTE_SECONDS = 30   # how often to re-read which network carries this Mac's internet
 _route_cache: dict = {"at": 0.0, "val": None}
@@ -443,51 +445,201 @@ def stop_other_menu_bars() -> list[int]:
     return stopped
 
 
-def run(port: int = config.DEFAULT_PORT) -> int:
+# --- The menu (issue 14, 2026-12-03 mock-ups) -------------------------------
+# Built from rows so the words and order are testable without a menu bar:
+#   ("panel", [(text, style), ...])   black status block (menuview.py)
+#   ("item", text, action, checked)   a line you click; checked = None or a key
+#   ("menu", text, [rows])            a submenu
+#   ("sep",)
+
+
+def _chrome_on(h: dict | None) -> bool:
+    last = (h or {}).get("extension_last_seen")
+    return bool(last and time.time() - last < 120)
+
+
+def _claude_code_on() -> bool:
+    from . import claude_code
+
+    try:
+        return claude_code.status(claude_code.settings_file("user"))["wired"]
+    except (SystemExit, OSError, KeyError):
+        return False
+
+
+def _open_report(port: int = config.DEFAULT_PORT) -> None:
+    subprocess.Popen(config.self_command() + ["dashboard", "--port", str(port)],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+KIND_WORDS = {
+    "EMAIL": "email address", "PHONE": "phone number", "PERSON": "name", "ADDRESS": "address",
+    "PERSONAL_URL": "profile link", "SSN": "ID number", "NATIONAL_ID": "ID number", "PASSPORT": "ID number",
+    "CREDIT_CARD": "card number", "BANK_ACCOUNT": "bank account", "DATE_OF_BIRTH": "date of birth",
+    "GENERIC_SECRET": "password or key", "PASSWORD": "password or key", "API_KEY": "password or key",
+}
+
+
+def _kind_words(kind: str, n: int) -> str:
+    one = KIND_WORDS.get(kind, "private detail")
+    many = {"address": "addresses", "password or key": "passwords or keys", "date of birth": "dates of birth"}.get(one, one + "s")
+    return f"{n} {one if n == 1 else many}"
+
+
+def _where(rec: dict) -> str:
+    from . import sites
+
+    if rec.get("door") == "api" or (rec.get("app") == "claude" and rec.get("host") == "api.anthropic.com"):
+        return "Claude Code"
+    if rec.get("door") == "chrome":
+        return "Chrome"
+    try:
+        return sites.site_of(str(rec.get("host") or "")) or str(rec.get("host") or "an AI app")
+    except Exception:  # noqa: BLE001
+        return str(rec.get("host") or "an AI app")
+
+
+def recent_hidden(n: int = 3, records=None) -> list[str]:
+    """The last ``n`` messages in which Omna hid something NEW today, newest
+    first: "10:11  Claude Code · 1 email address". A chat resends its history
+    every turn, so a detail already hidden earlier today is not shown again."""
+    from datetime import date
+
+    from . import receipts
+
+    today = date.today().isoformat()
+    recs = records if records is not None else receipts.tail(2000)
+    seen: set = set()
+    out: list[tuple[str, str]] = []
+    for r in recs:
+        if not str(r.get("ts", "")).startswith(today):
+            continue
+        new: dict[str, int] = {}
+        for f in r.get("finds") or []:
+            if not isinstance(f, dict):
+                continue
+            fps = f.get("fp") or []
+            fps = [fps] if isinstance(fps, str) else list(fps)
+            fresh = [x for x in fps if x not in seen]
+            seen.update(fresh)
+            k = str(f.get("entity") or "?")
+            if fresh:
+                new[k] = new.get(k, 0) + len(fresh)
+        if new:
+            what = ", ".join(_kind_words(k, v) for k, v in sorted(new.items(), key=lambda kv: -kv[1])[:2])
+            out.append((str(r["ts"])[11:16], f"{_where(r)} · {what}"))
+    return [f"{t}  {w}" for t, w in reversed(out[-n:])]
+
+
+def menu_view(h: dict | None, today: tuple[int, int] | None = None, route=None,
+              claude_code_on: bool = True) -> dict:
+    """What the menu says, in plain words — pure. {"on", "paused_min", "panel", "count"}."""
+    if not h or pause.masking_off():
+        left = pause.minutes_left()
+        if left is not None:
+            return {"on": False, "paused_min": left, "count": None, "panel": [
+                ("Omna is paused — nothing is hidden", "alert"),
+                (f"It turns back on by itself in {left} min", "text")]}
+        return {"on": False, "paused_min": None, "count": None, "panel": [
+            ("Omna is off — nothing is hidden", "alert"),
+            ("AI apps and websites see everything you send", "text")]}
+    _msgs, details = today or (0, 0)
+    doors = h.get("doors") or {}
+    count = f"{_plural(details, 'private detail')} hidden today"
+    panel = [("Omna is on", "title"), (count, "text")]
+    if not doors.get("system"):
+        panel.append(("Browsers and Mac AI apps are NOT covered (turned off)", "alert"))
+    elif route and not route[1]:
+        panel.append((f"Not covered on {route[0]} — run omna init", "alert"))
+    else:
+        panel.append((("Covers Claude Code, browsers and Mac AI apps" if claude_code_on
+                       else "Covers browsers and Mac AI apps"), "text"))
+    if h.get("masking") == "fast-smart-not-ready" and h.get("smart_failed"):
+        panel.append(("Names in sentences are NOT hidden — restart Omna", "alert"))
+    return {"on": True, "paused_min": None, "count": count, "panel": panel}
+
+
+SETTINGS_ROWS = [("item", LOGIN_LABEL, "login", "login"), ("item", REPORTS_LABEL, "reports", "reports"),
+                 ("item", RESTORE_LABEL, "restore", "restore"), ("item", STYLE_LABEL, "style", "style")]
+END_ROWS = [("item", QUIT_LABEL, "quit", None), ("item", "Uninstall Omna…", "uninstall", None)]
+
+
+def _pause_row(v: dict):
+    if v["on"]:
+        return ("item", PAUSE_LABEL, "pause", None)
+    return ("item", "Turn Omna back on now" if v["paused_min"] is not None else "Turn Omna on", "pause", None)
+
+
+def menu_rows(v: dict, recent: list[str]) -> list:
+    """Mock-up A, "status at a glance" (like the Mac's Wi-Fi menu): a black
+    status block, the two things a person does here (pause, see what was
+    hidden), the settings tucked into one submenu, then hide / uninstall."""
+    rows = [("panel", v["panel"]), ("sep",), _pause_row(v)]
+    if v["on"]:
+        rows.append(("item", "See what Omna hid today…", "report", None))
+    return rows + [("sep",), ("menu", "Settings", SETTINGS_ROWS), ("sep",)] + END_ROWS
+
+
+def _to_items(rows, actions: dict, checks: dict) -> list:
     import pystray
+
+    from . import menuview
+
+    out = []
+    for row in rows:
+        if row[0] == "sep":
+            out.append(pystray.Menu.SEPARATOR)
+        elif row[0] == "panel":
+            out.append(menuview.panel_item(*row[1]))
+        elif row[0] == "menu":
+            out.append(pystray.MenuItem(row[1], pystray.Menu(*_to_items(row[2], actions, checks))))
+        else:
+            _, text, act, chk = row[:4]
+            bold = len(row) > 4 and row[4] == "bold"
+            out.append(pystray.MenuItem(text, actions[act], default=bold,
+                                        checked=(lambda item, k=chk: checks[k]()) if chk else None))
+    return out
+
+
+def run(port: int = config.DEFAULT_PORT) -> int:
+    from . import menuview
 
     stop_other_menu_bars()          # #35: the newest menu bar wins
 
     # A pause survives this process being quit and reopened: it is on disk.
     st = pause.state()
     state = {"paused": bool(st and st["by"] == "menubar")}
+    seen = {"h": None}
+
+    def _login_on() -> bool:
+        if sys.platform != "darwin":
+            return False
+        from .mac import app_bundle
+
+        return app_bundle.login_item_enabled()
+
+    actions = {
+        "pause": lambda: _toggle_masking(seen["h"], state),
+        "report": lambda: _open_report(port),
+        "login": lambda: _toggle_login_item(),
+        "reports": lambda: _toggle_reports(),
+        "restore": lambda: _toggle_restore_browser(),
+        "style": lambda: _toggle_realistic_style(),
+        "uninstall": lambda icon: _confirm_and_uninstall(icon, state),
+        "quit": lambda icon: _quit(icon),
+    }
+    checks = {"login": _login_on, "reports": _reports_enabled,
+              "restore": _restore_browser, "style": _realistic_style}
 
     def menu_items():
-        h = _health(port)
+        h = seen["h"] = _health(port)
         # Only the saved answer here: this runs on the main thread, where a
         # slow networksetup would freeze the menu (review of #44).
-        lines = status_lines(h, today_counts(), _route_cache["val"]) if h else status_lines(h)
-        items = [pystray.MenuItem(lines[0], lambda: _toggle_masking(h, state), checked=lambda item: bool(h) and not pause.masking_off())]
-        items += [pystray.MenuItem(line, None, enabled=False) for line in lines[1:]]
-        items.append(pystray.Menu.SEPARATOR)
-        if sys.platform == "darwin":
-            from .mac import app_bundle
+        v = (menu_view(h, today_counts(), _route_cache["val"], _claude_code_on()) if h else menu_view(h))
+        return _to_items(menu_rows(v, recent_hidden() if v["on"] else []), actions, checks)
 
-            items.append(pystray.MenuItem(
-                "Launch at Login",
-                lambda: _toggle_login_item(),
-                checked=lambda item: app_bundle.login_item_enabled(),
-            ))
-        items.append(pystray.MenuItem(
-            REPORTS_LABEL,
-            lambda: _toggle_reports(),
-            checked=lambda item: _reports_enabled(),
-        ))
-        items.append(pystray.MenuItem(
-            RESTORE_LABEL,
-            lambda: _toggle_restore_browser(),
-            checked=lambda item: _restore_browser(),
-        ))
-        items.append(pystray.MenuItem(
-            STYLE_LABEL,
-            lambda: _toggle_realistic_style(),
-            checked=lambda item: _realistic_style(),
-        ))
-        items.append(pystray.MenuItem("Uninstall Omna…", lambda icon: _confirm_and_uninstall(icon, state)))
-        items.append(pystray.MenuItem(QUIT_LABEL, lambda icon: _quit(icon)))
-        return items
-
-    icon = pystray.Icon("omna", _icon_image(False), "Omna", menu=pystray.Menu(menu_items))
+    Icon = menuview.icon_class()
+    icon = Icon("omna", _icon_image(False), "Omna", menu=__import__("pystray").Menu(menu_items))
 
     icon.run(setup=lambda i: _setup(i, state, port))
     return 0
