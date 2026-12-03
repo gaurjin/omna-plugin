@@ -571,13 +571,19 @@ def _pause_row(v: dict):
 
 
 def menu_rows(v: dict, recent: list[str]) -> list:
-    """Mock-up A, "status at a glance" (like the Mac's Wi-Fi menu): a black
-    status block, the two things a person does here (pause, see what was
-    hidden), the settings tucked into one submenu, then hide / uninstall."""
-    rows = [("panel", v["panel"]), ("sep",), _pause_row(v)]
+    """Mock-up C, "one short list" (like Amphetamine or the old Omna Mac app):
+    only ordinary Mac menu lines, no drawn block and no submenus — the bold
+    top line says on/paused and does the obvious thing, the 4 settings are
+    visible right away."""
     if v["on"]:
-        rows.append(("item", "See what Omna hid today…", "report", None))
-    return rows + [("sep",), ("menu", "Settings", SETTINGS_ROWS), ("sep",)] + END_ROWS
+        rows = [("item", f"Omna is on · {v['count']}", "report", None, "bold"),
+                ("item", PAUSE_LABEL, "pause", None)]
+        rows += [("item", t, "report", None) for t, style in v["panel"] if style == "alert"]
+    else:
+        when = f" (back on by itself in {v['paused_min']} min)" if v["paused_min"] is not None else ""
+        rows = [("item", ("Omna is paused" if when else "Omna is off") + " — nothing is hidden" + when, "pause", None, "bold"),
+                _pause_row(v)]
+    return rows + [("sep",)] + SETTINGS_ROWS + [("sep",)] + END_ROWS
 
 
 def _to_items(rows, actions: dict, checks: dict) -> list:
