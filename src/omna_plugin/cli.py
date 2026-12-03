@@ -472,7 +472,7 @@ def cmd_stop(a) -> int:
     except ProcessLookupError:
         pass
     p.unlink(missing_ok=True)
-    print("omna: stopped — browsers and desktop apps now go to the AI UNMASKED; coding tools cannot connect. `omna start -d` to protect again")
+    print("omna: stopped — browsers, desktop apps and Claude Code now go to the AI UNMASKED; other coding tools cannot connect. `omna start -d` to protect again")
     return 0
 
 
@@ -1224,8 +1224,8 @@ def cmd_style(a) -> int:
     print("      looked real would be the worst thing Omna could hand you.")
     if not pol.restore_browser:
         print("\nomna: restore in the browser is OFF, so YOU will read the fake values")
-        print("      too, and they will look real to you. Turn on \"Restore on reply")
-        print("      (shield mode)\" in the menu bar if that is not what you want.")
+        print("      too, and they will look real to you. Turn on \"Show real values")
+        print("      in AI replies (browsers)\" in the menu bar (Settings) if that is not what you want.")
     return 0
 
 

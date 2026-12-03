@@ -115,6 +115,7 @@ def init(path: Path, port: int = config.DEFAULT_PORT, system: bool = False) -> d
             changes["backup"] = str(backup)
     env = data.setdefault("env", {})
     dropped = []
+    _forget_pause_blanks(path, env)
     # Anything the person set themselves wins: their own proxy (either
     # spelling) or their own certificate file (checker finding 2026-11-21).
     theirs = (env.get(PROXY_KEY) not in (None, _door_url())
@@ -166,6 +167,8 @@ def uninstall(path: Path) -> dict:
     for k in dropped:
         del env[k]
         changes["env"] = True
+    if _forget_pause_blanks(path, env):
+        changes["env"] = True
     if not env:
         data.pop("env", None)
     hooks = data.get("hooks") or {}
@@ -193,10 +196,106 @@ def status(path: Path) -> dict:
     data = _load(path) if path.exists() else {}
     env = data.get("env") or {}
     starts = (data.get("hooks") or {}).get("SessionStart") or []
+    paused = any(env.get(k) == "" for k in _stash().get(str(path), {}))
     return {
         "file": str(path),
         "base_url": env.get(ENV_KEY),
         "via_system": env.get(PROXY_KEY) == _door_url(),
-        "wired": _ours_base(env.get(ENV_KEY)) or env.get(PROXY_KEY) == _door_url(),
+        "wired": _ours_base(env.get(ENV_KEY)) or env.get(PROXY_KEY) == _door_url() or paused,
+        "paused": paused,
         "hook": any(_is_ours(h) for e in starts for h in e.get("hooks", [])),
     }
+
+
+# Issue 16 (owner 2026-12-02): a Pause (or `omna stop`) stops the proxy, but
+# Claude Code was still told to use it, so the chat could not send until
+# Resume. Browsers have the PAC's DIRECT fallback; Claude Code had none. So
+# while protection is off on purpose, OUR values are blanked — an open chat
+# takes a blank as "no proxy" / "default address" (row 7 above) — and put back
+# when protection comes on. Only a value that is still ours is blanked, and
+# only a blank that is still blank is refilled: a change the person made
+# during the pause wins. pause.py calls these; a failure never blocks a pause.
+def _stash_path() -> Path:
+    return config.home() / "claude-paused.json"
+
+
+def _stash() -> dict:
+    """{settings file: {key: the value Omna blanked}} while paused."""
+    try:
+        data = json.loads(_stash_path().read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {p: v for p, v in data.items() if isinstance(v, dict)}
+
+
+def _save_stash(stash: dict) -> None:
+    if stash:
+        config.ensure_home()
+        _stash_path().write_text(json.dumps(stash))
+    else:
+        _stash_path().unlink(missing_ok=True)
+
+
+def _read_quietly(path: Path) -> dict | None:
+    try:
+        data = json.loads(path.read_text() or "{}")
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) and isinstance(data.get("env"), dict) else None
+
+
+def pause_wiring(path: Path | None = None) -> list[str]:
+    """Blank Omna's own Claude Code values. Returns the keys blanked."""
+    path = path or settings_file()
+    data = _read_quietly(path)
+    if data is None:
+        return []
+    env = data["env"]
+    # Only Omna's own ports (reviewer 2026-12-03: a person's own local
+    # gateway on 127.0.0.1:4000 is theirs, never ours to blank).
+    ours = {k: env[k] for k, mine in ((ENV_KEY, env.get(ENV_KEY) == config.base_url()),
+                                      (PROXY_KEY, env.get(PROXY_KEY) == _door_url())) if mine}
+    if not ours:
+        return []
+    stash = _stash()
+    stash[str(path)] = {**stash.get(str(path), {}), **ours}
+    _save_stash(stash)                    # first: a crash after it can still be undone
+    env.update({k: "" for k in ours})
+    path.write_text(json.dumps(data, indent=2) + "\n")
+    return sorted(ours)
+
+
+def resume_wiring() -> list[str]:
+    """Put back every value pause_wiring blanked that is still blank."""
+    back, left = [], {}
+    for p, vals in _stash().items():
+        path = Path(p)
+        data = _read_quietly(path)
+        if data is None:
+            # Unreadable right now (half written?): keep the note so the next
+            # resume or start still puts it back (reviewer 2026-12-03).
+            left[p] = vals
+            continue
+        env = data["env"]
+        put = {k: v for k, v in vals.items() if env.get(k) == "" and isinstance(v, str)}
+        if put:
+            env.update(put)
+            path.write_text(json.dumps(data, indent=2) + "\n")
+            back += sorted(put)
+    _save_stash(left)
+    return back
+
+
+def _forget_pause_blanks(path: Path, env: dict) -> bool:
+    """init/uninstall during a pause: drop this file's blanks and its stash entry."""
+    stash = _stash()
+    vals = stash.pop(str(path), None)
+    if vals is None:
+        return False
+    _save_stash(stash)
+    gone = [k for k in vals if env.get(k) == ""]
+    for k in gone:
+        del env[k]
+    return bool(gone)

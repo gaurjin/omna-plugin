@@ -7,48 +7,65 @@ from omna_plugin.mac import app_bundle, launchd
 SELF = __import__('omna_plugin.config', fromlist=['x']).self_command()   # how the menu bar runs omna (#34)
 
 
-def test_status_lines_not_running(tmp_path, monkeypatch):
+def test_menu_when_off(tmp_path, monkeypatch):
     monkeypatch.setenv("OMNA_HOME", str(tmp_path))
-    assert menubar.status_lines(None) == ["Omna: OFF — NOT masking · click to resume",
-                                          "Browsers and desktop apps go to the AI UNMASKED",
-                                          "omna start -d (or click above)"]
+    m = menubar.menu_model(None)
+    assert m["title"] == "Omna is OFF — AI sees everything"
+    assert m["action"] == "Turn Omna back on" and m["count"] is None and m["protects"] == []
 
 
-# #44 (client test 2026-11-22): the menu bar said 0 / 0 / 0 while hundreds of
-# messages went through the Mac-wide door, and "every app" while Wi-Fi was not
-# routed through Omna. It now shows the same Today line as `omna status`.
+# #44 (client test 2026-11-22) + issue 19 (owner 2026-12-03): the same Today
+# number as `omna status`; every line clickable; plain words.
 
-def test_status_lines_show_todays_messages_and_details_like_omna_status():
-    h = {"doors": {"api": True, "system": True}, "requests_this_run": 0}
-    lines = menubar.status_lines(h, today=(312, 41), route=("Wi-Fi", True))
-    assert lines[0] == "Omna: ON · click to pause"
-    assert lines[1] == "Today: 312 messages to AI · 41 private details hidden"
-    assert lines[2] == "Mac apps: protected (Claude, ChatGPT and other AI apps)"
-    assert not any("tokenized" in l or "off the wire" in l or "this session" in l or "overhead" in l for l in lines)
-
-
-def test_status_lines_one_message_reads_as_one():
-    lines = menubar.status_lines({"doors": {"system": True}}, today=(1, 1), route=("Wi-Fi", True))
-    assert lines[1] == "Today: 1 message to AI · 1 private detail hidden"
+def test_menu_when_everything_is_protected():
+    h = {"doors": {"api": True, "system": True}, "masking": "smart"}
+    m = menubar.menu_model(h, today=(312, 41), route=("Wi-Fi", True), claude_code_on=True, chrome_on=True)
+    assert m["title"] == "Omna is protecting you"
+    assert m["count"] == "41 private details hidden today · see report"
+    assert m["action"] == "Pause for 15 minutes"
+    assert m["protects"] == [(True, "Claude Code"), (True, "Chrome"), (True, "Claude, ChatGPT and other Mac AI apps")]
 
 
-def test_status_lines_never_say_protected_when_wifi_is_not_routed():
-    lines = menubar.status_lines({"doors": {"system": True}}, today=(0, 0), route=("Wi-Fi", False))
-    assert lines[2] == "Mac apps: NOT protected on Wi-Fi — run omna init"
-    assert not any("every app" in l for l in lines)
+def test_menu_one_detail_reads_as_one():
+    m = menubar.menu_model({"doors": {"system": True}}, today=(1, 1), route=("Wi-Fi", True))
+    assert m["count"].startswith("1 private detail hidden today")
 
 
-def test_status_lines_mac_wide_door_off():
-    lines = menubar.status_lines({"doors": {"api": True, "system": False}}, today=(0, 0), route=("Wi-Fi", True))
-    assert lines[2] == "Mac apps: turned off — desktop AI apps go unmasked"
+def test_menu_never_says_protected_when_wifi_is_not_routed():
+    m = menubar.menu_model({"doors": {"system": True}}, today=(0, 0), route=("Wi-Fi", False))
+    assert m["title"] == "Omna is on — Mac AI apps NOT protected"
+    assert (False, "Mac AI apps — NOT protected on Wi-Fi (run omna init)") in m["protects"]
 
 
-def test_status_lines_missing_doors_key_does_not_crash():
-    assert menubar.status_lines({"requests_this_run": 1}) == [
-        "Omna: ON · click to pause",
-        "Today: 0 messages to AI · 0 private details hidden",
-        "Mac apps: turned off — desktop AI apps go unmasked",
-    ]
+def test_menu_mac_wide_door_off_and_claude_code_not_set_up():
+    m = menubar.menu_model({"doors": {"api": True, "system": False}}, today=(0, 0), route=("Wi-Fi", True),
+                           claude_code_on=False)
+    assert m["title"] == "Omna is on — Claude Code, Mac AI apps NOT protected"
+
+
+def test_menu_chrome_without_the_extension_is_no_warning():
+    m = menubar.menu_model({"doors": {"system": True}}, today=(0, 0), route=("Wi-Fi", True), chrome_on=False)
+    assert m["title"] == "Omna is protecting you"
+    assert (False, "Chrome — Omna for Chrome not connected") in m["protects"]
+
+
+def test_menu_says_when_the_smart_model_is_not_working():
+    m = menubar.menu_model({"doors": {"system": True}, "masking": "fast-smart-not-ready", "smart_failed": "x"},
+                           today=(0, 0), route=("Wi-Fi", True), chrome_on=True)
+    assert m["title"] == "Omna is on — Names in sentences NOT protected"
+
+
+def test_menu_missing_doors_key_does_not_crash():
+    assert menubar.menu_model({"requests_this_run": 1})["title"] == "Omna is on — Mac AI apps NOT protected"
+
+
+def test_menu_has_no_technical_words():
+    h = {"doors": {"system": True}, "masking": "smart"}
+    words = [menubar.LOGIN_LABEL, menubar.REPORTS_LABEL, menubar.RESTORE_LABEL, menubar.STYLE_LABEL,
+             menubar.QUIT_LABEL, menubar.PAUSE_LABEL, *menubar.menu_model(h, (0, 0), ("Wi-Fi", True)).values()]
+    text = str(words).lower()
+    for bad in ("shield", "stand-in", "on-device", "rules", "receipt", "masking:"):
+        assert bad not in text, bad
 
 
 def test_today_counts_come_from_the_receipts_of_both_doors(tmp_path, monkeypatch):
@@ -72,10 +89,11 @@ def test_today_counts_come_from_the_receipts_of_both_doors(tmp_path, monkeypatch
 
 
 def test_menu_words_are_plain():
-    assert menubar.REPORTS_LABEL == "Keep receipts on this Mac"
-    assert menubar.STYLE_LABEL == "Realistic stand-ins in browsers"
-    assert menubar.QUIT_LABEL == "Hide this icon (Omna keeps masking)"
-    assert menubar.RESTORE_LABEL == "Restore on reply (shield mode)"
+    assert menubar.LOGIN_LABEL == "Start Omna when the Mac starts"
+    assert menubar.REPORTS_LABEL == "Keep a record on this Mac"
+    assert menubar.RESTORE_LABEL == "Show real values in AI replies (browsers)"
+    assert menubar.STYLE_LABEL == "Use realistic fake values in browsers"
+    assert menubar.QUIT_LABEL == "Hide this icon (Omna keeps working)"
 
 
 def test_icon_image_size_and_mode():
@@ -609,3 +627,54 @@ def test_today_counts_one_message_per_send_with_omna_for_chrome_and_the_mac_wide
     assert counts([send()]) == (1, 0)                                                   # nothing hidden
     assert counts([chrome("f6eb6eef67ee8435"), chrome("1fa40ec3ebc4a7c4"), send()]) == (1, 2)   # 2 hides, 1 send
     assert counts([send([find("0123456789abcdef")])]) == (1, 1)                         # no extension
+
+
+# Issue 19 reviewer 2026-12-03: what each line DOES, from the real menu_items().
+def _built_menu(monkeypatch, health):
+    import pystray
+    cap, calls = {}, []
+
+    class FakeIcon:
+        def __init__(self, name, image, title, menu): cap["menu"] = menu
+        def run(self, setup=None): pass
+
+    monkeypatch.setattr(pystray, "Icon", FakeIcon)
+    monkeypatch.setattr(menubar, "stop_other_menu_bars", lambda: [])
+    monkeypatch.setattr(menubar, "_health", lambda port: health)
+    monkeypatch.setattr(menubar, "today_counts", lambda: (3, 2))
+    monkeypatch.setattr(menubar, "_claude_code_on", lambda: True)
+    monkeypatch.setattr(menubar, "_toggle_masking", lambda h, state: calls.append(("toggle", bool(h))))
+    monkeypatch.setattr(menubar.subprocess, "Popen", lambda cmd, **k: calls.append(("popen", cmd)))
+    menubar.run(port=7799)
+    return list(cap["menu"].items), calls
+
+
+def test_menu_lines_do_what_they_say(monkeypatch, tmp_path):
+    import pystray
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    items, calls = _built_menu(monkeypatch, {"doors": {"system": True}})
+    real = [i for i in items if i is not pystray.Menu.SEPARATOR]
+    assert all(i.enabled for i in real)                  # nothing greyed out
+    title, count, pause_line = real[0], real[1], real[2]
+    title(None); count(None)
+    assert calls[0][0] == "popen" and calls[0][1][-3:] == ["dashboard", "--port", "7799"]
+    pause_line(None)
+    assert calls[-1] == ("toggle", True)
+    names = [i.text for i in real]
+    assert names[3:5] == ["What Omna protects", "Settings"] and real[3].submenu and real[4].submenu
+    assert [bool(i.checked) for i in real[3].submenu.items] == [True, False, True]   # Chrome off; Wi-Fi not checked yet = as before
+
+
+def test_paused_menu_turns_omna_back_on(monkeypatch, tmp_path):
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    items, calls = _built_menu(monkeypatch, None)
+    assert items[0].text == "Omna is OFF — AI sees everything"
+    items[0](None)
+    assert calls == [("toggle", False)]
+
+
+def test_a_model_still_loading_is_no_warning_on_top():
+    m = menubar.menu_model({"doors": {"system": True}, "masking": "fast-smart-not-ready"},
+                           today=(0, 0), route=("Wi-Fi", True))
+    assert m["title"] == "Omna is protecting you"
+    assert (False, "Names in sentences — still loading") in m["protects"]

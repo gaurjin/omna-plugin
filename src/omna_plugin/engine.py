@@ -1178,7 +1178,8 @@ def _secret_fingerprint(value: str) -> str:
 
 # Words the masking engine has flagged as a person's name that never are one
 # (client test 2026-11-21: "Wi-Fi" as PERSON, from a rule). Exact words only.
-NOT_NAMES = frozenset({"wi-fi", "wi\u2011fi", "wifi"})
+# "Claude-Session:" is a git commit line Claude Code writes (issue 14, 2026-12-02).
+NOT_NAMES = frozenset({"wi-fi", "wi\u2011fi", "wifi", "claude-session"})
 # Our own company name is never private (owner 2026-11-22, #31: "never mask
 # Omna in any case"). A catch made only of these words is dropped: "Omna",
 # "OMNA", "Omna's", "Omna Labs", "Omna for Chrome". A catch with any other
@@ -1229,6 +1230,7 @@ start stop restart worker ready step case cases file files folder list key type 
 result output input request response message messages process thread port host hosts cmd version
 versions number words word
 vs copilot chat continue sudo rc pac scratchpad health
+content ui background popup tooltip highlighter component components types hooks
 """.split())
 # #51 (client gate G23): places in command output that are made by the computer,
 # never typed by a person. A catch there is judged on what is left after them.
@@ -1241,6 +1243,7 @@ _TEMP_ROOT = re.compile(r"^/?(?:private/)?(?:tmp|var/folders/\w{2}/\w+/T)(?:/|$)
 _UUID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I)
 _VERSIONS = re.compile(r"v?\d{1,3}(?:\.\d{1,3}){1,3}(?:(?:/|,|->|→)v?\d{1,3}(?:\.\d{1,3}){1,3})*")
 _NUMBER_KINDS = frozenset({"PERSON", "ADDRESS", "LOCATION", "ORGANIZATION", "ORG"})
+_LINE_NUMBER = re.compile(r"(.+?\.[A-Za-z0-9]{1,6}):\d{1,7}(?::\d{1,5})?(?::|$)")
 
 
 def _word_around(text: str, a: int, b: int) -> tuple[int, int]:
@@ -1287,6 +1290,11 @@ def _technical(text: str, a: int, b: int, entity, caught, homes) -> bool:
     if cut != word and entity in _NAME_KINDS and not cut.strip("/-"):
         return True                         # nothing but a temp folder / random id
     word = cut
+    # grep and compiler output: "src/x/cli.py:886:" (issue 14). Only a file name
+    # with an ending, and only when the catch stops before the text after it.
+    line_no = _LINE_NUMBER.match(word)
+    if line_no and b <= wa + line_no.end():
+        word = line_no.group(1)
     if entity in _NAME_KINDS | {"NATIONAL_ID"} and _VERSIONS.fullmatch(word) and all(
             len(re.sub(r"\D", "", v)) <= 6 for v in re.split(r"/|,|->|→", word)):
         return True
@@ -1352,7 +1360,9 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
                 continue
             if _only_our_name(text[a:b], sp.get("entity")):
                 continue
-            if sp.get("layer") == "L3" and (_work_code(text, a, b) or _known_not_value(text, a, b, sp.get("entity"))):
+            if sp.get("layer") == "L3" and (_work_code(text, a, b) or _known_not_value(text, a, b, sp.get("entity"))
+                                            or _public_page(text, a, b, sp.get("entity"))
+                                            or _code_name(text, a, b, sp.get("entity"))):
                 continue
             if sp.get("layer") == "L3" and _technical(text, a, b, sp.get("entity"),
                                                      [c for c in caught if c != (a, b)], home_dirs):
@@ -1400,7 +1410,11 @@ def _work_code(text: str, a: int, b: int) -> bool:
         s -= 1
     while e < len(text) and not text[e].isspace():
         e += 1
-    if not _WORK_CODE.fullmatch(text[s:e].strip(_WORD_EDGE)):
+    # Issue 15: a "?" or "!" right after the catch ends the sentence ("What is
+    # T2-12?") — but only when the model left it out of its catch ("AB12!" stays).
+    tail = text[b:e]
+    end = b if tail and all(c in _WORD_EDGE + "?!" for c in tail) else e
+    if not _WORK_CODE.fullmatch(text[s:end].strip(_WORD_EDGE)):
         return False
     near = _WORK_WORD.sub(" ", text[max(0, s - 40):s] + " " + text[e:e + 40])
     return not _SECRET_LABEL.search(near)
@@ -1424,6 +1438,94 @@ def _known_not_value(text: str, a: int, b: int, entity) -> bool:
     a, b = text.index(seg, a), text.index(seg, a) + len(seg)
     edge = lambda c: not (c.isalnum() or c in "_-")
     return (a == 0 or edge(text[a - 1])) and (b == len(text) or edge(text[b]))
+
+
+# Issue 17 (owner's Gemini chat, 2026-12-02): the model called public web pages
+# ("every.io/incorporation", "stripe.com/atlas") personal links, and they
+# reached the AI hidden. A page is let through only in this EXACT shape: a site
+# plus one or two lowercase words, nothing else (no digits, capitals, -, _,
+# @, port, ?query). A bare site ("janedoe.com") stays masked — the site name
+# can be the person. Sites where a path IS a person (profiles, booking and
+# payment links) always stay masked. Known limits (owner rule 2026-11-22: a
+# false alarm is worse than a leak): a handle on a site not in this list
+# ("acme.com/jsmith") and a personal site with a page word ("janedoe.com/about")
+# go through.
+_PUBLIC_PAGE = re.compile(r"(?:[Hh][Tt][Tt][Pp][Ss]?://)?((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,24})((?:/[a-z]{2,30}){1,2})/?")
+_PROFILE_SITES = frozenset("""
+linkedin github gitlab bitbucket x twitter facebook fb instagram tiktok youtube youtu medium substack threads
+bsky mastodon reddit pinterest snapchat t telegram wa whatsapp calendly cal linktr venmo paypal cash patreon
+onlyfans behance dribbble soundcloud spotify twitch discord tumblr vk quora stackoverflow keybase wellfound
+angel crunchbase about gravatar flickr vimeo ko-fi kofi buymeacoffee gumroad etsy ebay strava goodreads
+letterboxd zoom bio beacons carrd notion hey
+hubspot huggingface kaggle fiverr upwork dev bit ly tinyurl lnkd rb gl goo
+""".split())
+# Hosting sites: the part before them is a person's own site ("janedoe.wordpress.com").
+_HOSTING_SITES = frozenset("wordpress wixsite wix blogspot vercel netlify github gitlab pages squarespace "
+                           "weebly webflow carrd framer substack tumblr glitch replit herokuapp".split())
+# A first path word that introduces a person ("acme.com/team/jane").
+_PERSON_PATHS = frozenset("in u user users profile profiles people person team author authors member members "
+                          "view staff about-me me cv resume".split())
+
+
+def _public_page(text: str, a: int, b: int, entity) -> bool:
+    if entity not in ("PERSONAL_URL", "URL"):
+        return False
+    wa, wb = _word_around(text, a, b)
+    while wb > b and text[wb - 1] in "?!.":
+        wb -= 1
+    m = _PUBLIC_PAGE.fullmatch(text[wa:wb])
+    if not m or a < wa:
+        return False
+    labels = [label.lower() for label in m.group(1).split(".")]
+    first_path = m.group(2).split("/")[1]
+    return not (any(label in _PROFILE_SITES or label in _HOSTING_SITES for label in labels)
+                or first_path in _PERSON_PATHS)
+
+
+# Issue 14 (owner's Claude Code chat, 2026-12-02): the model called code names
+# people ("function _work_code", "def _secret_fingerprint", "vault.open_sealed",
+# a lone "and"). A PERSON catch is dropped only when EVERY word in it is code:
+#   * a code keyword (def, function, class, self ...);
+#   * a private name: leading "_" and at least one more "_" ("_work_code");
+#   * an attribute: lowercase dotted name with "_" whose first part is a code
+#     word ("vault.open_sealed", "self.load_key()");
+#   * a call: lowercase name with "_" right before "(" that has a code word in
+#     it ("run_in_threadpool(", "load_key(") — "maria_lopez(" stays masked.
+# Or the whole catch is one lowercase joining word ("and", "or", "the").
+# "maria_lopez", "_maria", "@_maria_lopez", "john.smith_88" stay masked.
+_CODE_KEYWORDS = frozenset("def function func fn class method var let const async await return import from "
+                           "self this cls lambda static public private".split())
+_CODE_OWNERS = TECH_WORDS | {"self", "this", "cls", "os", "sys", "re", "json", "vault", "np", "pd"}
+_JOINING_WORDS = frozenset("and or the of to in for with from as at it is by on a an".split())
+
+
+def _code_word(word: str) -> bool:
+    word = word.lstrip("(")
+    core, call = (word.split("(", 1)[0], True) if "(" in word else (word.rstrip(":,;."), False)
+    if not core or "@" in core:
+        return False
+    if core in _CODE_KEYWORDS or re.fullmatch(r"_+[a-z0-9]+(?:_[a-z0-9]+)+", core):
+        return True
+    dotted = re.fullmatch(r"([a-z][a-z0-9_]*)(?:\.[a-z_][a-z0-9_]*)+", core)
+    if dotted and "_" in core and dotted.group(1) in _CODE_OWNERS:
+        return True
+    return bool(call and re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)+", core)
+                and any(p in TECH_WORDS for p in core.split("_")))
+
+
+def _code_name(text: str, a: int, b: int, entity) -> bool:
+    if entity != "PERSON":
+        return False
+    seg = text[a:b].strip()
+    if seg in _JOINING_WORDS:
+        return True
+    s, e = a, b
+    while s > 0 and not text[s - 1].isspace():
+        s -= 1
+    while e < len(text) and not text[e].isspace():
+        e += 1
+    words = text[s:e].split()
+    return bool(words) and all(_code_word(w) for w in words)
 
 
 def _spans_in_chars(text: str, spans: list[dict]) -> list[dict]:

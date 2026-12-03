@@ -79,6 +79,22 @@ def _record(note: str, **extra) -> None:
         pass
 
 
+def _claude_code(step: str) -> None:
+    """Issue 16: while protection is off, Claude Code goes straight to the AI
+    instead of being cut off (claude_code.pause_wiring / resume_wiring).
+    Never lets a settings-file problem stop a pause or a resume."""
+    from . import claude_code
+
+    try:
+        getattr(claude_code, step)()
+        # A resume that ran between our note and the blanking found nothing to
+        # put back: protection is on again, so put it back now (reviewer 2026-12-03).
+        if step == "pause_wiring" and state() is None:
+            claude_code.resume_wiring()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def begin(by: str = "menubar", now: float | None = None) -> dict:
     """Protection is going off on purpose. ``by="menubar"`` is a Pause (ends
     by itself after PAUSE_SECONDS); anything else is a stop."""
@@ -110,6 +126,7 @@ def begin(by: str = "menubar", now: float | None = None) -> dict:
             tmp.unlink()
         except OSError:
             pass
+    _claude_code("pause_wiring")
     _record(NOTE_PAUSED if auto else NOTE_STOPPED, **({"auto_end_seconds": PAUSE_SECONDS} if auto else {}))
     return st
 
@@ -139,6 +156,7 @@ def end(why: str = "start", now: float | None = None) -> bool:
         claim.unlink()
     except OSError:
         pass
+    _claude_code("resume_wiring")
     _record(NOTE_RESUMED, off_seconds=max(0, int(now - since)), why=why)
     return True
 
@@ -165,7 +183,7 @@ def status_line() -> str | None:
         return None
     left = minutes_left()
     if left is None:
-        return ("proxy:        STOPPED on purpose — browsers and desktop apps go to the AI UNMASKED; "
-                "coding tools cannot connect  → `omna start -d`")
-    return (f"proxy:        PAUSED — browsers and desktop apps go to the AI UNMASKED; coding tools cannot connect. "
+        return ("proxy:        STOPPED on purpose — browsers, desktop apps and Claude Code go to the AI UNMASKED; "
+                "other coding tools cannot connect  → `omna start -d`")
+    return (f"proxy:        PAUSED — browsers, desktop apps and Claude Code go to the AI UNMASKED; other coding tools cannot connect. "
             f"Resumes by itself in {left} min  → `omna start -d` to resume now")

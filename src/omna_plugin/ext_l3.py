@@ -64,8 +64,17 @@ def byte_to_utf16(text: str, byte_offset: int) -> int:
 
 def model_spans(text: str, detect: Callable[..., list[dict]], ruleset: str | None = None) -> list[dict]:
     """Spans the model found in `text`, in the extension's L3 reply shape."""
+    from .engine import _drop_not_values
+
+    # The same one-way false-alarm filter the curl command's own doors use
+    # (engine._drop_not_values). Until 2026-12-03 Chrome skipped it, so every
+    # fix there (short codes, home paths, "Omna", public pages) missed Chrome
+    # (issue 17: Gemini links). A stand-in-shaped text is never trusted here
+    # (issued=False): the box can hold a typed "[SSN_123456789]" with a real value.
+    found = _drop_not_values(text, {"spans": detect(text, model=True, ruleset=ruleset)},
+                             issued=lambda t: False)["spans"]
     out: list[dict] = []
-    for sp in detect(text, model=True, ruleset=ruleset):
+    for sp in found:
         if sp.get("layer") != "L3":
             continue
         label = ENTITY_TO_LABEL.get(sp.get("entity", ""))

@@ -1,0 +1,182 @@
+"""False alarms from the owner's own chats, 2026-12-02 (MASTER §7b issues 14, 15, 17).
+
+Every catch below was recorded live from the installed curl command 1.6
+(omna-pii-mask 0.2.31, both smart models): layer and kind as listed. Each
+false alarm has a twin that must STAY masked, so the filters stay narrow.
+"""
+
+from __future__ import annotations
+
+from omna_plugin import ext_l3
+from omna_plugin.engine import MaskingSession
+
+
+def _catches(monkeypatch, text, found, layer="L3"):
+    """The engine reports ``found`` = [(value, entity), ...] as catches of ``layer``."""
+    from omna_plugin import smart as smart_models
+    spans, start = [], 0
+    for value, entity in found:
+        a = text.index(value, start)
+        start = a + len(value)
+        a, b = len(text[:a].encode()), len(text[:start].encode())
+        spans.append({"start": a, "end": b, "entity": entity, "layer": layer, "token": "[" + entity + "_1]"})
+    fake = {"spans": spans, "audit": []}
+    monkeypatch.setattr(smart_models, "mask", lambda t, sm, r=None: fake if t == text else {"spans": [], "audit": []})
+    return MaskingSession().mask_text(text).masked
+
+
+def _home(tmp_path, monkeypatch):
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+
+
+# --- Issue 15: a short code with "?" or "!" right after it -------------------
+
+def test_15_short_code_before_question_or_exclamation_mark(tmp_path, monkeypatch):
+    _home(tmp_path, monkeypatch)
+    for text, value in [("What is T2-12? x", "T2-12"), ("Fixed T2-11! done", "T2-11"),
+                        ("Is L3?? on", "L3"), ("(see G17?)", "G17"), ("What about T2-12?", "T2-12")]:
+        assert _catches(monkeypatch, text, [(value, "GENERIC_SECRET")]) == text, text
+
+
+def test_15_twins_stay_masked(tmp_path, monkeypatch):
+    _home(tmp_path, monkeypatch)
+    for text, value in [("the door code is AB12? ok", "AB12"),     # a secret label nearby
+                        ("pin AB12!", "AB12"),
+                        ("use AB12! now", "AB12!"),                # the model kept "!" in its catch
+                        ("use AB12?x now", "AB12"),                # glued to more text
+                        ("use AB12!x now", "AB12")]:
+        assert value not in _catches(monkeypatch, text, [(value, "GENERIC_SECRET")]), text
+
+
+# --- Issue 17: public web pages are no private data ---------------------------
+
+def test_17_public_pages_are_not_masked(tmp_path, monkeypatch):
+    _home(tmp_path, monkeypatch)
+    cases = [
+        ("Incorporate via https://every.io/incorporation or https://stripe.com/atlas please",
+         [("https://every.io/incorporation", "PERSONAL_URL"), ("https://stripe.com/atlas", "PERSONAL_URL")]),
+        ("Compare every.io/incorporation and stripe.com/atlas.",
+         [("every.io/incorporation", "PERSONAL_URL"), ("stripe.com/atlas", "PERSONAL_URL")]),
+        ("Docs: www.stripe.com/docs/api", [("www.stripe.com/docs/api", "URL")]),
+        ("Is it https://every.io/incorporation?", [("https://every.io/incorporation", "PERSONAL_URL")]),
+    ]
+    for text, found in cases:
+        assert _catches(monkeypatch, text, found) == text, text
+
+
+def test_17_personal_links_stay_masked(tmp_path, monkeypatch):
+    _home(tmp_path, monkeypatch)
+    for value in ["linkedin.com/in/maria", "github.com/marialopez", "https://x.com/maria",
+                  "calendly.com/maria", "https://jsmith.github.io/blog", "janedoe.com",
+                  "https://janedoe.com/", "acme.com/team/maria-lopez", "acme.com/u/12345",
+                  "https://acme.com/reset?token=abc", "acme.com/a/b/c", "acme.com/Maria",
+                  "https://maria@acme.com/x", "acme.com:8080/x", "acme.com/maria_lopez",
+                  "linktr.ee/maria", "t.me/maria", "wa.me/15551234567"]:
+        text = f"see {value} now"
+        for entity in ("PERSONAL_URL", "URL"):
+            assert value not in _catches(monkeypatch, text, [(value, entity)]), (value, entity)
+
+
+def test_17_only_model_catches_are_judged(tmp_path, monkeypatch):
+    _home(tmp_path, monkeypatch)
+    text = "see every.io/incorporation now"
+    assert "every.io" not in _catches(monkeypatch, text, [("every.io/incorporation", "URL")], layer="L2")
+
+
+def test_17_chrome_gets_the_same_filter():
+    # Omna for Chrome's smart masking (ext_l3) used to skip every false-alarm
+    # filter: the Gemini links were underlined there too.
+    text = "Incorporate via https://every.io/incorporation, ask Maria Lopez"
+    b = text.encode()
+
+    def at(v: bytes, entity: str) -> dict:
+        i = b.index(v)
+        return {"start": i, "end": i + len(v), "entity": entity, "layer": "L3", "confidence": 0.9}
+
+    def fake_detect(t, model=False, ruleset=None):
+        return [at(b"https://every.io/incorporation", "PERSONAL_URL"), at(b"Maria Lopez", "PERSON")]
+
+    spans = ext_l3.model_spans(text, fake_detect)
+    assert [text[s["start"]:s["end"]] for s in spans] == ["Maria Lopez"]
+
+
+def test_17_chrome_filter_never_trusts_typed_stand_ins():
+    # A text that LOOKS like an Omna stand-in but was typed by the person holds
+    # a real value: Chrome's filter must not skip catches inside it.
+    text = "id [SSN_123456789] here"
+    b = text.encode()
+
+    def fake_detect(t, model=False, ruleset=None):
+        i = b.index(b"123456789")
+        return [{"start": i, "end": i + 9, "entity": "SSN", "layer": "L3", "confidence": 0.9}]
+
+    assert len(ext_l3.model_spans(text, fake_detect)) == 1
+
+
+# --- Issue 14: code names, git lines and grep paths ---------------------------
+
+def test_14_code_names_are_not_names(tmp_path, monkeypatch):
+    _home(tmp_path, monkeypatch)
+    cases = [
+        ("The function _work_code checks the shape.", [("function _work_code", "PERSON")]),
+        ("def _secret_fingerprint(value: str) -> str:", [("def _secret_fingerprint", "PERSON")]),
+        ("_home_dirs and _drop_not_values and vault.open_sealed",
+         [("home_dirs", "PERSON"), ("and", "PERSON"), ("drop_not_values", "PERSON"), ("and", "PERSON"),
+          ("open_sealed", "PERSON")]),
+        ("call self.load_key() first", [("load_key", "PERSON")]),
+        ("then run_in_threadpool(x) later", [("run_in_threadpool", "PERSON")]),
+    ]
+    for text, found in cases:
+        assert _catches(monkeypatch, text, found) == text, text
+
+
+def test_14_grep_and_build_paths(tmp_path, monkeypatch):
+    _home(tmp_path, monkeypatch)
+    cases = [
+        ("src/omna_plugin/cli.py:886:        return bool(r)", [("omna_plugin/cli", "PERSONAL_URL")]),
+        ("tests/test_engine.py:712:def x", [("tests/test_engine.py:712", "PERSONAL_URL")]),
+        ("./omna-workspace/extension/dist/content/content-script.js",
+         [("workspace/extension/dist/content/content-script", "PERSONAL_URL")]),
+        ("src/content/ui/highlighter.ts:246:    // x", [("src/content/ui", "PERSONAL_URL")]),
+    ]
+    for text, found in cases:
+        assert _catches(monkeypatch, text, found) == text, text
+
+
+def test_14_git_trailer_is_not_a_name(tmp_path, monkeypatch):
+    _home(tmp_path, monkeypatch)
+    text = "    Co-Authored-By: Claude\n    Claude-Session: https://claude.ai/code/x"
+    assert _catches(monkeypatch, text, [("Claude-Session", "PERSON")], layer="L1") == text
+
+
+def test_14_twins_stay_masked(tmp_path, monkeypatch):
+    _home(tmp_path, monkeypatch)
+    cases = [
+        ("user maria_lopez joined", "maria_lopez", "PERSON"),
+        ("call _maria now", "_maria", "PERSON"),
+        ("ping @_maria_lopez now", "maria_lopez", "PERSON"),
+        ("ask Maria and Ana", "Maria and Ana", "PERSON"),
+        ("john.smith_88 called", "john.smith_88", "PERSON"),
+        ("maria.lopez_cv sent", "maria.lopez_cv", "PERSON"),
+        ("open clients/maria/cli.py:12:", "clients/maria/cli", "PERSONAL_URL"),
+        ("open src/maria_lopez/cli.py:12:", "src/maria_lopez/cli", "PERSONAL_URL"),
+        ("see acme.com:8080/x now", "acme.com:8080/x", "PERSONAL_URL"),
+        ("def maria_lopez(x):", "maria_lopez", "PERSON"),
+        ("class Maria_Lopez now", "Maria_Lopez", "PERSON"),
+    ]
+    for text, value, entity in cases:
+        assert value not in _catches(monkeypatch, text, [(value, entity)]), text
+    for text, value in [("Maria-Session called", "Maria-Session"), ("Claude-Sessions met", "Claude-Sessions")]:
+        assert value not in _catches(monkeypatch, text, [(value, "PERSON")], layer="L1"), text
+
+
+def test_17_reviewer_personal_links_stay_masked(tmp_path, monkeypatch):
+    _home(tmp_path, monkeypatch)
+    for value in ["meetings.hubspot.com/janedoe", "sites.google.com/view/janedoe", "acme.com/team/janedoe",
+                  "pypi.org/user/janedoe", "huggingface.co/janedoe", "kaggle.com/janedoe", "fiverr.com/janedoe",
+                  "dev.to/janedoe", "janedoe.wordpress.com/about", "janedoe.wixsite.com/portfolio",
+                  "bit.ly/janesresume", "acme.com/people/jane", "acme.com/in/jane", "acme.com/u/jane",
+                  "acme.com/author/jane", "acme.com/profile/jane", "janedoe.vercel.app/blog",
+                  "janedoe.netlify.app/cv", "janedoe.blogspot.com/about", "janedoe.github.io/blog"]:
+        text = f"see {value} now"
+        assert value not in _catches(monkeypatch, text, [(value, "PERSONAL_URL")]), value

@@ -140,9 +140,10 @@ def test_the_record_says_which_masking_a_request_really_got(tmp_path, monkeypatc
     text = report.render_text(d)
     assert "masking used: smart (rules + the on-device model) ×1 · fast (rules only) ×1" in text
     assert "FAST ONLY ×1 — smart masking was on, but its model had not arrived yet" in text
-    lines = menubar.status_lines({"masking": "fast-smart-not-ready", "smart": True})
-    assert lines[-1] == "Masking: FAST ONLY — the smart model is still loading"
-    assert menubar.status_lines({"masking": "smart"})[-1].startswith("Masking: smart")
+    # The menu (issue 19, plain words): a model not ready yet is a named gap.
+    loading = menubar.menu_model({"masking": "fast-smart-not-ready", "smart": True})
+    assert (False, "Names in sentences — still loading") in loading["protects"]
+    assert all("Names in sentences" not in t for _, t in menubar.menu_model({"masking": "smart"})["protects"])
 
 
 def test_status_says_failed_when_the_smart_model_did_not_download():
@@ -160,9 +161,10 @@ def test_status_says_failed_when_the_smart_model_did_not_download():
     mixed = cli.smart_message(True, ["compact"], {"privacy filter": "disk full"})[0]
     assert mixed.startswith("smart:        on (compact)") and "privacy filter failed" in mixed
     assert cli.smart_message(False, [], {})[0] == "smart:        OFF"
-    menu = menubar.status_lines({"masking": "fast-smart-not-ready", "smart": True,
-                                 "smart_failed": {"privacy filter": "offline"}})
-    assert menu[-1] == "Masking: FAST ONLY — the smart model failed to download (restart Omna to retry)"
+    menu = menubar.menu_model({"masking": "fast-smart-not-ready", "smart": True,
+                               "smart_failed": {"privacy filter": "offline"}})
+    assert (False, "Names in sentences — the smart model failed to load (restart Omna)") in menu["protects"]
+    assert "Names in sentences NOT protected" in menu["title"]
 
 
 def test_a_failed_download_is_forgotten_once_it_succeeds(monkeypatch):

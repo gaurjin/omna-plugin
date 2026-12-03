@@ -38,15 +38,6 @@ OFF_LOGO_COLOR = (142, 142, 147, 255)
 OFF_DOT_AT = (0.84, 0.16, 0.12)   # centre x, centre y, radius, as parts of the width
 
 
-# What `/omna/health` says a request gets right now, in plain words (the menu
-# never said whether fast or smart masking was in use — security review 2026-11-11).
-MASKING_WORDS = {
-    "smart": "smart (rules + the on-device model)",
-    "fast": "fast (rules only)",
-    "fast-smart-not-ready": "FAST ONLY — the smart model is still loading",
-}
-
-
 def _health(port: int) -> dict | None:
     try:
         r = httpx.get(f"{config.base_url(port)}/omna/health", timeout=1.0, trust_env=False)
@@ -57,12 +48,14 @@ def _health(port: int) -> dict | None:
     return None
 
 
-# Menu words (#44, client test 2026-11-22): plain words, the same as `omna
-# status` and Omna for Chrome use.
-REPORTS_LABEL = "Keep receipts on this Mac"
-RESTORE_LABEL = "Restore on reply (shield mode)"
-STYLE_LABEL = "Realistic stand-ins in browsers"
-QUIT_LABEL = "Hide this icon (Omna keeps masking)"
+# Menu words (issue 19, owner said yes to the mock-up 2026-12-03): plain words
+# only — no "shield mode", "stand-ins" or "on-device model".
+LOGIN_LABEL = "Start Omna when the Mac starts"
+REPORTS_LABEL = "Keep a record on this Mac"
+RESTORE_LABEL = "Show real values in AI replies (browsers)"
+STYLE_LABEL = "Use realistic fake values in browsers"
+QUIT_LABEL = "Hide this icon (Omna keeps working)"
+PAUSE_LABEL = "Pause for 15 minutes"
 
 ROUTE_SECONDS = 30   # how often to re-read which network carries this Mac's internet
 _route_cache: dict = {"at": 0.0, "val": None}
@@ -105,44 +98,65 @@ def _plural(n: int, word: str) -> str:
     return f"{n:,} {word}{'' if n == 1 else 's'}"
 
 
-def status_lines(h: dict | None, today: tuple[int, int] | None = None, route=None) -> list[str]:
-    """Pure so it's testable without a running proxy or the tray library. Line 1 is
-    the clickable toggle itself — same self-describing pattern as the native Mac
-    app's "PII Masking: ON/OFF" item — so there is no separate Pause/Resume entry.
-    Every metric gets its own line — never merged into one run-on sentence.
-    ``today`` = today_counts(); ``route`` = mac_apps_route() (None = unknown)."""
+def menu_model(h: dict | None, today: tuple[int, int] | None = None, route=None,
+               claude_code_on: bool = True, chrome_on: bool = False) -> dict:
+    """Every word of the menu, decided here — pure, so it is testable without
+    a running proxy or the tray library (issue 19, owner 2026-12-03).
+
+    macOS greys out any line you cannot click, so EVERY line here does
+    something: the top line and the count open today's report, the rest are
+    actions or live inside "What Omna protects" / "Settings".
+    Returns {"on", "title", "count", "action", "protects": [(on, text)]}:
+    ``action`` is the line under the count ("Pause for 15 minutes" or a turn-on)."""
     if not h:
         left = pause.minutes_left()
-        if left is not None:
-            return [
-                "Omna: PAUSED — NOT masking · click to resume",
-                "Browsers and desktop apps go to the AI UNMASKED",
-                "Coding tools cannot connect until you resume",
-                f"Resumes by itself in {left} min",
-            ]
-        return ["Omna: OFF — NOT masking · click to resume",
-                "Browsers and desktop apps go to the AI UNMASKED",
-                "omna start -d (or click above)"]
-    msgs, details = today or (0, 0)
+        again = "Turn Omna back on" + (f" (otherwise in {left} min)" if left is not None else "")
+        return {"on": False, "title": "Omna is OFF — AI sees everything", "count": None,
+                "action": again, "protects": []}
+    _msgs, details = today or (0, 0)
     doors = h.get("doors") or {}
     if not doors.get("system"):
-        mac_apps = "Mac apps: turned off — desktop AI apps go unmasked"
+        mac = (False, "Mac AI apps — turned off")
     elif route and not route[1]:
-        mac_apps = f"Mac apps: NOT protected on {route[0]} — run omna init"
+        mac = (False, f"Mac AI apps — NOT protected on {route[0]} (run omna init)")
     else:
-        mac_apps = "Mac apps: protected (Claude, ChatGPT and other AI apps)"
-    return [
-        "Omna: ON · click to pause",
-        f"Today: {_plural(msgs, 'message')} to AI · {_plural(details, 'private detail')} hidden",
-        mac_apps,
-    ] + _masking_line(h)
+        mac = (True, "Claude, ChatGPT and other Mac AI apps")
+    protects = [
+        (True, "Claude Code") if claude_code_on else (False, "Claude Code — not set up (run omna init)"),
+        (True, "Chrome") if chrome_on else (False, "Chrome — Omna for Chrome not connected"),
+        mac,
+    ]
+    if h.get("masking") == "fast-smart-not-ready":
+        protects.append((False, "Names in sentences — " + ("the smart model failed to load (restart Omna)"
+                                                           if h.get("smart_failed") else "still loading")))
+    # Chrome without Omna for Chrome is normal (many people never install it):
+    # listed inside, never a warning on the top line.
+    # A smart model still loading after a start is no warning (a false alarm
+    # is worse than a leak — owner 2026-11-22); a FAILED one is.
+    gaps = [t.split(" — ")[0] for ok, t in protects
+            if not ok and not t.startswith("Chrome") and not t.endswith("still loading")]
+    title = "Omna is protecting you" if not gaps else f"Omna is on — {', '.join(gaps)} NOT protected"
+    return {"on": True, "title": title,
+            "count": f"{_plural(details, 'private detail')} hidden today · see report",
+            "action": PAUSE_LABEL, "protects": protects}
 
 
-def _masking_line(h: dict) -> list[str]:
-    if h.get("masking") == "fast-smart-not-ready" and h.get("smart_failed"):
-        # The model is not loading — it failed (Muse QA B4, 2026-11-17).
-        return ["Masking: FAST ONLY — the smart model failed to download (restart Omna to retry)"]
-    return [f"Masking: {MASKING_WORDS[h['masking']]}"] if h.get("masking") in MASKING_WORDS else []
+def _chrome_on(h: dict | None) -> bool:
+    last = (h or {}).get("extension_last_seen")
+    return bool(last and time.time() - last < 120)
+
+
+def _claude_code_on() -> bool:
+    from . import claude_code
+
+    try:
+        return claude_code.status(claude_code.settings_file("user"))["wired"]
+    except (SystemExit, OSError):
+        return False
+
+
+def _open_report(port: int = config.DEFAULT_PORT) -> None:
+    subprocess.Popen(config.self_command() + ["dashboard", "--port", str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def _icon_image(on: bool):
@@ -356,7 +370,7 @@ def _poll_once(icon, state: dict, port: int) -> None:
         _ensure_daemon(state)
         h = _health(port)
     on = bool(h)
-    lines = status_lines(h, today_counts(), mac_apps_route()) if h else status_lines(h)
+    model = menu_model(h, today_counts(), mac_apps_route()) if h else menu_model(h)
 
     def draw() -> None:
         # #35: macOS 27 lets only the main thread change a menu-bar icon;
@@ -365,7 +379,7 @@ def _poll_once(icon, state: dict, port: int) -> None:
             icon.icon = _icon_image(on)
         except Exception:  # noqa: BLE001 — the icon must keep running (#18)
             pass
-        icon.title = "\n".join(lines)
+        icon.title = "\n".join(x for x in (model["title"], model["count"]) if x)
         icon.update_menu()
 
     _on_main(draw)
@@ -464,35 +478,36 @@ def run(port: int = config.DEFAULT_PORT) -> int:
         h = _health(port)
         # Only the saved answer here: this runs on the main thread, where a
         # slow networksetup would freeze the menu (review of #44).
-        lines = status_lines(h, today_counts(), _route_cache["val"]) if h else status_lines(h)
-        items = [pystray.MenuItem(lines[0], lambda: _toggle_masking(h, state), checked=lambda item: bool(h))]
-        items += [pystray.MenuItem(line, None, enabled=False) for line in lines[1:]]
+        m = (menu_model(h, today_counts(), _route_cache["val"], _claude_code_on(), _chrome_on(h))
+             if h else menu_model(h))
+        toggle = lambda: _toggle_masking(h, state)   # noqa: E731
+        report = lambda: _open_report(port)          # noqa: E731
+        items = [pystray.MenuItem(m["title"], report if m["on"] else toggle, default=True),
+                 pystray.Menu.SEPARATOR]
+        if m["count"]:
+            items.append(pystray.MenuItem(m["count"], report))
+        items.append(pystray.MenuItem(m["action"], toggle))
         items.append(pystray.Menu.SEPARATOR)
+        if m["protects"]:
+            # A ticked line is protected; clicking one does nothing, but it is
+            # never greyed out (greyed = "does not make any sense", issue 19).
+            items.append(pystray.MenuItem("What Omna protects", pystray.Menu(*[
+                pystray.MenuItem(text, lambda: None, checked=lambda item, ok=ok: ok) for ok, text in m["protects"]])))
+        settings = []
         if sys.platform == "darwin":
             from .mac import app_bundle
 
-            items.append(pystray.MenuItem(
-                "Launch at Login",
-                lambda: _toggle_login_item(),
-                checked=lambda item: app_bundle.login_item_enabled(),
-            ))
-        items.append(pystray.MenuItem(
-            REPORTS_LABEL,
-            lambda: _toggle_reports(),
-            checked=lambda item: _reports_enabled(),
-        ))
-        items.append(pystray.MenuItem(
-            RESTORE_LABEL,
-            lambda: _toggle_restore_browser(),
-            checked=lambda item: _restore_browser(),
-        ))
-        items.append(pystray.MenuItem(
-            STYLE_LABEL,
-            lambda: _toggle_realistic_style(),
-            checked=lambda item: _realistic_style(),
-        ))
-        items.append(pystray.MenuItem("Uninstall Omna…", lambda icon: _confirm_and_uninstall(icon, state)))
-        items.append(pystray.MenuItem(QUIT_LABEL, lambda icon: _quit(icon)))
+            settings.append(pystray.MenuItem(LOGIN_LABEL, lambda: _toggle_login_item(),
+                                             checked=lambda item: app_bundle.login_item_enabled()))
+        settings += [
+            pystray.MenuItem(REPORTS_LABEL, lambda: _toggle_reports(), checked=lambda item: _reports_enabled()),
+            pystray.MenuItem(RESTORE_LABEL, lambda: _toggle_restore_browser(), checked=lambda item: _restore_browser()),
+            pystray.MenuItem(STYLE_LABEL, lambda: _toggle_realistic_style(), checked=lambda item: _realistic_style()),
+        ]
+        items += [pystray.MenuItem("Settings", pystray.Menu(*settings)),
+                  pystray.Menu.SEPARATOR,
+                  pystray.MenuItem("Uninstall Omna…", lambda icon: _confirm_and_uninstall(icon, state)),
+                  pystray.MenuItem(QUIT_LABEL, lambda icon: _quit(icon))]
         return items
 
     icon = pystray.Icon("omna", _icon_image(False), "Omna", menu=pystray.Menu(menu_items))
