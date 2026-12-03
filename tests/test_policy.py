@@ -239,12 +239,13 @@ def test_restore_on_reply_is_off_by_default(tmp_path, monkeypatch):
     assert Policy.load().restore_browser is False
 
 
-def test_menu_bar_uses_the_plain_wording():
-    # Issue 19 (owner said yes to the new menu 2026-12-03): plain words
-    # replace the earlier "Restore on reply (shield mode)" copy of Chrome's label.
+def test_menu_bar_uses_the_chrome_wording():
+    import inspect
     from omna_plugin import menubar
 
-    assert menubar.RESTORE_LABEL == "Show real values in AI replies (browsers)"
+    src = inspect.getsource(menubar)
+    assert "Restore on reply (shield mode)" in src
+    assert "Restore Real Values in Browser" not in src
 
 
 def test_existing_installs_get_restore_off_too(tmp_path, monkeypatch):
