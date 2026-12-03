@@ -571,13 +571,16 @@ def _pause_row(v: dict):
 
 
 def menu_rows(v: dict, recent: list[str]) -> list:
-    """Mock-up A, "status at a glance" (like the Mac's Wi-Fi menu): a black
-    status block, the two things a person does here (pause, see what was
-    hidden), the settings tucked into one submenu, then hide / uninstall."""
-    rows = [("panel", v["panel"]), ("sep",), _pause_row(v)]
+    """Mock-up B, "what Omna just did" (like Dropbox's recent files): the
+    status block, then the last few things Omna hid — the proof it works —
+    each opening today's report, then Pause, Settings, hide / uninstall."""
+    rows = [("panel", v["panel"]), ("sep",)]
     if v["on"]:
-        rows.append(("item", "See what Omna hid today…", "report", None))
-    return rows + [("sep",), ("menu", "Settings", SETTINGS_ROWS), ("sep",)] + END_ROWS
+        rows.append(("panel", [("Just hidden", "title")]))
+        rows += [("item", line, "report", None) for line in recent] or [
+            ("item", "Nothing hidden yet today", "report", None)]
+        rows += [("item", "See everything hidden today…", "report", None), ("sep",)]
+    return rows + [_pause_row(v), ("sep",), ("menu", "Settings", SETTINGS_ROWS), ("sep",)] + END_ROWS
 
 
 def _to_items(rows, actions: dict, checks: dict) -> list:
