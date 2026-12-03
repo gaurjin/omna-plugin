@@ -111,13 +111,13 @@ def status_lines(h: dict | None, today: tuple[int, int] | None = None, route=Non
     app's "PII Masking: ON/OFF" item — so there is no separate Pause/Resume entry.
     Every metric gets its own line — never merged into one run-on sentence.
     ``today`` = today_counts(); ``route`` = mac_apps_route() (None = unknown)."""
-    if not h:
+    if not h or pause.masking_off():
         left = pause.minutes_left()
         if left is not None:
             return [
                 "Omna: PAUSED — NOT masking · click to resume",
                 "Browsers and desktop apps go to the AI UNMASKED",
-                "Coding tools cannot connect until you resume",
+                "Open Claude Code chats keep working, unmasked",
                 f"Resumes by itself in {left} min",
             ]
         return ["Omna: OFF — NOT masking · click to resume",
@@ -170,21 +170,19 @@ def _icon_image(on: bool):
 
 
 def _toggle_masking(h: dict | None, state: dict) -> None:
-    """Pause = stop the proxy. A coding tool still pointed at it then cannot
-    connect at all — but a browser or desktop app goes STRAIGHT to the AI,
-    UNMASKED, because the routing file that sends it through Omna is served
-    by the proxy itself. (This comment used to say "nothing is ever forwarded
-    unmasked", which was wrong — security review 2026-11-11, finding 16.)
+    """Pause = Omna keeps running and masks nothing: everything goes to the
+    AI UNMASKED, open Claude Code chats included (issue 16, 2026-12-03 — a
+    Pause used to stop the proxy, which cut every open chat off).
 
     So a pause is loud and short (`pause.py`): red in the menu bar, a line in
     the receipts when it starts and when it ends, and it ends by itself after
-    15 minutes (the poll loop below). Resume starts the proxy again.
-    `state["paused"]` records a deliberate pause so the poll loop's
-    crash-recovery doesn't fight it."""
-    if h:
+    15 minutes (the poll loop below). Clicking again while paused resumes.
+    `state["paused"]` records a deliberate pause."""
+    if h and not pause.masking_off():
+        # Issue 16 (2026-12-03): Omna keeps running and masks nothing
+        # (pause.masking_off). Stopping it cut off every open Claude Code chat.
         state["paused"] = True
         pause.begin("menubar")
-        subprocess.run(config.self_command() + ["stop"], capture_output=True)
     else:
         _resume(state, "click")
 
@@ -193,16 +191,6 @@ def _resume(state: dict, why: str) -> None:
     state["paused"] = False
     pause.end(why)
     subprocess.run(config.self_command() + ["start", "-d"], capture_output=True)
-
-
-def _sync_pause(state: dict) -> bool:
-    """Is protection off on purpose right now? The note on disk decides, not
-    this process's memory (#43, 2026-11-22): `omna start -d` can end a Pause
-    and `omna stop` can start one from the Terminal; the menu bar used to miss
-    both — crash recovery stayed off for good, or undid a stop in 4 seconds."""
-    on_disk = pause.state() is not None
-    state["paused"] = on_disk
-    return on_disk
 
 
 def _end_pause_if_over(state: dict) -> bool:
@@ -217,9 +205,12 @@ def _end_pause_if_over(state: dict) -> bool:
 def _ensure_daemon(state: dict) -> None:
     """Crash recovery for the proxy: it has no launchd `KeepAlive` of its own, so
     this menu-bar process restarts it if it's down and nobody asked for that.
-    Never runs while protection is off on purpose (a Pause or `omna stop`)."""
-    if _sync_pause(state):
-        return
+    Never runs after an `omna stop` (off until somebody starts it)."""
+    st = pause.state()
+    state["paused"] = st is not None
+    if st and st["by"] != "menubar":
+        return      # `omna stop`: off until somebody starts it
+    # A menu-bar Pause keeps Omna running (issue 16), so it is restarted then too.
     subprocess.run(config.self_command() + ["ensure"], capture_output=True)
 
 
@@ -347,15 +338,16 @@ def _poll_once(icon, state: dict, port: int) -> None:
     _end_pause_if_over(state)
     h = _health(port)
     st = pause.state()
-    if h and st and time.time() - st["since"] > 30:
+    if h and st and st["by"] != "menubar" and time.time() - st["since"] > 30:
         # #43 (checker 2026-11-22): Omna is answering, so this "off on purpose"
         # note is a leftover; kept, it would switch crash recovery off for good.
-        # Under 30 s it may be our own Pause on its way to stopping the service.
+        # Under 30 s it may be an `omna stop` still on its way. A menu-bar
+        # Pause keeps Omna running (issue 16), so it is never a leftover here.
         pause.end("running")
     if h is None:
         _ensure_daemon(state)
         h = _health(port)
-    on = bool(h)
+    on = bool(h) and not pause.masking_off()
     lines = status_lines(h, today_counts(), mac_apps_route()) if h else status_lines(h)
 
     def draw() -> None:
@@ -465,7 +457,7 @@ def run(port: int = config.DEFAULT_PORT) -> int:
         # Only the saved answer here: this runs on the main thread, where a
         # slow networksetup would freeze the menu (review of #44).
         lines = status_lines(h, today_counts(), _route_cache["val"]) if h else status_lines(h)
-        items = [pystray.MenuItem(lines[0], lambda: _toggle_masking(h, state), checked=lambda item: bool(h))]
+        items = [pystray.MenuItem(lines[0], lambda: _toggle_masking(h, state), checked=lambda item: bool(h) and not pause.masking_off())]
         items += [pystray.MenuItem(line, None, enabled=False) for line in lines[1:]]
         items.append(pystray.Menu.SEPARATOR)
         if sys.platform == "darwin":

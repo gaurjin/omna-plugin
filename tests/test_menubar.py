@@ -216,7 +216,7 @@ def test_toggle_masking_running_pauses_via_cli_stop_and_sets_paused_flag(monkeyp
     monkeypatch.setattr(menubar.subprocess, "run", lambda cmd, **k: calls.append(cmd))
     state = {"paused": False}
     menubar._toggle_masking({"doors": {}}, state)
-    assert calls == [SELF + ["stop"]]
+    assert calls == []              # issue 16: a Pause keeps Omna running
     assert state["paused"] is True
 
 
@@ -236,11 +236,11 @@ def test_ensure_daemon_calls_omna_ensure_when_not_paused(monkeypatch):
     assert calls == [SELF + ["ensure"]]
 
 
-def test_ensure_daemon_does_nothing_when_paused(monkeypatch):
+def test_ensure_daemon_does_nothing_after_a_stop(monkeypatch):
     from omna_plugin import pause
     calls = []
     monkeypatch.setattr(menubar.subprocess, "run", lambda cmd, **k: calls.append(cmd))
-    pause.begin("menubar")                  # #43: the note on disk is what "paused" means
+    pause.begin("stop")                      # #43: the note on disk is what "paused" means  (a Pause keeps Omna running: issue 16)
     menubar._ensure_daemon({"paused": True})
     assert calls == []
 

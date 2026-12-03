@@ -40,7 +40,7 @@ def test_pausing_is_written_down_before_the_proxy_stops(cli_calls):
     state = {"paused": False}
     menubar._toggle_masking({"ok": True}, state)
     assert state["paused"] is True
-    assert cli_calls == [SELF + ["stop"]]
+    assert cli_calls == []          # issue 16: Omna keeps running, masking nothing
     assert _notes() == ["protection-paused"]
     rec = receipts.tail(1)[0]
     assert rec["door"] == "control" and rec["auto_end_seconds"] == 15 * 60

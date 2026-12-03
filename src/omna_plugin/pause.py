@@ -1,9 +1,10 @@
 """Pause: masking is OFF on purpose — said in red, written down, and it ends by itself.
 
-Pausing stops the proxy. A coding tool pointed at it then cannot connect at
-all, but a browser or desktop app goes STRAIGHT to the AI, unmasked: the
-routing file that sends it through Omna is served by the proxy itself. That
-is what the person asked for when they clicked Pause — but it used to look
+A Pause keeps the proxy running and masks nothing (``masking_off``): every
+request — an open Claude Code chat's included — goes to the AI as it is.
+Until issue 16 (2026-12-03) a Pause STOPPED the proxy, which cut off every
+Claude Code chat that was already open. ``omna stop`` still stops it.
+Unmasked is what the person asked for when they clicked Pause — but it used to look
 like a calm grey dot, leave nothing in the report, and last until somebody
 remembered (security review 2026-11-11, finding 16; the old comment in
 menubar.py even said "nothing is ever forwarded unmasked").
@@ -99,6 +100,8 @@ def begin(by: str = "menubar", now: float | None = None) -> dict:
     """Protection is going off on purpose. ``by="menubar"`` is a Pause (ends
     by itself after PAUSE_SECONDS); anything else is a stop."""
     have = state()
+    if have and have["by"] == "menubar" and by != "menubar":
+        return _pause_becomes_stop(have, by)
     if have:
         return have
     now = time.time() if now is None else now
@@ -126,8 +129,26 @@ def begin(by: str = "menubar", now: float | None = None) -> dict:
             tmp.unlink()
         except OSError:
             pass
-    _claude_code("pause_wiring")
+    if not auto:
+        # Only a stop takes Omna away. A menu-bar Pause keeps it running and
+        # forwarding (issue 16), so Claude Code's settings are left alone —
+        # blanking them could outlive the Pause (reviewer 2026-12-03).
+        _claude_code("pause_wiring")
     _record(NOTE_PAUSED if auto else NOTE_STOPPED, **({"auto_end_seconds": PAUSE_SECONDS} if auto else {}))
+    return st
+
+
+def _pause_becomes_stop(have: dict, by: str) -> dict:
+    """`omna stop` during a menu-bar Pause: the note becomes a stop, so the
+    menu bar's crash recovery does not start Omna again (reviewer 2026-12-03)."""
+    st = {"since": have["since"], "until": 0, "by": by}
+    tmp = path().with_name(f"paused.json.{_me()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(json.dumps(st))
+    os.replace(tmp, path())
+    _claude_code("pause_wiring")
+    _record(NOTE_STOPPED)
     return st
 
 
@@ -168,6 +189,17 @@ def expired(now: float | None = None) -> bool:
     return bool(have and have["until"] and now >= have["until"])
 
 
+def masking_off(now: float | None = None) -> bool:
+    """Is a menu-bar Pause on right now? Then Omna keeps running but forwards
+    everything as it is (issue 16: stopping the proxy cut off every Claude Code
+    chat that was already open — it keeps its proxy address until it ends).
+    Only a timed Pause counts, and only until its 15 minutes are over, so a
+    leftover note can never switch masking off for good: when in doubt, mask."""
+    have = state()
+    now = time.time() if now is None else now
+    return bool(have and have["by"] == "menubar" and have["until"] and now < have["until"])
+
+
 def minutes_left(now: float | None = None) -> int | None:
     have = state()
     if not have or not have["until"]:
@@ -185,5 +217,5 @@ def status_line() -> str | None:
     if left is None:
         return ("proxy:        STOPPED on purpose — browsers, desktop apps and Claude Code go to the AI UNMASKED; "
                 "other coding tools cannot connect  → `omna start -d`")
-    return (f"proxy:        PAUSED — browsers, desktop apps and Claude Code go to the AI UNMASKED; other coding tools cannot connect. "
+    return (f"proxy:        PAUSED — Omna is running but masks nothing: browsers, desktop apps, Claude Code and other coding tools go to the AI UNMASKED. "
             f"Resumes by itself in {left} min  → `omna start -d` to resume now")

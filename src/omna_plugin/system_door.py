@@ -23,7 +23,7 @@ from mitmproxy.certs import CertStore
 from mitmproxy.options import Options
 from mitmproxy.tools.dump import DumpMaster
 
-from . import config, hands_off, protobuf, sites, while_typing
+from . import config, hands_off, pause, protobuf, sites, while_typing
 from .adapters import for_host
 from .adapters.base import RequestView
 from .engine import from_extension
@@ -349,6 +349,12 @@ class OmnaAddon:
         # Strip it before forwarding — the AI provider has no business seeing it.
         if flow.request.headers.pop(EXT_HEADER, None) is not None:
             flow.metadata["omna_ext"] = True
+        if pause.masking_off():
+            # Paused from the menu bar (issue 16): Omna stays up so open Claude
+            # Code chats keep working, and forwards everything as it is. The
+            # hands-off path leaves the reply alone too and writes the receipt.
+            flow.metadata.update(omna_app=app, omna_note="paused", omna_hands_off=True)
+            return
         if while_typing.blocked(flow.request.pretty_host, flow.request.path, dict(flow.request.headers)):
             # Sent while you type: would carry what is in the box, half-typed
             # values included. Answered here, never forwarded (MASTER #156).
@@ -575,6 +581,9 @@ class OmnaAddon:
             # the receipt says so instead of saying nothing (MASTER #178).
             if msg.from_client:
                 flow.metadata["omna_note"] = "websocket-binary-not-masked"
+            return
+        if msg.from_client and pause.masking_off():
+            flow.metadata["omna_note"] = "paused"   # paused from the menu bar (issue 16): sent as it is
             return
         if msg.from_client:
             try:

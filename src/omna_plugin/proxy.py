@@ -34,7 +34,7 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from . import config, crashlog, ext_l3, extension_auth, mappings, ocr, receipts
+from . import config, crashlog, pause, ext_l3, extension_auth, mappings, ocr, receipts
 from .engine import MaskingSession, engine_version
 from .pipeline import MaskStats, Pipeline
 from .pipeline import _merge as _merge_ws_stats
@@ -334,6 +334,8 @@ def create_app(
                 "registry_entries": session.registry_size,
                 "registry_at_rest": session.at_rest,  # encrypted | plaintext | locked (#131)
                 "doors": doors,
+                # Paused from the menu bar: running, but masking nothing (issue 16).
+                "paused": pause.masking_off(),
                 # The style the BROWSER may write (#143). The Chrome extension
                 # masks inside the browser, before the plugin sees anything, so
                 # it has to be told — and `style.py` is the only thing allowed
@@ -715,7 +717,9 @@ def create_app(
                 body, opened = plain, True
         # Any method: a GET or DELETE can carry a body too, and it used to go
         # out unread with nothing in the receipt (security review, finding 7).
-        if body:
+        if body and pause.masking_off():
+            passthrough = "paused"    # paused from the menu bar (issue 16): sent as it is, written down
+        elif body:
             if "json" in ctype and (opened or not request.headers.get("content-encoding")):
                 out = await run_in_threadpool(pipeline.mask_bytes, body, ctype, api_style.style)
                 if out.refused is None:

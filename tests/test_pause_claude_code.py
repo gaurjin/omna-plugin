@@ -5,6 +5,9 @@ but Claude Code's settings.json still pointed at the stopped proxy, so the
 chat could not send until Resume. While protection is off on purpose, Omna's
 own values are blanked (an open chat takes a blank as "no proxy"), and put
 back when protection comes on again.
+
+Since 2026-12-03 (issue 16, try 2) only `omna stop` blanks them: a menu-bar Pause
+keeps Omna running and forwarding as-is (tests/test_pause_keeps_running.py).
 """
 
 from __future__ import annotations
@@ -32,7 +35,7 @@ def _env():
 def test_pause_blanks_the_system_door_and_resume_puts_it_back():
     cc.init(cc.settings_file(), system=True)
     ca = _env()[cc.CA_KEY]
-    pause.begin("menubar")
+    pause.begin("stop")   
     assert _env()[cc.PROXY_KEY] == ""            # open chats go direct
     assert _env()[cc.CA_KEY] == ca               # an extra trusted certificate is harmless
     assert cc.status(cc.settings_file())["wired"] is True
@@ -54,7 +57,7 @@ def test_stop_blanks_the_api_door_too():
 
 def test_a_second_begin_keeps_the_real_value():
     cc.init(cc.settings_file(), system=True)
-    pause.begin("menubar")
+    pause.begin("stop")   
     pause.begin("stop")                            # already paused: nothing more
     cc.pause_wiring()                              # even called directly: a blank is not ours
     pause.end("start")
@@ -65,7 +68,7 @@ def test_the_persons_own_values_are_never_touched():
     p = cc.settings_file()
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps({"env": {cc.PROXY_KEY: "http://corp-proxy:3128", "FOO": "bar"}}))
-    pause.begin("menubar")
+    pause.begin("stop")   
     assert _env() == {cc.PROXY_KEY: "http://corp-proxy:3128", "FOO": "bar"}
     pause.end("start")
     assert _env() == {cc.PROXY_KEY: "http://corp-proxy:3128", "FOO": "bar"}
@@ -73,7 +76,7 @@ def test_the_persons_own_values_are_never_touched():
 
 def test_a_change_made_during_the_pause_wins():
     cc.init(cc.settings_file(), system=True)
-    pause.begin("menubar")
+    pause.begin("stop")   
     data = json.loads(cc.settings_file().read_text())
     data["env"][cc.PROXY_KEY] = "http://corp-proxy:3128"
     cc.settings_file().write_text(json.dumps(data))
@@ -85,7 +88,7 @@ def test_uninstall_during_a_pause_leaves_no_blank_behind():
     cc.settings_file().parent.mkdir(parents=True, exist_ok=True)
     cc.settings_file().write_text(json.dumps({"env": {"FOO": "bar"}}))
     cc.init(cc.settings_file(), system=True)
-    pause.begin("menubar")
+    pause.begin("stop")   
     cc.uninstall(cc.settings_file())
     assert json.loads(cc.settings_file().read_text()) == {"env": {"FOO": "bar"}}
     assert not (config.home() / "claude-paused.json").exists()
@@ -95,7 +98,7 @@ def test_uninstall_during_a_pause_leaves_no_blank_behind():
 
 def test_init_during_a_pause_does_not_take_our_blank_for_the_persons_proxy():
     cc.init(cc.settings_file(), system=True)
-    pause.begin("menubar")
+    pause.begin("stop")   
     cc.init(cc.settings_file(), system=True)
     assert _env()[cc.PROXY_KEY] == cc._door_url()
     assert cc.ENV_KEY not in _env()
@@ -117,7 +120,7 @@ def test_status_line_says_claude_code_goes_direct():
 # Fresh reviewer 2026-12-03.
 def test_resume_keeps_the_note_when_the_file_cannot_be_read():
     cc.init(cc.settings_file(), system=True)
-    pause.begin("menubar")
+    pause.begin("stop")   
     good = cc.settings_file().read_text()
     cc.settings_file().write_text("{half written")
     pause.end("start")                             # unreadable: nothing put back yet...
@@ -135,7 +138,7 @@ def test_a_resume_that_lands_mid_pause_is_not_undone(monkeypatch):
         return real(path)
 
     monkeypatch.setattr(cc, "pause_wiring", late)
-    pause.begin("menubar")
+    pause.begin("stop")   
     assert pause.state() is None
     assert _env()[cc.PROXY_KEY] == cc._door_url()
 

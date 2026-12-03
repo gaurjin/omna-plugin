@@ -360,6 +360,7 @@ def cmd_start(a) -> int:
         with _start_lock():
             who = _who_answers(a.port)
             if who == "omna":
+                pause.end("start")      # a menu-bar Pause keeps Omna running (issue 16): start = resume
                 print(f"omna: already running on {config.base_url(a.port)}")
                 return 0
             if who == "stranger":
@@ -376,6 +377,7 @@ def cmd_start(a) -> int:
         return 1
     who = _who_answers(a.port)
     if who == "omna":
+        pause.end("start")
         print(f"omna: already running on {config.base_url(a.port)}")
         return 0
     if who == "stranger":
@@ -422,6 +424,8 @@ def cmd_ensure(a) -> int:
     with _start_lock():
         who = _who_answers(a.port)
         if who == "omna":
+            if pause.expired():
+                pause.end("auto")   # a Pause whose 15 minutes are over, with no menu bar to end it
             return 0
         if who == "stranger":
             print(_stranger_message(a.port), file=sys.stderr)
@@ -758,6 +762,8 @@ def _status_details(a) -> int:
     if h:
         speed = f", {h['avg_mask_ms_this_run']} ms average to mask" if h.get("avg_mask_ms_this_run") else ""
         print(f"proxy:        running on {config.base_url(a.port)}  (smart masking {_smart_word(h)}, secrets {'restored locally, never on disk' if h.get('restore_secrets', True) else 'redacted for good'}, {h['requests_this_run']} requests this run{speed})")
+        if pause.masking_off():
+            print(pause.status_line())
     else:
         print(pause.status_line() or "proxy:        NOT running — nothing is masked  → `omna start -d`")
     if h:
@@ -955,7 +961,7 @@ def cmd_status(a) -> int:
     def footer(out: list[str]) -> None:
         out += ["", f"  Omna {__version__} · more detail: omna status --details"]
 
-    if not h:
+    if not h or pause.masking_off():
         st = pause.state()
         out: list[str] = []
         cc_on = claude_code.status(claude_code.settings_file("user"))["wired"]
@@ -963,7 +969,7 @@ def cmd_status(a) -> int:
         if st and st.get("until") and (pause.minutes_left() or 0) > 0:
             out += [f"Omna is paused for {pause.minutes_left()} more minutes — nothing is masked",
                     "", "  What you type goes to AI exactly as you wrote it until then."]
-            if cc_on:
+            if cc_on and not h:
                 out.append("  Claude Code will not work until it is back.")
             if _menu_bar_running():
                 out.append(f"  It turns back on by itself at {at(st['until'])}.")
