@@ -1352,7 +1352,7 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
                 continue
             if _only_our_name(text[a:b], sp.get("entity")):
                 continue
-            if sp.get("layer") == "L3" and _work_code(text, a, b):
+            if sp.get("layer") == "L3" and (_work_code(text, a, b) or _known_not_value(text, a, b, sp.get("entity"))):
                 continue
             if sp.get("layer") == "L3" and _technical(text, a, b, sp.get("entity"),
                                                      [c for c in caught if c != (a, b)], home_dirs):
@@ -1403,6 +1403,26 @@ def _work_code(text: str, a: int, b: int) -> bool:
         return False
     near = _WORK_WORD.sub(" ", text[max(0, s - 40):s] + " " + text[e:e + 40])
     return not _SECRET_LABEL.search(near)
+
+
+# Built-in names that are never a value (owner 2026-12-02, client gate G29):
+# error names a tool prints, matched as the WHOLE word, exactly. Add a name
+# here only when it was really seen masked.
+KNOWN_NOT_VALUES = frozenset({"UNABLE_TO_VERIFY_LEAF_SIGNATURE"})
+
+
+def _known_not_value(text: str, a: int, b: int, entity) -> bool:
+    """A model (L3) catch that is a KNOWN_NOT_VALUES name, or an "SSN" that
+    is one short word of letters only ("SSL", owner 2026-12-02: a real SSN
+    always has digits). Written in words ("one two three…") it stays masked."""
+    seg = text[a:b].strip()
+    if entity == "SSN" and seg.isascii() and seg.isalpha() and len(seg) <= 5:
+        return True
+    if seg not in KNOWN_NOT_VALUES:
+        return False
+    a, b = text.index(seg, a), text.index(seg, a) + len(seg)
+    edge = lambda c: not (c.isalnum() or c in "_-")
+    return (a == 0 or edge(text[a - 1])) and (b == len(text) or edge(text[b]))
 
 
 def _spans_in_chars(text: str, spans: list[dict]) -> list[dict]:

@@ -883,3 +883,21 @@ def test_t2_10_rule_catches_are_never_let_through(home, monkeypatch):
                        "token": "[GENERIC_SECRET_1]"}], "audit": []}
     monkeypatch.setattr(smart_models, "mask", lambda t, sm, r=None: fake if t == text else {"spans": [], "audit": []})
     assert "AB12" not in MaskingSession().mask_text(text).masked
+
+
+def test_t2_10_g29_leftovers_ssl_and_known_error_name(home, monkeypatch):
+    # Owner 2026-12-02: "fix SSL because it's not SSN" + accept the error name.
+    text = "API Error: SSL certificate verification failed (UNABLE_TO_VERIFY_LEAF_SIGNATURE)."
+    found = [("SSL", "SSN"), ("UNABLE_TO_VERIFY_LEAF_SIGNATURE", "GENERIC_SECRET")]
+    assert _catches(monkeypatch, text, found) == text
+    # A real SSN always has digits; a near-miss of the error name stays masked.
+    for text, value, entity in [("my ssn is 123-45-6789", "123-45-6789", "SSN"),
+                                ("ssn 123456789", "123456789", "SSN"),
+                                ("use UNABLE_TO_VERIFY_LEAF_SIGNATURE2 now", "UNABLE_TO_VERIFY_LEAF_SIGNATURE2", "GENERIC_SECRET"),
+                                ("use UNABLE_TO_VERIFY now", "UNABLE_TO_VERIFY", "GENERIC_SECRET"),
+                                ("use SSL now", "SSL", "GENERIC_SECRET"),
+                                # Fresh reviewer 2026-12-02: an SSN in words stays masked.
+                                ("ssn one two three four five six seven eight nine",
+                                 "one two three four five six seven eight nine", "SSN"),
+                                ("ssn onetwothreefour", "onetwothreefour", "SSN")]:
+        assert value not in _catches(monkeypatch, text, [(value, entity)]), text
