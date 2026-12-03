@@ -1373,10 +1373,11 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
 # are deliberately NOT on it: a passphrase looks the same.
 _WORK_CODE = re.compile(r"[A-Z]{1,2}[0-9]{1,3}(?:-[0-9]{1,3})?|PASS|FAIL|OWNER")
 # A word that labels a secret, near the catch on either side ("door code AB12",
-# "AB12 is the PIN"): the catch then always stays masked. Over-matching here
-# only masks more.
+# "AB12 is the PIN"), also glued to another word ("dbpass", "apikey",
+# security review 2026-12-02): the catch then always stays masked.
+# Over-matching here only masks more.
 _SECRET_LABEL = re.compile(
-    r"(?<![a-z])(?:pass|pw|psw|psk|pin|secret|code|otp|one.?time|token|keys?\b|recovery|backup|credential"
+    r"(?:pass|pw|psw|psk|pin|secret|code|otp|one.?time|token|keys?\b|recovery|backup|credential"
     r"|vault|2fa|mfa|auth|log.?in|sign.?in|verif|confirm|access|unlock|combo|combination|wi.?fi|ssid|lock"
     r"|kennwort|contrase|mot de passe|seed|phrase|magic)", re.I)
 # The allowlisted words themselves are no label: test output has many "PASS"

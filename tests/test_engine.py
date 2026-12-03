@@ -868,6 +868,8 @@ def test_t2_10_allowlist_shape_is_exact(home, monkeypatch):
         ("use $AB12 now", "AB12"), ("use AB12$ now", "AB12"), ("use 12AB now", "12AB"),
         # Fresh reviewer 2026-12-02: "PASS:" is a label; only ASCII digits count.
         ("USER: admin PASS: AB123", "AB123"), ("USER: admin PASS = AB12", "AB12"),
+        # Security review 2026-12-02: a label glued to another word is still a label.
+        ("dbpass: XY12", "XY12"), ("adminpw XY12", "XY12"), ("mypassword AB123", "AB123"), ("apikey: AB12", "AB12"),
         ("use AB\u0661\u0662\u0663 now", "AB\u0661\u0662\u0663"), ("use AB\uff11\uff12 now", "AB\uff11\uff12"),
     ]
     for text, value in cases:
