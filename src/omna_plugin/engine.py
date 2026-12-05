@@ -1179,7 +1179,8 @@ def _secret_fingerprint(value: str) -> str:
 # Words the masking engine has flagged as a person's name that never are one
 # (client test 2026-11-21: "Wi-Fi" as PERSON, from a rule). Exact words only.
 # "Claude-Session:" is a git commit line Claude Code writes (issue 14, 2026-12-02).
-NOT_NAMES = frozenset({"wi-fi", "wi\u2011fi", "wifi", "claude-session"})
+NOT_NAMES = frozenset({"wi-fi", "wi\u2011fi", "wifi", "claude-session",
+                       "true", "false", "none", "null"})   # code values (issue 16)
 # Our own company name is never private (owner 2026-11-22, #31: "never mask
 # Omna in any case"). A catch made only of these words is dropped: "Omna",
 # "OMNA", "Omna's", "Omna Labs", "Omna for Chrome". A catch with any other
@@ -1230,7 +1231,7 @@ start stop restart worker ready step case cases file files folder list key type 
 result output input request response message messages process thread port host hosts cmd version
 versions number words word
 vs copilot chat continue sudo rc pac scratchpad health
-content ui background popup tooltip highlighter component components types hooks
+content ui background popup tooltip highlighter component components types hooks unavailable
 """.split())
 # #51 (client gate G23): places in command output that are made by the computer,
 # never typed by a person. A catch there is judged on what is left after them.
@@ -1323,6 +1324,54 @@ def _home_dirs() -> list[str]:
     return [h] if len(h) > 1 else []
 
 
+# Issue 16 (2026-12-03 chat): smart masking (L3) hid this Mac's own text in
+# Claude Code — its temp/scratchpad paths, code names, Omna's own kind names —
+# so `cd`/`cat` failed. Each shape below is computer-made, never typed by a
+# person, and narrow: the lookalikes in tests/test_engine.py stay masked.
+_KIND_NAMES = frozenset("""PERSON EMAIL PHONE ADDRESS SSN CREDIT_CARD NATIONAL_ID PASSPORT DATE_OF_BIRTH
+GENERIC_SECRET PASSWORD API_KEY BANK_ACCOUNT IP_ADDRESS PERSONAL_URL DIGITAL_ID LOCATION ORGANIZATION
+JWT URL""".split())
+# Claude Code's own folders: its scratchpad (/tmp/claude-501/s/<n>/scratchpad/)
+# and a task's output (/tmp/claude-501/-Users-…-project/<session id>/tasks/).
+_CC_TEMP = re.compile(r"/?(?:private/)?tmp/claude-\d+/(?:s/\d+/(?:scratchpad/)?"
+                      r"|-[A-Za-z0-9-]+/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/(?:tasks/)?)")
+_SHELL_BITS = re.compile(r"(?:/?dev/null|&&|\|\||[;>]|2>&1|\becho\b|\bok\b|\btrue\b|\s)+")
+_SNAKE = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)+")
+
+
+def _machine_text(text: str, a: int, b: int, entity) -> bool:
+    """A smart-masking (L3) catch on text this Mac made (issue 16)."""
+    seg = text[a:b].strip()
+    if seg in _KIND_NAMES:
+        return True                                       # "PERSON": "names"
+    if not _SHELL_BITS.sub("", seg) and "null" in seg:
+        return True                                       # >/dev/null && echo ok
+    wa, wb = _word_around(text, a, b)
+    word = text[wa:wb]
+    m = _CC_TEMP.search(word)
+    if m and wa + m.start() <= a and not re.search(r"[A-Z@=?:&%]|\d{4,}", word[m.end():]):
+        return True                                       # Claude Code's own temp file, all lowercase
+    if entity in ("PERSONAL_URL", "URL"):
+        u = re.match(r"https?://(docs\.[a-z0-9.-]+)(/[^\s]*)?$", word)
+        idlike = lambda p: re.search(r"\d{5,}", p) or (len(p) >= 16 and re.search(r"[A-Z]", p) and re.search(r"\d", p))
+        if u and not any(idlike(p) for p in (u.group(2) or "").split("/")):
+            return True                                   # public documentation page
+    if entity != "PERSON":
+        return False
+    before, after = text[:a], text[b:]
+    seg = seg.lstrip(".")                                 # the model may take the dot too: "._name"
+    if re.fullmatch(r"_+[a-z0-9]+(?:_[a-z0-9]+)+", seg) or before.endswith("::"):
+        return True                                       # _private_name, pytest's file.py::test_name
+    if _SNAKE.fullmatch(seg):
+        parts = seg.split("_")
+        if any(p in TECH_WORDS for p in parts) and (len(parts) >= 3 or re.match(r"[.(]", after)):
+            return True                                   # login_item_enabled, app_bundle.x
+    if seg in TECH_WORDS and re.match(r"\.[a-z_]", after):
+        return True                                       # menubar._reports_enabled
+    return bool(re.fullmatch(r"[a-z][a-z0-9_]{0,15}", seg) and re.match(r"\s*=(?!=)", after)
+                and (not before or before[-1] in " \t\n(,{"))   # chk = {...}
+
+
 def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
     """``raw`` without catches that are provably not a value: they touch an
     Omna stand-in already in ``text``, fall inside this Mac's home-folder path,
@@ -1361,6 +1410,7 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
             if _only_our_name(text[a:b], sp.get("entity")):
                 continue
             if sp.get("layer") == "L3" and (_work_code(text, a, b) or _known_not_value(text, a, b, sp.get("entity"))
+                                            or _machine_text(text, a, b, sp.get("entity"))
                                             or _public_page(text, a, b, sp.get("entity"))
                                             or _code_name(text, a, b, sp.get("entity"))):
                 continue
