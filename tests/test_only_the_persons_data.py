@@ -79,3 +79,34 @@ def test_a_captcha_token_inside_a_chat_message_is_never_touched(tmp_path, monkey
     got = json.loads(out)
     assert EMAIL not in got["prompt"]
     assert got["client_attestation"]["hcaptcha_token"] == tok and got["turnstile_token"] == tok
+
+
+# Fresh review 2026-12-05: these sites send the chat message to an address
+# without "chat" in it. Their message must stay masked (a leak here is the
+# product failing). Each must FAIL if the message goes out as it is.
+import pytest  # noqa: E402
+
+CHAT_SENDS = [
+    ("www.perplexity.ai", "/rest/sse/perplexity_ask", "Perplexity", "application/json",
+     lambda e: json.dumps({"query_str": f"email {e}", "params": {"version": "2.18"}}).encode()),
+    ("www.meta.ai", "/api/graphql", "Meta AI", "application/json",
+     lambda e: json.dumps({"variables": {"message": {"sensitive_string_value": f"email {e}"}}}).encode()),
+    ("www.meta.ai", "/api/graphql", "Meta AI", "application/x-www-form-urlencoded",
+     lambda e: ("variables=" + json.dumps({"message": {"sensitive_string_value": f"email {e}"}})).encode()),
+    ("poe.com", "/api/gql_POST", None, "application/json",
+     lambda e: json.dumps({"queryName": "sendMessageMutation", "variables": {"query": f"email {e}"}}).encode()),
+]
+
+
+@pytest.mark.parametrize("host,path,site,ct,make", CHAT_SENDS, ids=[c[0] + c[1] + ":" + c[3].split("/")[1] for c in CHAT_SENDS])
+def test_a_chat_message_at_any_address_is_still_masked(tmp_path, monkeypatch, host, path, site, ct, make):
+    body = make(EMAIL)
+    _sent, out = _send(tmp_path, monkeypatch, host, path, body, site, ct=ct)
+    assert EMAIL.encode() not in out and EMAIL.replace("@", "%40").encode() not in out
+
+
+def test_project_document_sent_as_plain_text_is_still_masked(tmp_path, monkeypatch):
+    obj = {"file_name": "notes.txt", "content": f"Email {EMAIL} about the contract"}
+    _sent, out = _send(tmp_path, monkeypatch, "claude.ai", f"{ORG}/projects/p1/docs",
+                       json.dumps(obj).encode(), "Claude", ct="text/plain;charset=UTF-8")
+    assert EMAIL.encode() not in out

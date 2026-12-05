@@ -69,13 +69,18 @@ class GenericAdapter:
             # TRIPWIRE: a site's own usage report that copies typed text
             # (Perplexity, Grok — #162) now goes unmasked; owner accepted
             # 2026-12-05 (Omna for Chrome masks the box before it is sent).
-            # A developer API (api.anthropic.com, Gemini's API…): everything sent
-            # there is the person's or their agent's data, whatever the path
-            # (Managed Agents' /v1/sessions/…/events, Gemini's :generateContent).
-            agent = sites.is_agent_api(req.host, req.path)
+            # Strict only where a site's fields are recorded (claude.ai,
+            # ChatGPT, Grok): there the person's fields and uploads are masked,
+            # nothing else. Every other site — and every developer API, where
+            # all of it is the person's or the agent's data — keeps the
+            # best-effort masking: Perplexity, Meta AI and Poe send the message
+            # itself to addresses without "chat" in them (fresh review
+            # 2026-12-05), so "not a chat address" is no proof there.
+            # Robot-check tokens are never masked on any website (body.py).
+            recorded = sites.person_text(sending_site()) is not None
             upload = "multipart/form-data" in ct and b"filename=" in req.body
-            typed = "json" in ct and sites.person_text(sending_site()) is not None
-            if req.body and (agent or upload or typed) and maskable:
+            typed = "json" in ct or "text/" in ct
+            if req.body and maskable and (not recorded or upload or typed):
                 out = pipeline.mask_bytes(req.body, req.content_type, style, careful=True)
                 if out.refused is None:
                     return MaskOutcome(out.body, out.stats)

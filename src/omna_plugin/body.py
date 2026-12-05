@@ -626,6 +626,7 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
     # the person's fields get smart masking, the site's own fields fast
     # masking, its tool list goes as it is (owner rule 2026-11-15; before
     # this, 35 of claude.ai's own fields were edited in one request).
+    website = not _is_api_request(obj) and not any(x.api and x.name == sending_site() for x in sites.SITES)
     person = None if _is_api_request(obj) else sites.person_text(sending_site())
     site_tools = obj["tools"] if person is not None and _site_tool_list(obj) else None
     if site_tools is not None:
@@ -640,8 +641,8 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
     own = sites.as_is(sending_site()) if person is not None else frozenset()
 
     def fn(s: str, key: str | None = None, _in_tool: bool = False) -> str:
-        if key in own or (key or "").lower() in ROBOT_CHECK_KEYS:
-            return s            # the company's security check (``sites.Site.as_is``), any site
+        if key in own or (website and (key or "").lower() in ROBOT_CHECK_KEYS):
+            return s            # the company's security check (``sites.Site.as_is``), any website
         if careful and person is not None and not _in_person_text.get():
             return s            # not a chat message: only the person's fields (golden rule, issue 19)
         only = ONLY_IN_IDS if careful and is_id_key(key) else None
