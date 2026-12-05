@@ -472,65 +472,6 @@ def _open_report(port: int = config.DEFAULT_PORT) -> None:
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-KIND_WORDS = {
-    "EMAIL": "email address", "PHONE": "phone number", "PERSON": "name", "ADDRESS": "address",
-    "PERSONAL_URL": "profile link", "SSN": "ID number", "NATIONAL_ID": "ID number", "PASSPORT": "ID number",
-    "CREDIT_CARD": "card number", "BANK_ACCOUNT": "bank account", "DATE_OF_BIRTH": "date of birth",
-    "GENERIC_SECRET": "password or key", "PASSWORD": "password or key", "API_KEY": "password or key",
-}
-
-
-def _kind_words(kind: str, n: int) -> str:
-    one = KIND_WORDS.get(kind, "private detail")
-    many = {"address": "addresses", "password or key": "passwords or keys", "date of birth": "dates of birth"}.get(one, one + "s")
-    return f"{n} {one if n == 1 else many}"
-
-
-def _where(rec: dict) -> str:
-    from . import sites
-
-    if rec.get("door") == "api" or (rec.get("app") == "claude" and rec.get("host") == "api.anthropic.com"):
-        return "Claude Code"
-    if rec.get("door") == "chrome":
-        return "Chrome"
-    try:
-        return sites.site_of(str(rec.get("host") or "")) or str(rec.get("host") or "an AI app")
-    except Exception:  # noqa: BLE001
-        return str(rec.get("host") or "an AI app")
-
-
-def recent_hidden(n: int = 3, records=None) -> list[str]:
-    """The last ``n`` messages in which Omna hid something NEW today, newest
-    first: "10:11  Claude Code · 1 email address". A chat resends its history
-    every turn, so a detail already hidden earlier today is not shown again."""
-    from datetime import date
-
-    from . import receipts
-
-    today = date.today().isoformat()
-    recs = records if records is not None else receipts.tail(2000)
-    seen: set = set()
-    out: list[tuple[str, str]] = []
-    for r in recs:
-        if not str(r.get("ts", "")).startswith(today):
-            continue
-        new: dict[str, int] = {}
-        for f in r.get("finds") or []:
-            if not isinstance(f, dict):
-                continue
-            fps = f.get("fp") or []
-            fps = [fps] if isinstance(fps, str) else list(fps)
-            fresh = [x for x in fps if x not in seen]
-            seen.update(fresh)
-            k = str(f.get("entity") or "?")
-            if fresh:
-                new[k] = new.get(k, 0) + len(fresh)
-        if new:
-            what = ", ".join(_kind_words(k, v) for k, v in sorted(new.items(), key=lambda kv: -kv[1])[:2])
-            out.append((str(r["ts"])[11:16], f"{_where(r)} · {what}"))
-    return [f"{t}  {w}" for t, w in reversed(out[-n:])]
-
-
 def menu_view(h: dict | None, today: tuple[int, int] | None = None, route=None,
               claude_code_on: bool = True) -> dict:
     """What the menu says, in plain words — pure. {"on", "paused_min", "panel", "count"}."""
@@ -570,7 +511,7 @@ def _pause_row(v: dict):
     return ("item", "Turn Omna back on now" if v["paused_min"] is not None else "Turn Omna on", "pause", None)
 
 
-def menu_rows(v: dict, recent: list[str]) -> list:
+def menu_rows(v: dict) -> list:
     """Mock-up A, "status at a glance" (like the Mac's Wi-Fi menu): a black
     status block, the two things a person does here (pause, see what was
     hidden), the settings tucked into one submenu, then hide / uninstall."""
@@ -636,7 +577,7 @@ def run(port: int = config.DEFAULT_PORT) -> int:
         # Only the saved answer here: this runs on the main thread, where a
         # slow networksetup would freeze the menu (review of #44).
         v = (menu_view(h, today_counts(), _route_cache["val"], _claude_code_on()) if h else menu_view(h))
-        return _to_items(menu_rows(v, recent_hidden() if v["on"] else []), actions, checks)
+        return _to_items(menu_rows(v), actions, checks)
 
     Icon = menuview.icon_class()
     icon = Icon("omna", _icon_image(False), "Omna", menu=__import__("pystray").Menu(menu_items))

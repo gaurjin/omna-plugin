@@ -239,14 +239,14 @@ def test_restore_on_reply_is_off_by_default(tmp_path, monkeypatch):
     assert Policy.load().restore_browser is False
 
 
-def test_menu_bar_uses_the_chrome_wording():
-    import inspect
+def test_menu_bar_uses_the_plain_words_the_owner_picked():
+    # Issue 14 (owner picked menu A, 2026-12-05): plain words, not "shield mode".
+    # OPEN: Omna for Chrome's popup still says "Restore on reply (shield mode)".
     from omna_plugin import menubar
 
-    src = inspect.getsource(menubar)
-    assert "Restore on reply (shield mode)" in src
-    assert "Restore Real Values in Browser" not in src
-
+    assert menubar.RESTORE_LABEL == "Show my real details in AI replies (browsers)"
+    assert menubar.STYLE_LABEL == "Use lifelike stand-ins (browsers)"
+    assert "shield mode" not in menubar.RESTORE_LABEL
 
 def test_existing_installs_get_restore_off_too(tmp_path, monkeypatch):
     """Owner 2026-11-22: existing installs also get "Restore on reply" OFF.
