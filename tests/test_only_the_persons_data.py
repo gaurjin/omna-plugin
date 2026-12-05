@@ -110,3 +110,14 @@ def test_project_document_sent_as_plain_text_is_still_masked(tmp_path, monkeypat
     _sent, out = _send(tmp_path, monkeypatch, "claude.ai", f"{ORG}/projects/p1/docs",
                        json.dumps(obj).encode(), "Claude", ct="text/plain;charset=UTF-8")
     assert EMAIL.encode() not in out
+
+
+def test_a_captcha_token_in_a_web_form_is_never_touched(tmp_path, monkeypatch):
+    # Re-review 2026-12-05: the JSON skip did not cover a classic form post.
+    from urllib.parse import parse_qs, urlencode
+    tok = _captcha_token()
+    body = urlencode({"email": EMAIL, "h-captcha-response": tok, "g-recaptcha-response": tok}).encode()
+    _sent, out = _send(tmp_path, monkeypatch, "www.perplexity.ai", "/api/login", body, "Perplexity",
+                       ct="application/x-www-form-urlencoded")
+    got = parse_qs(out.decode())
+    assert got["h-captcha-response"] == [tok] and got["g-recaptcha-response"] == [tok]

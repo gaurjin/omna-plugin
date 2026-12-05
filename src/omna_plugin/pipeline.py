@@ -13,7 +13,7 @@ from urllib.parse import parse_qsl, quote, unquote, urlencode
 from . import batchexecute, office, pdf, picture, protobuf, receipts, sites, webchannel
 from . import ruleset as ruleset_file
 from . import smart as smart_models
-from .body import ONLY_IN_IDS, _looks_like_text, is_api_request, is_id_key, mask_body, restore_body
+from .body import ONLY_IN_IDS, ROBOT_CHECK_KEYS, _looks_like_text, is_api_request, is_id_key, mask_body, restore_body
 from .engine import MaskingSession, ToolView, sending_site
 from .policy import Policy, live_tool_rule
 from .stream import StreamRestorer, TextRestorer
@@ -302,6 +302,9 @@ class Pipeline:
             try:
                 total, out = MaskStats(), []
                 for k, v in pairs:
+                    if k.lower() in ROBOT_CHECK_KEYS:
+                        out.append((k, v))      # a robot check's answer: the company's security layer (issue 19)
+                        continue
                     mv, st = self.mask_text(v, style, only=ONLY_IN_IDS if careful and is_id_key(k) else None)
                     out.append((k, mv))
                     _merge(total, st)
