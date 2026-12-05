@@ -76,10 +76,15 @@ async def test_the_mac_wide_door_forwards_as_is_while_paused(door):  # noqa: F81
     url = f"https://127.0.0.1:{up.port}/backend-api/conversation/stream"
     body = {"messages": [{"content": {"parts": [f"hi, {EMAIL}"]}}]}
     pause.begin("menubar")
+    # Issue 17: passed through untouched — the client meets the site's OWN
+    # certificate (the fake upstream's), not Omna's, so Omna's is not enough.
     async with httpx.AsyncClient(proxy=f"http://127.0.0.1:{port}", verify=ctx) as c:
+        with pytest.raises(httpx.ConnectError):
+            await c.post(url, json=body)
+    async with httpx.AsyncClient(proxy=f"http://127.0.0.1:{port}", verify=False) as c:
         r = await c.post(url, json=body)
     assert r.status_code == 200 and EMAIL.encode() in up.last_body and TOK.encode() not in up.last_body
-    assert receipts.tail(1)[0]["note"] == "paused"
+    assert receipts.tail(1)[0]["note"] == "protection-paused"   # the Pause itself is written down
     pause.end("test")
     async with httpx.AsyncClient(proxy=f"http://127.0.0.1:{port}", verify=ctx) as c:
         await c.post(url, json=body)

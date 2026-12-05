@@ -103,9 +103,11 @@ def menubar(code: str) -> str:
 
 
 def paused_receipts() -> int:
-    """Requests the sandbox wrote down as sent as-is during a Pause."""
+    """The Pause itself, written down. Since issue 17 a request sent during a
+    Pause is passed through untouched (never opened), so it has no receipt of
+    its own; the Pause's start receipt says protection was off."""
     r = subprocess.run([sys.executable, "-c", "from omna_plugin import receipts\n"
-                        "print(sum(1 for x in receipts.tail(0) if str(x.get('note')) == 'paused'))"],
+                        "print(sum(1 for x in receipts.tail(0) if str(x.get('note')) == 'protection-paused'))"],
                        env=sandbox_env(), capture_output=True, text=True, timeout=60)
     try:
         return int(r.stdout.strip().splitlines()[-1])
@@ -187,7 +189,7 @@ def main() -> int:
     n2, p2 = hidden(), paused_receipts()
     results.append(ok and n2 == n1 and p2 > 0)
     log(f"turn 2 (PAUSED):    answered={ok} ({why}); hidden {n1} -> {n2} (must stay: nothing masked); "
-        f"receipts marked 'paused': {p2} (must be > 0)")
+        f"Pause receipts: {p2} (must be > 0)")
 
     log("Resume (menu bar): " + (menubar("menubar._resume({'paused': True}, 'click')") or "done"))
     time.sleep(3)

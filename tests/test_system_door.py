@@ -981,3 +981,78 @@ async def test_one_slow_upload_does_not_hold_up_other_ai_sites(door, monkeypatch
     assert still_masking, "the slow upload finished too early for this test to mean anything"
     assert r.status_code == 200 and EMAIL.encode() not in fast_body
     assert rs.status_code == 200
+
+
+async def test_a_pause_lets_ai_connections_through_untouched_and_closes_them_after(tmp_path, monkeypatch):
+    """Issue 17: paused = as fast as no Omna. An AI site's connection is passed
+    through untouched while paused, never opened; once the Pause ends it is
+    closed, so a kept-alive connection never carries unmasked messages after."""
+    from types import SimpleNamespace
+
+    from omna_plugin import pause
+
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    addon = an_addon(tmp_path, monkeypatch, "system", TOKENS)
+    pause.begin("menubar")
+    hello = _hello("grok.com", "Google Chrome", addon)
+    hello.context.client.id = "c1"
+    await addon.tls_clienthello(hello)
+    assert hello.ignore_connection, "paused: the connection must be passed through, not opened"
+    assert "c1" in addon.paused_conns
+    closed = []
+    handler = SimpleNamespace(close_connection=lambda c: closed.append(c))
+    server = SimpleNamespace(connections={"c1": handler})
+    monkeypatch.setattr("omna_plugin.system_door.ctx", SimpleNamespace(master=SimpleNamespace(
+        addons=SimpleNamespace(get=lambda name: server))))
+    pause.end("test")
+    await asyncio.wait_for(addon._close_when_pause_ends(every=0.01), 2)
+    assert closed == [hello.context.client] and not addon.paused_conns
+    # Protection is back: the next connection is opened (masked) again.
+    again = _hello("grok.com", "Google Chrome", addon)
+    await addon.tls_clienthello(again)
+    assert not again.ignore_connection
+
+
+async def test_a_browser_reply_omna_does_not_restore_is_passed_on_at_once_and_compressed(door):
+    """Issue 17: with "Restore on reply" off (the default), Omna never reads a
+    browser's reply — so it must not hold the reply back until the end, and
+    must not make the site send it uncompressed."""
+    import time
+
+    up, port, ctx, addon = door
+    addon.resolver = lambda peer: (999, "Google Chrome")
+    addon.policy.restore_browser = False
+    async with httpx.AsyncClient(proxy=f"http://127.0.0.1:{port}", verify=ctx, timeout=10) as c:
+        t0 = time.monotonic()
+        async with c.stream("POST", f"https://127.0.0.1:{up.port}/backend-api/slow-stream",
+                            json={"prompt": f"for {EMAIL}"}, headers={"accept-encoding": "gzip, br"}) as r:
+            first, waited = b"", None
+            async for chunk in r.aiter_raw():
+                if waited is None and chunk:
+                    first, waited = chunk, time.monotonic() - t0
+    assert first and waited < 0.6, f"first piece of the reply arrived after {waited:.2f}s (held back)"
+    assert up.last_headers.get("accept-encoding") == "gzip, br"
+    assert TOK.encode() in up.last_body, "masking must never be optional"
+
+
+async def test_paused_connections_are_closed_when_the_15_minutes_run_out(tmp_path, monkeypatch):
+    """Reviewer 2026-12-05: nobody clicks Resume — the Pause just runs out."""
+    from types import SimpleNamespace
+
+    from omna_plugin import pause
+
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    addon = an_addon(tmp_path, monkeypatch, "system", TOKENS)
+    st = pause.begin("menubar")
+    hello = _hello("grok.com", "Google Chrome", addon)
+    hello.context.client.id = "c1"
+    await addon.tls_clienthello(hello)
+    closed = []
+    server = SimpleNamespace(connections={"c1": SimpleNamespace(close_connection=closed.append)})
+    monkeypatch.setattr("omna_plugin.system_door.ctx", SimpleNamespace(master=SimpleNamespace(
+        addons=SimpleNamespace(get=lambda name: server))))
+    real = pause.masking_off
+    monkeypatch.setattr(pause, "masking_off", lambda now=None: real(now=st["until"] + 1))   # 15 minutes later
+    await asyncio.wait_for(addon._close_when_pause_ends(every=0.01), 2)
+    assert closed == [hello.context.client]
+    assert pause.state() is not None, "nobody ended it: the note is still there, only its time ran out"

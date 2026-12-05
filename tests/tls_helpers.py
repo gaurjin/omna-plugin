@@ -91,6 +91,16 @@ class FakeUpstream:
             await w.drain()
             w.transport.abort()
             return
+        if path.endswith("/slow-stream"):
+            # A reply that takes a while, like an AI answering: the first piece,
+            # then the rest a second later. A browser must see the first piece at once.
+            w.write(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n")
+            for i, frame in enumerate(SSE_FRAMES[:2]):
+                if i:
+                    await asyncio.sleep(1.0)
+                w.write(f"{len(frame):x}\r\n".encode() + frame + b"\r\n")
+                await w.drain()
+            w.write(b"0\r\n\r\n")
         elif path.endswith("/stream") or path.endswith("/stream-holdback"):
             frames = SSE_FRAMES_HOLDBACK if path.endswith("/stream-holdback") else SSE_FRAMES
             w.write(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n")

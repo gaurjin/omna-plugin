@@ -168,6 +168,10 @@ class OmnaAddon:
         self._said_refused: set[str] = set()   # doors we have already explained, once per run
         self._policy_mtime: float | None = None
         self._live: Policy = policy            # the two toggles, re-read from disk (see _fresh)
+        # Issue 17: connections let through untouched during a Pause, closed the
+        # moment it ends so nothing keeps going out unmasked (client id -> Client).
+        self.paused_conns: dict[str, object] = {}
+        self._pause_watch: asyncio.Task | None = None
 
     # ------------------------------------------------------------ live policy
     def _fresh(self) -> Policy:
@@ -256,6 +260,15 @@ class OmnaAddon:
 
     # ---------------------------------------------------------------- TLS
     async def tls_clienthello(self, data: tls.ClientHelloData) -> None:
+        if pause.masking_off():
+            # Issue 17: paused = as fast as no Omna. The connection is passed
+            # through untouched (not opened, not read, no receipt per request);
+            # the Pause's own start/end receipts say protection was off.
+            client = data.context.client
+            data.ignore_connection = True
+            self.paused_conns[client.id] = client
+            self._watch_pause_end()
+            return
         app = await self._app_of(data.context.client)
         if app and app in getattr(for_host(data.client_hello.sni or ""), "skip_apps", ()):
             data.ignore_connection = True   # e.g. the OneDrive app's own sync: never an AI, never opened
@@ -271,6 +284,40 @@ class OmnaAddon:
                                   host=data.client_hello.sni or "?", status=0,
                                   stats=MaskStats(), nbytes=0, ms=0, stream=False, app=app,
                                   note=note, session_id=None)
+
+    def _watch_pause_end(self) -> None:
+        if self._pause_watch is None or self._pause_watch.done():
+            self._pause_watch = asyncio.get_running_loop().create_task(self._close_when_pause_ends())
+
+    async def _close_when_pause_ends(self, every: float = 0.1) -> None:
+        """Once the Pause is over (Resume, `omna start`, or its 15 minutes ran
+        out), close every connection that was let through untouched: the
+        browser opens a new one, and that one is masked again. A kept-alive
+        connection must never carry unmasked messages after protection is back."""
+        while self.paused_conns:
+            if not pause.masking_off():
+                self.close_paused_conns()
+                return
+            await asyncio.sleep(every)
+
+    def close_paused_conns(self) -> int:
+        conns, self.paused_conns = self.paused_conns, {}
+        try:
+            server = ctx.master.addons.get("proxyserver")
+            live = server.connections if server else {}
+        except Exception:  # noqa: BLE001 — no master (tests): nothing is open
+            live = {}
+        closed = 0
+        for cid, client in conns.items():
+            handler = live.get(cid)
+            if handler is None:
+                continue                      # already gone
+            try:
+                handler.close_connection(client)
+                closed += 1
+            except Exception as e:  # noqa: BLE001
+                log.error("omna: could not close a paused connection (%s)", e)
+        return closed
 
     async def tls_failed_client(self, data: tls.TlsData) -> None:
         app = await self._app_of(data.context.client) or "unknown app"
@@ -314,8 +361,22 @@ class OmnaAddon:
                 and protobuf.is_packed(flow.response.headers.get("content-type", "")))
 
     def requestheaders(self, flow: http.HTTPFlow) -> None:
+        # Uncompressed replies, so a streamed reply can be read piece by piece
+        # and restored. Put back in `_request` when Omna will not read the reply
+        # (issue 17: a page came 5x bigger for nothing — grok.com 246 KB vs 52 KB).
+        flow.metadata["omna_accept_encoding"] = flow.request.headers.get("accept-encoding")
         flow.request.headers["accept-encoding"] = "identity"
         flow.metadata["omna_t0"] = time.time()
+
+    def _keep_compression_unless_restoring(self, flow: http.HTTPFlow) -> None:
+        """The reply is not read (left alone, or not restored): let the site
+        send it compressed, as it would without Omna."""
+        if flow.metadata.get("omna_hands_off") or self._skip_restore(flow):
+            original = flow.metadata.get("omna_accept_encoding")
+            if original is None:
+                flow.request.headers.pop("accept-encoding", None)
+            else:
+                flow.request.headers["accept-encoding"] = original
 
     async def request(self, flow: http.HTTPFlow) -> None:
         # mitmproxy logs an add-on's exception and FORWARDS THE ORIGINAL
@@ -326,6 +387,9 @@ class OmnaAddon:
             await self._request(flow)
         except Exception as e:  # noqa: BLE001 — every failure must fail closed
             self._refuse_after_crash(flow, e)
+            return
+        if flow.response is None:
+            self._keep_compression_unless_restoring(flow)
 
     def _refuse_after_crash(self, flow: http.HTTPFlow, e: Exception) -> None:
         log.error("omna: masking failed (%s: %s) — request refused, nothing sent", type(e).__name__, e)
@@ -417,6 +481,10 @@ class OmnaAddon:
             flow.response.stream = True   # their answer is left alone too; `response` still receipts it
             return
         if self._skip_restore(flow):
+            # Not restored, so not read: pass each piece on as it arrives (issue 17:
+            # a browser saw an AI's answer only once the whole of it had come in).
+            # `response` still receipts it.
+            flow.response.stream = True
             return
         adapter = flow.metadata.get("omna_adapter") or for_host(flow.request.pretty_host)
         if sites.channel(flow.request.pretty_host, flow.request.path):
