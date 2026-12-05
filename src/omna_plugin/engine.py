@@ -1358,8 +1358,18 @@ def _machine_text(text: str, a: int, b: int, entity) -> bool:
             return True                                   # public documentation page
     if entity != "PERSON":
         return False
+    # The whole code name the catch sits in: the model may leave out a "_"
+    # ("poll_forever" in "_poll_forever") or take the dot too ("._name").
+    while a < b and text[a] in ". ":
+        a += 1
+    while a > 0 and (text[a - 1].isalnum() or text[a - 1] == "_"):
+        a -= 1
+    while b < len(text) and (text[b].isalnum() or text[b] == "_"):
+        b += 1
     before, after = text[:a], text[b:]
-    seg = seg.lstrip(".")                                 # the model may take the dot too: "._name"
+    seg = text[a:b].strip()
+    if before.endswith("@"):
+        return False                                      # a handle (@_maria_lopez), never code
     if re.fullmatch(r"_+[a-z0-9]+(?:_[a-z0-9]+)+", seg) or before.endswith("::"):
         return True                                       # _private_name, pytest's file.py::test_name
     if _SNAKE.fullmatch(seg):
