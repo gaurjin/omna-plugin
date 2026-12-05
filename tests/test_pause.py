@@ -75,9 +75,9 @@ def test_clicking_resume_ends_it_early_and_says_how_long_it_was_off(cli_calls, m
 
 def test_the_menu_says_not_masking_in_plain_words_while_paused(cli_calls):
     menubar._toggle_masking({"ok": True}, {"paused": False})
-    lines = menubar.status_lines(None)
-    assert lines[0] == "Omna: PAUSED — NOT masking · click to resume"
-    assert "UNMASKED" in lines[1] and "Resumes by itself in 15 min" in lines[3]
+    panel = menubar.menu_view(None)["panel"]
+    assert panel[0] == ("Omna is paused — nothing is hidden", "alert")
+    assert panel[1][0].startswith("It turns back on by itself in ") and panel[1][0].endswith(" min")
 
 
 def test_the_off_dot_is_red():

@@ -38,14 +38,6 @@ OFF_LOGO_COLOR = (142, 142, 147, 255)
 OFF_DOT_AT = (0.84, 0.16, 0.12)   # centre x, centre y, radius, as parts of the width
 
 
-# What `/omna/health` says a request gets right now, in plain words (the menu
-# never said whether fast or smart masking was in use — security review 2026-11-11).
-MASKING_WORDS = {
-    "smart": "smart (rules + the on-device model)",
-    "fast": "fast (rules only)",
-    "fast-smart-not-ready": "FAST ONLY — the smart model is still loading",
-}
-
 
 def _health(port: int) -> dict | None:
     try:
@@ -105,46 +97,6 @@ def mac_apps_route():
 
 def _plural(n: int, word: str) -> str:
     return f"{n:,} {word}{'' if n == 1 else 's'}"
-
-
-def status_lines(h: dict | None, today: tuple[int, int] | None = None, route=None) -> list[str]:
-    """Pure so it's testable without a running proxy or the tray library. Line 1 is
-    the clickable toggle itself — same self-describing pattern as the native Mac
-    app's "PII Masking: ON/OFF" item — so there is no separate Pause/Resume entry.
-    Every metric gets its own line — never merged into one run-on sentence.
-    ``today`` = today_counts(); ``route`` = mac_apps_route() (None = unknown)."""
-    if not h or pause.masking_off():
-        left = pause.minutes_left()
-        if left is not None:
-            return [
-                "Omna: PAUSED — NOT masking · click to resume",
-                "Browsers and desktop apps go to the AI UNMASKED",
-                "Open Claude Code chats keep working, unmasked",
-                f"Resumes by itself in {left} min",
-            ]
-        return ["Omna: OFF — NOT masking · click to resume",
-                "Browsers and desktop apps go to the AI UNMASKED",
-                "omna start -d (or click above)"]
-    msgs, details = today or (0, 0)
-    doors = h.get("doors") or {}
-    if not doors.get("system"):
-        mac_apps = "Mac apps: turned off — desktop AI apps go unmasked"
-    elif route and not route[1]:
-        mac_apps = f"Mac apps: NOT protected on {route[0]} — run omna init"
-    else:
-        mac_apps = "Mac apps: protected (Claude, ChatGPT and other AI apps)"
-    return [
-        "Omna: ON · click to pause",
-        f"Today: {_plural(msgs, 'message')} to AI · {_plural(details, 'private detail')} hidden",
-        mac_apps,
-    ] + _masking_line(h)
-
-
-def _masking_line(h: dict) -> list[str]:
-    if h.get("masking") == "fast-smart-not-ready" and h.get("smart_failed"):
-        # The model is not loading — it failed (Muse QA B4, 2026-11-17).
-        return ["Masking: FAST ONLY — the smart model failed to download (restart Omna to retry)"]
-    return [f"Masking: {MASKING_WORDS[h['masking']]}"] if h.get("masking") in MASKING_WORDS else []
 
 
 def _icon_image(on: bool):
@@ -350,7 +302,8 @@ def _poll_once(icon, state: dict, port: int) -> None:
         _ensure_daemon(state)
         h = _health(port)
     on = bool(h) and not pause.masking_off()
-    lines = status_lines(h, today_counts(), mac_apps_route()) if h else status_lines(h)
+    v = menu_view(h, today_counts(), mac_apps_route(), _claude_code_on()) if h else menu_view(h)
+    tip = "\n".join(text for text, _style in v["panel"])   # hover text = the status block (issue 14)
 
     def draw() -> None:
         # #35: macOS 27 lets only the main thread change a menu-bar icon;
@@ -359,7 +312,7 @@ def _poll_once(icon, state: dict, port: int) -> None:
             icon.icon = _icon_image(on)
         except Exception:  # noqa: BLE001 — the icon must keep running (#18)
             pass
-        icon.title = "\n".join(lines)
+        icon.title = tip
         icon.update_menu()
 
     _on_main(draw)
@@ -453,11 +406,6 @@ def stop_other_menu_bars() -> list[int]:
 #   ("sep",)
 
 
-def _chrome_on(h: dict | None) -> bool:
-    last = (h or {}).get("extension_last_seen")
-    return bool(last and time.time() - last < 120)
-
-
 def _claude_code_on() -> bool:
     from . import claude_code
 
@@ -536,22 +484,13 @@ def _to_items(rows, actions: dict, checks: dict) -> list:
             out.append(pystray.MenuItem(row[1], pystray.Menu(*_to_items(row[2], actions, checks))))
         else:
             _, text, act, chk = row[:4]
-            bold = len(row) > 4 and row[4] == "bold"
-            out.append(pystray.MenuItem(text, actions[act], default=bold,
+            out.append(pystray.MenuItem(text, actions[act],
                                         checked=(lambda item, k=chk: checks[k]()) if chk else None))
     return out
 
 
-def run(port: int = config.DEFAULT_PORT) -> int:
-    from . import menuview
-
-    stop_other_menu_bars()          # #35: the newest menu bar wins
-
-    # A pause survives this process being quit and reopened: it is on disk.
-    st = pause.state()
-    state = {"paused": bool(st and st["by"] == "menubar")}
-    seen = {"h": None}
-
+def _wiring(state: dict, seen: dict, port: int) -> tuple[dict, dict]:
+    """What each menu line does (actions) and what each tick reads (checks)."""
     def _login_on() -> bool:
         if sys.platform != "darwin":
             return False
@@ -571,6 +510,20 @@ def run(port: int = config.DEFAULT_PORT) -> int:
     }
     checks = {"login": _login_on, "reports": _reports_enabled,
               "restore": _restore_browser, "style": _realistic_style}
+    return actions, checks
+
+
+def run(port: int = config.DEFAULT_PORT) -> int:
+    from . import menuview
+
+    stop_other_menu_bars()          # #35: the newest menu bar wins
+
+    # A pause survives this process being quit and reopened: it is on disk.
+    st = pause.state()
+    state = {"paused": bool(st and st["by"] == "menubar")}
+    seen = {"h": None}
+
+    actions, checks = _wiring(state, seen, port)
 
     def menu_items():
         h = seen["h"] = _health(port)

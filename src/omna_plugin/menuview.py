@@ -22,7 +22,8 @@ PAD_X, PAD_Y, GAP = 14, 4, 2
 def panel_item(*lines: tuple[str, str]):
     import pystray
 
-    item = pystray.MenuItem(lines[0][0], None, enabled=False)
+    # Plain-line fallback (Linux, or drawing failed): every line, red ones included.
+    item = pystray.MenuItem(" · ".join(text for text, _style in lines), None, enabled=False)
     item.omna_panel = list(lines)
     return item
 

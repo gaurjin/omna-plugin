@@ -46,7 +46,7 @@ def test_pause_from_the_menu_bar_does_not_stop_omna(cli_calls):
     state = {"paused": False}
     menubar._toggle_masking({"ok": True}, state)
     assert cli_calls == [] and state["paused"] is True and pause.masking_off()
-    assert menubar.status_lines({"ok": True})[0] == "Omna: PAUSED — NOT masking · click to resume"
+    assert menubar.menu_view({"ok": True})["panel"][0] == ("Omna is paused — nothing is hidden", "alert")
     # Clicking again while Omna is running and paused resumes it.
     menubar._toggle_masking({"ok": True}, state)
     assert cli_calls == [SELF + ["start", "-d"]] and state["paused"] is False and not pause.masking_off()

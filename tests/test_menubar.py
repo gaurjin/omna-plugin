@@ -7,50 +7,6 @@ from omna_plugin.mac import app_bundle, launchd
 SELF = __import__('omna_plugin.config', fromlist=['x']).self_command()   # how the menu bar runs omna (#34)
 
 
-def test_status_lines_not_running(tmp_path, monkeypatch):
-    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
-    assert menubar.status_lines(None) == ["Omna: OFF — NOT masking · click to resume",
-                                          "Browsers and desktop apps go to the AI UNMASKED",
-                                          "omna start -d (or click above)"]
-
-
-# #44 (client test 2026-11-22): the menu bar said 0 / 0 / 0 while hundreds of
-# messages went through the Mac-wide door, and "every app" while Wi-Fi was not
-# routed through Omna. It now shows the same Today line as `omna status`.
-
-def test_status_lines_show_todays_messages_and_details_like_omna_status():
-    h = {"doors": {"api": True, "system": True}, "requests_this_run": 0}
-    lines = menubar.status_lines(h, today=(312, 41), route=("Wi-Fi", True))
-    assert lines[0] == "Omna: ON · click to pause"
-    assert lines[1] == "Today: 312 messages to AI · 41 private details hidden"
-    assert lines[2] == "Mac apps: protected (Claude, ChatGPT and other AI apps)"
-    assert not any("tokenized" in l or "off the wire" in l or "this session" in l or "overhead" in l for l in lines)
-
-
-def test_status_lines_one_message_reads_as_one():
-    lines = menubar.status_lines({"doors": {"system": True}}, today=(1, 1), route=("Wi-Fi", True))
-    assert lines[1] == "Today: 1 message to AI · 1 private detail hidden"
-
-
-def test_status_lines_never_say_protected_when_wifi_is_not_routed():
-    lines = menubar.status_lines({"doors": {"system": True}}, today=(0, 0), route=("Wi-Fi", False))
-    assert lines[2] == "Mac apps: NOT protected on Wi-Fi — run omna init"
-    assert not any("every app" in l for l in lines)
-
-
-def test_status_lines_mac_wide_door_off():
-    lines = menubar.status_lines({"doors": {"api": True, "system": False}}, today=(0, 0), route=("Wi-Fi", True))
-    assert lines[2] == "Mac apps: turned off — desktop AI apps go unmasked"
-
-
-def test_status_lines_missing_doors_key_does_not_crash():
-    assert menubar.status_lines({"requests_this_run": 1}) == [
-        "Omna: ON · click to pause",
-        "Today: 0 messages to AI · 0 private details hidden",
-        "Mac apps: turned off — desktop AI apps go unmasked",
-    ]
-
-
 def test_today_counts_come_from_the_receipts_of_both_doors(tmp_path, monkeypatch):
     import json
     from datetime import date
