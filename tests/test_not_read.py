@@ -247,7 +247,9 @@ def test_an_engine_failure_on_a_non_prompt_request_is_named_not_silent(tmp_path,
     def boom(*a, **k):
         raise smart.EngineCrashed("masking engine crashed")
     monkeypatch.setattr(MaskingSession, "mask_text", boom)
-    f = _flow("claude.ai", "/api/account/settings", "application/json", json.dumps({"note": f"mail {EMAIL}"}).encode())
+    # A project document: not a chat message, but typed by the person (golden rule, issue 19).
+    f = _flow("claude.ai", "/api/organizations/o1/projects/p1/docs", "application/json",
+              json.dumps({"file_name": "a.txt", "content": f"mail {EMAIL}"}).encode())
     asyncio.run(addon.request(f))
     assert f.response is None                       # owner decision: not a prompt, never blocked
     assert f.metadata["omna_note"] == "file-not-masked:engine-error"

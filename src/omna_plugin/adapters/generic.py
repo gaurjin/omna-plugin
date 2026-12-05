@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from .. import protobuf, sites
+from ..engine import sending_site
 from ..pipeline import MaskStats, Pipeline
 from ..style import TOKENS
 from .base import ENDPOINT_RE, MaskOutcome, RequestView, ResponseMode
@@ -58,10 +59,23 @@ class GenericAdapter:
                 return MaskOutcome(None, stats, passthrough=not self.is_prompt(req))
             return MaskOutcome(masked, stats)
         if not self.is_prompt(req):
-            if maskable and req.body:
-                # Best effort on non-prompt text, never refused: a site's
-                # analytics can carry what you typed (Perplexity, Grok — #162),
-                # but its own identifiers are left alone (``careful``, #178).
+            # Owner's golden rule (2026-11-15): only the person's data. A
+            # request that is not a chat message goes byte for byte — the
+            # site's payments, settings, sign-in and robot checks (issue 19:
+            # masking claude.ai's payment token refused the payment). Two
+            # exceptions carry what a person added: an upload, and the fields
+            # a site is recorded to fill with typed text (sites.person_text;
+            # only those fields are masked — ``careful`` in body.mask_body).
+            # TRIPWIRE: a site's own usage report that copies typed text
+            # (Perplexity, Grok — #162) now goes unmasked; owner accepted
+            # 2026-12-05 (Omna for Chrome masks the box before it is sent).
+            # A developer API (api.anthropic.com, Gemini's API…): everything sent
+            # there is the person's or their agent's data, whatever the path
+            # (Managed Agents' /v1/sessions/…/events, Gemini's :generateContent).
+            agent = sites.is_agent_api(req.host, req.path)
+            upload = "multipart/form-data" in ct and b"filename=" in req.body
+            typed = "json" in ct and sites.person_text(sending_site()) is not None
+            if req.body and (agent or upload or typed) and maskable:
                 out = pipeline.mask_bytes(req.body, req.content_type, style, careful=True)
                 if out.refused is None:
                     return MaskOutcome(out.body, out.stats)

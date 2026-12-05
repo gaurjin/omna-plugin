@@ -99,7 +99,7 @@ async def test_masked_request_cancelled_before_any_reply_still_writes_a_receipt(
     up, port, ctx, _ = door
     async with httpx.AsyncClient(proxy=f"http://127.0.0.1:{port}", verify=ctx, timeout=0.5) as c:
         with pytest.raises(httpx.TimeoutException):
-            await c.post(f"https://127.0.0.1:{up.port}/api/hang", json={"prompt": f"for {EMAIL}"})
+            await c.post(f"https://127.0.0.1:{up.port}/api/chat/hang", json={"prompt": f"for {EMAIL}"})
     for _ in range(40):  # mitmproxy notices the client hang-up and runs `error`
         await asyncio.sleep(0.05)
         recs = receipts.tail(1)

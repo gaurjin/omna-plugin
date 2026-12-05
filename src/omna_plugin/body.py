@@ -589,6 +589,16 @@ def _app_parts(obj):
     return view, put_back, unsure
 
 
+# Robot-check answers a page puts into its own requests (hCaptcha, reCAPTCHA,
+# Cloudflare Turnstile, Arkose). The AI company's security layer: never
+# masked, on any site, in any request (owner rule 2026-10-25; issue 19 —
+# claude.ai's payment token was swapped by the JWT rule).
+ROBOT_CHECK_KEYS = frozenset({
+    "client_attestation", "hcaptcha_token", "h-captcha-response", "g-recaptcha-response",
+    "recaptcha_token", "cf-turnstile-response", "turnstile_token", "arkose_token", "captcha_token",
+})
+
+
 def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool = False):
     """Return (masked_copy, counts, labels). ``obj`` is not modified.
 
@@ -630,8 +640,10 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
     own = sites.as_is(sending_site()) if person is not None else frozenset()
 
     def fn(s: str, key: str | None = None, _in_tool: bool = False) -> str:
-        if key in own:
-            return s            # the company's security check (``sites.Site.as_is``)
+        if key in own or (key or "").lower() in ROBOT_CHECK_KEYS:
+            return s            # the company's security check (``sites.Site.as_is``), any site
+        if careful and person is not None and not _in_person_text.get():
+            return s            # not a chat message: only the person's fields (golden rule, issue 19)
         only = ONLY_IN_IDS if careful and is_id_key(key) else None
         r = mask_text(s, only)
         masked = r.masked
