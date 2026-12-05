@@ -910,7 +910,7 @@ def test_t2_10_g29_leftovers_ssl_and_known_error_name(home, monkeypatch):
 _TASK = "/private/tmp/claude-501/-Users-priyar-Developer-Omna-Labs/6d55023e-1d9b-4707-bc38-af202edb1b8f/tasks/biofelb1k.output"
 ISSUE16_MACHINE_TEXT = [
     ("threading.Thread(target=_poll_forever, args=(icon, state, port), daemon=True).start()",
-     [("poll_forever", "PERSON")]),     # the real catch leaves out the "_" (installed check, 2026-12-05)
+     [("_poll_forever", "PERSON")]),
     ('chk = {"login": app_bundle.login_item_enabled, "reports": menubar._reports_enabled}',
      [("chk", "PERSON"), ("app_bundle", "PERSON"), ("login_item_enabled", "PERSON"), ("menubar", "PERSON"),
       ("._reports_enabled", "PERSON")]),
