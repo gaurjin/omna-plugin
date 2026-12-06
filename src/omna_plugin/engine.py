@@ -197,6 +197,7 @@ class MaskingSession:
         self._stamp: tuple[int, int] | None = None  # the file as we last read or wrote it
         # Known values in disguise (spread out, backwards, hex): disguise.py.
         self._finder = disguise.Finder()
+        self._known_re, self._known_re_key = None, None   # mask_known (issue 16)
         self._known_epoch = 0   # bumped whenever a known value is dropped
         self._flock_depth = 0
         self._restore_re: re.Pattern | None = None
@@ -860,6 +861,49 @@ class MaskingSession:
         return MaskResult(result.masked, counts, secrets, pii, by_layer,
                           result.validated, labels, result.finds)
 
+    def mask_known(self, text: str, style: str = TOKENS) -> MaskResult:
+        """Issue 16 (owner 2026-12-05): the commands and files an agent WRITES
+        (tool calls) are its own text and are never judged. Only values Omna
+        itself put back into the reply get their stand-ins again, plain or in
+        disguise, so a real value never goes back to the AI in an earlier turn."""
+        if len(text) < 2:
+            return MaskResult(text)
+        with self._lock:
+            if self._stamp_now() != self._stamp:
+                with self._file_lock():
+                    self._refresh_from_disk()
+            known = {v.split("\x00", 1)[1]: t for v, t in self._value_to_token.items()}
+            known.update({v.split("\x00", 1)[1]: t for v, t in self._secret_value_to_token.items()})
+            version = (len(self._value_to_token), len(self._secret_value_to_token), self._known_epoch)
+            self._finder.compile(known, version)
+            if self._known_re_key != version:
+                vals = sorted((v for v in known if len(v) >= 2), key=len, reverse=True)
+                self._known_re = (re.compile("(?<![A-Za-z0-9])(?:" + "|".join(map(re.escape, vals)) + ")(?![A-Za-z0-9])")
+                                  if vals else None)
+                self._known_re_key = version
+            rx = self._known_re
+        used: list[str] = []
+        if rx is not None:
+            def put(m):
+                used.append(known[m.group(0)])
+                return known[m.group(0)]
+            text = rx.sub(put, text)
+        text, more = self._finder.find(text)
+        used += more
+        if not used:
+            return MaskResult(text)
+        counts: dict[str, int] = {}
+        secrets = pii = 0
+        for tok in used:
+            m = TOKEN_RE.fullmatch(tok)
+            kind = m.group(1) if m else "VALUE"
+            if kind.startswith(SECRET_PREFIX):
+                kind, secrets = kind[len(SECRET_PREFIX):], secrets + 1
+            else:
+                pii += 1
+            counts[kind] = counts.get(kind, 0) + 1
+        return MaskResult(text, counts, secrets, pii, {"KNOWN": len(used)}, 0, [t[1:-1] for t in used])
+
     def _mask_plain(self, text: str, style: str = TOKENS, only: frozenset[str] | None = None) -> MaskResult:
         if len(text) < 3:
             return MaskResult(text)
@@ -1364,6 +1408,11 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
                                             or _public_page(text, a, b, sp.get("entity"))
                                             or _code_name(text, a, b, sp.get("entity"))):
                 continue
+            if _in_claude_code_dir(text, a, b) or (sp.get("layer") == "L3" and _in_claude_code_id(text, a, b)):
+                continue       # issue 16: never masked, not even fast
+            if sp.get("layer") == "L3" and (_in_path(text, a, b, sp.get("entity"))
+                                            or _exact_not_value(text, a, b, sp.get("entity"))):
+                continue       # issue 16: fast masking only
             if sp.get("layer") == "L3" and _technical(text, a, b, sp.get("entity"),
                                                      [c for c in caught if c != (a, b)], home_dirs):
                 continue
@@ -1502,8 +1551,8 @@ _JOINING_WORDS = frozenset("and or the of to in for with from as at it is by on 
 def _code_word(word: str) -> bool:
     word = word.lstrip("(")
     core, call = (word.split("(", 1)[0], True) if "(" in word else (word.rstrip(":,;."), False)
-    if not core or "@" in core:
-        return False
+    if not core or "@" in core or _first_name_in(core):
+        return False       # "_maria_lopez", "data_maria(" stay masked (issue 16 probes)
     if core in _CODE_KEYWORDS or re.fullmatch(r"_+[a-z0-9]+(?:_[a-z0-9]+)+", core):
         return True
     dotted = re.fullmatch(r"([a-z][a-z0-9_]*)(?:\.[a-z_][a-z0-9_]*)+", core)
@@ -1526,6 +1575,162 @@ def _code_name(text: str, a: int, b: int, entity) -> bool:
         e += 1
     words = text[s:e].split()
     return bool(words) and all(_code_word(w) for w in words)
+
+
+# Issue 16 (owner 2026-12-05, final rule): text Claude Code makes ITSELF is
+# never masked; the person's own folder and file names get fast masking only
+# (the rules), never smart; a normal web link is not private (a profile link
+# is); file contents and command results keep fast + smart. Everything below
+# only DROPS a catch (one-way, lesson 98). The checks are
+# omna-workspace/scripts/issue16_replay.py (installed build) and
+# issue16_leak_probes.py (names inside file contents stay masked).
+
+# 1. Claude Code's own folders: its scratchpad and its task-output folder. The
+#    folder part only; the file name after it is judged like any path (2).
+_CLAUDE_CODE_DIR = re.compile(
+    r"(?:/private)?/tmp/claude-\d+/(?:s/\d+/scratchpad/|-[A-Za-z0-9._-]+/"
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/tasks/)")
+
+
+# Claude Code's own status lines: the ids it gives a background command or a
+# tool call (exact shapes, seen masked as names 2026-12-05).
+_CLAUDE_CODE_IDS = re.compile(
+    r"(?:running in background with ID: |<task-id>|<tool-use-id>)((?:toolu_)?(?=[A-Za-z]*\d)[A-Za-z0-9]{6,40})(?=[.<\s]|$)")
+
+
+def _in_claude_code_dir(text: str, a: int, b: int) -> bool:
+    """A catch wholly inside one of Claude Code's own folder names."""
+    return any(m.start() <= a and b <= m.end() for m in _CLAUDE_CODE_DIR.finditer(text))
+
+
+def _in_claude_code_id(text: str, a: int, b: int) -> bool:
+    """A catch wholly inside an id Claude Code prints in its own status lines."""
+    return any(m.start(1) <= a and b <= m.end(1) for m in _CLAUDE_CODE_IDS.finditer(text))
+
+
+# 2. Paths and file names. A "word" here stops at spaces, quotes, brackets and
+#    shell signs, so ">/dev/null" is the path "/dev/null".
+_WORD_STOP = re.compile(r"[\s\"'`<>|;(){}\[\],]+")
+FILE_ENDINGS = frozenset("""
+py pyi rs ts tsx js jsx mjs cjs json jsonl toml yaml yml md txt sh zsh bash cfg ini conf lock html htm css scss
+swift plist tsv csv onnx whl png jpg jpeg gif svg webp heic ico pdf doc docx xls xlsx ppt pptx rtf log out
+output tmp bak zip gz tar tgz dmg pkg c h cc cpp hpp go java kt rb php sql db sqlite xml lua ipynb mov mp4
+mp3 wav env spec patch diff
+""".split())
+_FILE_NAME = re.compile(r"(?=[\w.-]*\w\w\.)[\w.-]*\w\.([A-Za-z][A-Za-z0-9]{0,5})")
+_HOST = re.compile(r"(?:www\.)?(?:[A-Za-z0-9-]+\.)+([A-Za-z]{2,24})")
+# Joining signs a model catch sometimes runs on into (">/dev/null && echo").
+_SHELL_GLUE = frozenset({"&&", "||", "&", "2>&1", "1>&2", "echo", "true", "cat", "ls", "cd"})
+
+
+def _words(text: str, a: int, b: int) -> list[tuple[int, int]]:
+    """The words (see _WORD_STOP) a catch touches, as (start, end)."""
+    out, pos = [], 0
+    for m in _WORD_STOP.finditer(text + " "):
+        s, e = pos, m.start()
+        if e > s and s < b and e > a:
+            out.append((s, e))
+        pos = m.end()
+        if pos >= b:
+            break
+    return out
+
+
+def _is_link(word: str) -> bool:
+    if re.match(r"(?i)(?:https?:)?//", word) or word.lower().startswith("www."):
+        return True
+    head = word.split("/", 1)[0]
+    m = _HOST.fullmatch(head)
+    return "/" in word and bool(m) and m.group(1).lower() not in FILE_ENDINGS
+
+
+def _is_path(word: str) -> bool:
+    """A folder path or a file name, with nothing a value can hide in."""
+    word = word.rstrip(".:")
+    if "=" in word:
+        word = word.rsplit("=", 1)[1]          # --out=/tmp/x
+    word = re.sub(r"(?:::[\w.\[\]-]+|:\d+(?::\d+)?:?)$", "", word)   # file.py::test, file.py:12
+    # Anything else after a ":" is grep output ("notes.txt:3:Maria"): file content, not the path.
+    if not word or ":" in word or "@" in word or "%" in word or "?" in word or _is_link(word):
+        return False
+    for seg in word.split("/"):                      # a profile link saved in a path stays a link
+        h = _HOST.fullmatch(seg)
+        if h and any(x.lower() in _PROFILE_SITES or x.lower() in _HOSTING_SITES for x in seg.split(".")[:-1]):
+            return False
+    if any(seg in ("u", "in", "profile", "profiles", "people", "member", "members") for seg in word.split("/")[:-1]):
+        return False                                 # "/u/priya_sharma" is a profile, not a folder
+    last = word.rsplit("/", 1)[-1]
+    m = _FILE_NAME.fullmatch(last)
+    if m and m.group(1).lower() in FILE_ENDINGS and "/" in word and "." not in word.split("/", 1)[0]:
+        return True                                  # a file name: "unavailable.ts", "src/x.py"
+    # A folder path starts at the root, home or here. "Lopez/Garcia/Kim" and
+    # "03/14/1985" are not paths (fresh reviewer, try 3).
+    return word.startswith(("/", "~/", "./", "../"))
+
+
+# Kinds a folder or file NAME can wrongly be called by smart masking. Dates,
+# addresses, secrets, money and ID numbers in a path keep smart masking: they
+# are as likely to be file CONTENT ("dob: 03/14/1985") — fresh reviewer, try 3.
+_PATH_KINDS = frozenset({"PERSON", "PERSONAL_URL", "URL", "DIGITAL_ID", "ORGANIZATION", "LOCATION"})
+
+
+def _in_path(text: str, a: int, b: int, entity=None) -> bool:
+    """Every word the catch touches is a path or file name (or a joining sign
+    after one): the person's own folder and file names get fast masking only."""
+    if entity not in _PATH_KINDS:
+        return False
+    words = _words(text, a, b)
+    if not words or not _is_path(text[words[0][0]:words[0][1]]):
+        return False
+    if _SECRET_LABEL.search(text[text.rfind("\n", 0, words[0][0]) + 1:max(a, words[0][0])]):
+        return False                                 # "router login admin/Ab12x", "password=/tmp/x"
+    return all(_is_path(text[s:e]) or text[s:e] in _SHELL_GLUE for s, e in words[1:])
+
+
+def _first_names() -> frozenset[str]:
+    """This computer's list of first names (macOS /usr/share/dict/propernames,
+    read here, never copied into Omna). Empty elsewhere: then the checks that
+    need it keep the catch."""
+    global _NAMES
+    if _NAMES is None:
+        try:
+            with open("/usr/share/dict/propernames", encoding="utf-8") as f:
+                _NAMES = frozenset(w.strip().lower() for w in f if w.strip())
+        except OSError:
+            _NAMES = frozenset()
+    return _NAMES
+
+
+_NAMES: frozenset[str] | None = None
+
+
+def _first_name_in(s: str) -> bool:
+    names = _first_names()
+    return any(p.lower() in names for p in re.findall(r"[A-Za-z]+", s))
+
+
+# 3. Exact words that are never a value (owner 2026-12-05, issue 16 row 1:
+#    no guessing whether a word is code or a link is ordinary — three fresh
+#    reviewers found names those guesses let through). Exact words only.
+_CODE_LITERALS = frozenset({"True", "False", "None"})
+OMNA_KINDS = frozenset((
+    "PERSON EMAIL PHONE ADDRESS GOV_ID FINANCIAL HEALTH EMPLOYMENT DIGITAL BIRTH SSN LOCATION ORGANIZATION "
+    "DATE CREDIT_CARD IBAN IP_ADDRESS URL PERSONAL_URL DIGITAL_ID GENERIC_SECRET PASSWORD NATIONAL_ID "
+    "API_KEY USERNAME").split())
+
+
+def _exact_not_value(text: str, a: int, b: int, entity) -> bool:
+    """A smart catch that is exactly True/False/None (as a name) or one of
+    Omna's own kind names, as a whole word."""
+    seg = text[a:b].strip()
+    a = text.find(seg, a)
+    b = a + len(seg)
+    edge = lambda i: i < 0 or i >= len(text) or not (text[i].isalnum() or text[i] == "_")
+    if not (edge(a - 1) and edge(b)):
+        return False
+    if _SECRET_LABEL.search(text[text.rfind("\n", 0, a) + 1:a]) or _SECRET_LABEL.search(text[max(0, a - 40):a]):
+        return False                                 # "wifi password: <kind>" is the secret
+    return (seg in _CODE_LITERALS and entity == "PERSON") or seg in OMNA_KINDS
 
 
 def _spans_in_chars(text: str, spans: list[dict]) -> list[dict]:

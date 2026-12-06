@@ -52,11 +52,15 @@ def _health(port: int) -> dict | None:
 # Menu words (#44, client test 2026-11-22): plain words, the same as `omna
 # status` and Omna for Chrome use.
 REPORTS_LABEL = "Keep receipts on this Mac"
-RESTORE_LABEL = "Show my real details in AI replies (browsers)"
-STYLE_LABEL = "Use lifelike stand-ins (browsers)"
-LOGIN_LABEL = "Open Omna at login"
-QUIT_LABEL = "Hide this icon (Omna keeps masking)"
-PAUSE_LABEL = "Pause for 15 minutes"
+RESTORE_LABEL = "Show real details in AI replies (browsers)"
+STYLE_LABEL = "Lifelike stand-ins (browsers)"
+LOGIN_LABEL = "Launch at login"
+QUIT_LABEL = "Quit Omna (masking keeps running)"
+PAUSE_LABEL = "🛡 Masking: ON — click to pause 15 min"
+REPORT_LABEL = "See what Omna hid today…"
+SETTINGS_LABEL = "Settings…"
+LOG_LABEL = "Open log"
+UNINSTALL_LABEL = "Uninstall Omna…"
 
 ROUTE_SECONDS = 30   # how often to re-read which network carries this Mac's internet
 _route_cache: dict = {"at": 0.0, "val": None}
@@ -435,58 +439,98 @@ def menu_view(h: dict | None, today: tuple[int, int] | None = None, route=None,
     _msgs, details = today or (0, 0)
     doors = h.get("doors") or {}
     count = f"{_plural(details, 'private detail')} hidden today"
-    panel = [("Omna is on", "title"), (count, "text")]
+    panel = [(count, "text")]
     if not doors.get("system"):
         panel.append(("Browsers and Mac AI apps are NOT covered (turned off)", "alert"))
     elif route and not route[1]:
         panel.append((f"Not covered on {route[0]} — run omna init", "alert"))
     else:
-        panel.append((("Covers Claude Code, browsers and Mac AI apps" if claude_code_on
-                       else "Covers browsers and Mac AI apps"), "text"))
+        panel.append((f"{_plural(_msgs, 'message')} to AI · "
+                       + ("Claude Code, Chrome, Mac apps" if claude_code_on else "Chrome, Mac apps"), "text"))
     if h.get("masking") == "fast-smart-not-ready" and h.get("smart_failed"):
         panel.append(("Names in sentences are NOT hidden — restart Omna", "alert"))
     return {"on": True, "paused_min": None, "count": count, "panel": panel}
 
 
-SETTINGS_ROWS = [("item", LOGIN_LABEL, "login", "login"), ("item", REPORTS_LABEL, "reports", "reports"),
-                 ("item", RESTORE_LABEL, "restore", "restore"), ("item", STYLE_LABEL, "style", "style")]
-END_ROWS = [("item", QUIT_LABEL, "quit", None), ("item", "Uninstall Omna…", "uninstall", None)]
+TICK_ROWS = [("item", RESTORE_LABEL, "restore", "restore"), ("item", STYLE_LABEL, "style", "style"),
+             ("item", LOGIN_LABEL, "login", "login")]
 
 
 def _pause_row(v: dict):
     if v["on"]:
-        return ("item", PAUSE_LABEL, "pause", None)
-    return ("item", "Turn Omna back on now" if v["paused_min"] is not None else "Turn Omna on", "pause", None)
+        return ("item", PAUSE_LABEL, "pause", None, ".")
+    if v["paused_min"] is not None:
+        return ("item", f"Masking: PAUSED — click to turn back on ({v['paused_min']} min left)", "pause", None, ".")
+    return ("item", "Masking: OFF — click to turn on", "pause", None, ".")
 
 
 def menu_rows(v: dict) -> list:
-    """Mock-up A, "status at a glance" (like the Mac's Wi-Fi menu): a black
-    status block, the two things a person does here (pause, see what was
-    hidden), the settings tucked into one submenu, then hide / uninstall."""
-    rows = [("panel", v["panel"]), ("sep",), _pause_row(v)]
+    """Issue 14 (owner 2026-12-05: "I like this menu bar"): the retired Mac
+    app's menu (native/src/menubar/tray.rs) with the curl command's words.
+    Info lines, then the two things a person does here, the three ticks,
+    settings and the log, then uninstall and quit."""
+    rows = [("info", text, style) for text, style in v["panel"]] + [("sep",), _pause_row(v)]
     if v["on"]:
-        rows.append(("item", "See what Omna hid today…", "report", None))
-    return rows + [("sep",), ("menu", "Settings", SETTINGS_ROWS), ("sep",)] + END_ROWS
+        rows.append(("item", REPORT_LABEL, "report", None))
+    return rows + [("sep",), *TICK_ROWS, ("sep",),
+                   ("item", SETTINGS_LABEL, "settings", None, ","), ("item", LOG_LABEL, "log", None), ("sep",),
+                   ("item", UNINSTALL_LABEL, "uninstall", None), ("item", QUIT_LABEL, "quit", None, "q")]
+
+
+def _nothing() -> None:
+    """An info line's click. It must have one: macOS greys a line that has no
+    action, and grey lines "do not make any sense" (owner). The Mac app's trick."""
 
 
 def _to_items(rows, actions: dict, checks: dict) -> list:
     import pystray
 
-    from . import menuview
-
     out = []
     for row in rows:
         if row[0] == "sep":
             out.append(pystray.Menu.SEPARATOR)
-        elif row[0] == "panel":
-            out.append(menuview.panel_item(*row[1]))
-        elif row[0] == "menu":
-            out.append(pystray.MenuItem(row[1], pystray.Menu(*_to_items(row[2], actions, checks))))
+        elif row[0] == "info":
+            item = pystray.MenuItem(row[1], _nothing)
+            item.omna_style = row[2]
+            out.append(item)
         else:
             _, text, act, chk = row[:4]
-            out.append(pystray.MenuItem(text, actions[act],
-                                        checked=(lambda item, k=chk: checks[k]()) if chk else None))
+            item = pystray.MenuItem(text, actions[act], checked=(lambda item, k=chk: checks[k]()) if chk else None)
+            item.omna_key = row[4] if len(row) > 4 else None
+            out.append(item)
     return out
+
+
+SETTINGS = [(RESTORE_LABEL, "restore"), (STYLE_LABEL, "style"), (LOGIN_LABEL, "login"),
+            (REPORTS_LABEL, "reports")]
+
+
+def _settings_dialog(actions: dict, checks: dict) -> None:
+    """Settings… (⌘,): every setting in one small Mac window, its state in
+    words. Pick ONE line and press Switch: only that setting changes, and the
+    window comes back with the new state until Done. (A multi-select list was
+    tried first: one plain click deselected the others and Save turned them
+    off — found clicking the real menu, 2026-12-05.)"""
+    if sys.platform != "darwin":
+        print("omna: run `omna status` in a terminal to see the settings.")
+        return
+    for _ in range(20):
+        lines = {f"{label}: {'ON' if checks[key]() else 'OFF'}": key for label, key in SETTINGS}
+        items = "{" + ", ".join(f'"{x}"' for x in lines) + "}"
+        script = (f'activate\nset r to choose from list {items} with title "Omna Settings" '
+                  f'with prompt "Pick a setting, then click Switch to turn it on or off." '
+                  f'OK button name "Switch" cancel button name "Done"\n'
+                  f'if r is false then return "DONE"\nreturn item 1 of r')
+        out = subprocess.run(["osascript", "-e", script], capture_output=True, text=True).stdout.strip()
+        if out not in lines:
+            return
+        actions[lines[out]]()
+
+
+def _open_log() -> None:
+    p = config.log_path()
+    subprocess.Popen(["open", "-a", "Console", str(p)] if p.exists() else ["open", str(p.parent)],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def _wiring(state: dict, seen: dict, port: int) -> tuple[dict, dict]:
@@ -505,6 +549,8 @@ def _wiring(state: dict, seen: dict, port: int) -> tuple[dict, dict]:
         "reports": lambda: _toggle_reports(),
         "restore": lambda: _toggle_restore_browser(),
         "style": lambda: _toggle_realistic_style(),
+        "settings": lambda: threading.Thread(target=_settings_dialog, args=(actions, checks), daemon=True).start(),
+        "log": lambda: _open_log(),
         "uninstall": lambda icon: _confirm_and_uninstall(icon, state),
         "quit": lambda icon: _quit(icon),
     }

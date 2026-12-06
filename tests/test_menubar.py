@@ -29,9 +29,9 @@ def test_today_counts_come_from_the_receipts_of_both_doors(tmp_path, monkeypatch
 
 def test_menu_words_are_plain():
     assert menubar.REPORTS_LABEL == "Keep receipts on this Mac"
-    assert menubar.STYLE_LABEL == "Use lifelike stand-ins (browsers)"
-    assert menubar.QUIT_LABEL == "Hide this icon (Omna keeps masking)"
-    assert menubar.RESTORE_LABEL == "Show my real details in AI replies (browsers)"
+    assert menubar.STYLE_LABEL == "Lifelike stand-ins (browsers)"
+    assert menubar.QUIT_LABEL == "Quit Omna (masking keeps running)"
+    assert menubar.RESTORE_LABEL == "Show real details in AI replies (browsers)"
 
 
 def test_icon_image_size_and_mode():

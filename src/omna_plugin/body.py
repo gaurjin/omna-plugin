@@ -12,13 +12,14 @@ blob is skipped too.
 from __future__ import annotations
 
 import base64
+import contextlib
 import binascii
 import contextvars
 import re
 
 from . import receipts, sites
 from . import smart as smart_models
-from .engine import MaskingSession, sending_site
+from .engine import MaskingSession, MaskResult, sending_site
 from .style import TOKENS
 
 # WHERE a field is skipped matters (security review 2026-11-11, finding 4).
@@ -314,6 +315,13 @@ def _child_mode(parent: dict, key: str, mode: str, depth: int = 1) -> str:
     return _MSG
 
 
+# Issue 16: OpenAI Responses tool calls that carry their own RESULT (what a
+# connector, the code runner or a file search sent back: the person's data).
+# Inside these, everything keeps full masking — not only what the agent wrote.
+_CALLS_WITH_RESULTS = frozenset({"mcp_call", "code_interpreter_call", "file_search_call", "image_generation_call"})
+_in_call_results: contextvars.ContextVar[bool] = contextvars.ContextVar("omna_in_call_results", default=False)
+
+
 # Set while the walker is inside a field that holds the person's own text on
 # a chat website (``sites.Site.person_text``).
 _in_person_text: contextvars.ContextVar[bool] = contextvars.ContextVar("omna_in_person_text", default=False)
@@ -349,6 +357,12 @@ def _walk(obj, visit, mode: str = _MSG, key: str | None = None, depth: int = 0, 
         return [_walk(item, visit, mode, key, depth + 1, in_tool, media, person) for item in obj]
     if isinstance(obj, dict):
         here = in_tool or is_tool_call(obj)
+        if obj.get("type") in _CALLS_WITH_RESULTS:
+            res = _in_call_results.set(True)
+            try:
+                return _walk({**obj, "type": None}, visit, mode, key, depth, True, media, person) | {"type": obj["type"]}
+            finally:
+                _in_call_results.reset(res)
         out = {}
         for k, v in obj.items():
             if _skip(obj, k, v, mode, depth):
@@ -646,14 +660,25 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
         if careful and person is not None and not _in_person_text.get():
             return s            # not a chat message: only the person's fields (golden rule, issue 19)
         only = ONLY_IN_IDS if careful and is_id_key(key) else None
-        r = mask_text(s, only)
+        if _in_tool and not _in_call_results.get():
+            # Issue 16 (owner 2026-12-05): what the agent writes (its commands,
+            # the files it writes) is its own text mixed with the person's
+            # values — the tiebreaker case: fast masking, never smart. Values
+            # Omna put back into it (a name only smart masking knew) get their
+            # stand-ins again first.
+            k = session.mask_known(s, style=style)
+            with smart_models.rules_only():
+                r = _merged(k, session.mask_text(k.masked, style=style, only=only))
+        else:
+            r = mask_text(s, only)
         masked = r.masked
         if r.masked == s and key and _CRED_KEY.search(key) and s and not any(ch.isspace() for ch in s):
             # {"password": "S3cure-Horse-Battery-99"}: each value is masked on
             # its own, so the engine never saw the word that makes it a
             # password (finding 4). Ask again WITH its name, using the
             # engine's own rule (keyword + entropy floor), and keep the value.
-            r2 = mask_text(f"{key}={s}", only)
+            with (smart_models.rules_only() if _in_tool else contextlib.nullcontext()):
+                r2 = mask_text(f"{key}={s}", only)
             head = f"{key}="
             if r2.masked.startswith(head) and r2.masked[len(head):] != s:
                 r, masked = r2, r2.masked[len(head):]   # never edit r2: the engine caches it
@@ -721,6 +746,17 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
 _TOOL_BLOCK_TYPES = frozenset({"tool_use", "server_tool_use", "mcp_tool_use"})
 # Gemini writes a tool call as a part ``{"functionCall": {"name", "args"}}``.
 _TOOL_KEYS = frozenset({"tool_calls", "function_call", "functionCall"})
+
+
+def _merged(a: MaskResult, b: MaskResult) -> MaskResult:
+    """``b`` masked ``a.masked`` further: one result for both steps."""
+    counts, layers = dict(a.counts), dict(a.by_layer)
+    for k, n in b.counts.items():
+        counts[k] = counts.get(k, 0) + n
+    for k, n in b.by_layer.items():
+        layers[k] = layers.get(k, 0) + n
+    return MaskResult(b.masked, counts, a.secrets + b.secrets, a.pii + b.pii, layers, b.validated,
+                      a.labels + b.labels, b.finds)
 
 
 def is_tool_call(obj: dict) -> bool:

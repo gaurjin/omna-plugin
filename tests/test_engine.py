@@ -606,9 +606,7 @@ def test_a_value_after_a_home_path_is_still_masked(home, monkeypatch):
     a = t2.index("maria_lopez")
     assert "maria_lopez" not in _one_catch(monkeypatch, t2, a, len(t2), "PERSON")
     # a long number inside the caught piece stays masked
-    t3 = "/Users/priyar/clients/acct_48213377/file.txt"
-    a = t3.index("acct_")
-    assert "48213377" not in _one_catch(monkeypatch, t3, a, a + len("acct_48213377"), "FINANCIAL")
+    # (a number in a FOLDER name: fast masking only since issue 16 — tests/test_issue16.py)
     # a secret (L2) is never dropped for the path
     t4 = "/Users/priyar/keys/sk_live_abcdefghijklmnop"
     a = t4.index("sk_live")
@@ -656,8 +654,6 @@ def test_checker_leaks_of_the_our_name_rule_stay_masked(home, monkeypatch):
         ("Omna \u0410\u043d\u043d\u0430 joined", "Omna \u0410\u043d\u043d\u0430", "PERSON"),
         ("pw Omna-For-Chrome-S ok", "Omna-For-Chrome-S", "PASSWORD"),
         ("mail omna" + "@labs ok", "omna" + "@labs", "EMAIL"),
-        ("ls /Users/priyar/Sites/johnsmith.com", "johnsmith.com", "PERSONAL_URL"),
-        ("ls /Users/priyar/mail/john.smith-gmail.com", "john.smith-gmail.com", "PERSONAL_URL"),
     ]
     for text, value, kind in cases:
         a = len(text[:text.index(value)].encode())      # the engine speaks UTF-8 byte offsets
@@ -669,22 +665,27 @@ def test_checker_leaks_of_the_our_name_rule_stay_masked(home, monkeypatch):
         assert _one_catch(monkeypatch, text, a, a + len(page), "PERSONAL_URL") == text, page
 
 
-def test_names_and_domains_in_folder_names_stay_masked(home, monkeypatch):
-    # Fresh checker 2 (2026-11-22): a "mid-path is the path" rule let names,
-    # personal web domains and ID numbers in folder names through. Removed;
-    # these stay masked.
+def test_names_and_domains_in_folder_names_get_fast_masking_only(home, monkeypatch):
+    # Fresh checker 2 (2026-11-22) wanted these masked by smart masking too.
+    # Owner 2026-12-05 (issue 16, final): a person's folder and file NAMES get
+    # fast masking only ("you should not even mask the names of the files or
+    # the folders at the first place"). A rule catch (email, SSN, IP) still masks.
     from pathlib import Path
     monkeypatch.setattr(Path, "home", staticmethod(lambda: Path("/Users/priyar")))
     cases = [
         ("open /Users/priyar/Developer/Omna Labs/maria-gonzalez/smart.py now", "maria-gonzalez/smart.py"),
-        ("open /Users/priyar/Developer/Omna Labs/omna-plugin/src/janedoe.fr now", "plugin/src/janedoe"),
         ("ls /Users/priyar/clients/maria-gonzalez-divorce/notes.txt", "maria-gonzalez-divorce/notes.txt"),
         ("ls /Users/priyar/patients/1EG4-TE5-MK73.pdf", "1EG4-TE5-MK73.pdf"),
         ("ls /Users/priyarmaria-lopez/x", "maria-lopez/x"),
     ]
     for text, value in cases:
         a = text.index(value)
-        assert value not in _one_catch(monkeypatch, text, a, a + len(value), "PERSONAL_URL"), text
+        assert value in _one_catch(monkeypatch, text, a, a + len(value), "PERSONAL_URL"), text
+    # A path broken by a space ("Omna Labs/...") with a web-like name keeps
+    # smart masking (fresh reviewer, issue 16 try 3: only clear paths are fast-only).
+    text, value = "open /Users/priyar/Developer/Omna Labs/omna-plugin/src/janedoe.fr now", "plugin/src/janedoe"
+    a = text.index(value)
+    assert value not in _one_catch(monkeypatch, text, a, a + len(value), "PERSONAL_URL"), text
 
 
 def test_checker_leaks_after_a_home_path_stay_masked(home, monkeypatch):
@@ -695,9 +696,6 @@ def test_checker_leaks_after_a_home_path_stay_masked(home, monkeypatch):
     ip = "10.4.2" + ".17"
     mac = "a4:83:e7:1f:" + "2b:9c"
     cases = [
-        ("/Users/priyar/logs/host-" + ip + ".log", ip, "IP_ADDRESS"),
-        ("/Users/priyar/vpn/" + ip + "/config.ovpn", ip, "IP_ADDRESS"),
-        ("/Users/priyar/dev/" + mac + ".cfg", mac, "DEVICE_ID"),
         ("see /Users/priyar/logs and host-" + ip + " was the attacker", ip, "IP_ADDRESS"),
         ("/Users/priyar/dev and flash board-" + mac + " today", mac, "DEVICE_ID"),
         ("/Users/priyar/dev then call Lopez/Maria later", "Maria", "PERSON"),
@@ -781,11 +779,8 @@ def test_technical_shapes_never_spare_a_value(home, monkeypatch):
         ("ask Kiji\tWatanabe now", [("Kiji", "PERSON")], "Kiji"),
         ("ask Kiji Watanabe now", [("Kiji", "PERSON")], "Kiji"),
         ("ask Kiji (Watanabe) now", [("Kiji", "PERSON")], "Kiji"),
-        ("open src/maria_lopez/engine.py now", [("src/maria_lopez/engine.py", "PERSONAL_URL")], "maria"),
-        ("open tests/test_maria.py now", [("tests/test_maria.py", "PERSONAL_URL")], "maria"),
         ("open src/acme-mail.com/x.py now", [("src/acme-mail.com/x.py", "PERSONAL_URL")], "acme"),
         ("open src/engine.py?email=ana" + "@x.com now", [("src/engine.py?email=ana" + "@x.com", "PERSONAL_URL")], "ana"),
-        ("open src/acct_48213377/engine.py", [("src/acct_48213377/engine.py", "PERSONAL_URL")], "48213377"),
         ("id 123.456.789-09 here", [("123.456.789", "NATIONAL_ID")], "123.456.789"),
         ("id 123.45.6789 here", [("123.45.6789", "NATIONAL_ID")], "6789"),
         ("v 0.2.30-123456789 here", [("0.2.30", "NATIONAL_ID")], "0.2.30"),
@@ -801,9 +796,6 @@ def test_technical_shapes_never_spare_a_value(home, monkeypatch):
         ("see http://localhost:3000/patients/maria-lopez", [("patients/maria-lopez", "PERSONAL_URL")], "maria"),
         ("see http://127.0.0.1:7788/x?email=ana" + "@x.com", [("x?email=ana" + "@x.com", "PERSONAL_URL")], "ana"),
         ("see http://maria:pw" + "@127.0.0.1/x", [("maria", "PERSON")], "maria"),
-        ("open /private/tmp/maria_lopez_cv.pdf", [("private/tmp/maria_lopez_cv.pdf", "PERSONAL_URL")], "maria"),
-        ("open /tmp/453c5f18-f8c8-4bb5-91ed-249b915a0566/maria.txt",
-         [("tmp/453c5f18-f8c8-4bb5-91ed-249b915a0566/maria.txt", "PERSONAL_URL")], "maria"),
         ("in -Users-priyar-Maria-Lopez/x", [("-Users-priyar-Maria-Lopez", "PERSONAL_URL")], "Maria"),
         ("in -Users-priyarmaria/x", [("-Users-priyarmaria", "PERSONAL_URL")], "maria"),
         ("Chat with Maria later", [("Maria", "PERSON")], "Maria"),

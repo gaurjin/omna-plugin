@@ -428,11 +428,11 @@ same as `omna forget` — it also resets your encryption key.
 
 ## Reading browser replies: real values or labels
 
-**Use Realistic Fake Values in Browser** (menu bar, off by default) is the same
+**Lifelike stand-ins (browsers)** (menu bar, off by default) is the same
 switch as `omna style realistic`, for people who would rather not open a
 terminal. It changes only how a masked value is WRITTEN, in the browser.
 
-**Restore Real Values in Browser** (menu bar, on by default) decides what you
+**Show real details in AI replies (browsers)** (menu bar, off by default) decides what you
 read back in a browser reply: the real name, or the `[EMAIL_1]` label that was
 actually sent. **Masking is not affected by it and is never optional** — this
 only changes what comes back.
