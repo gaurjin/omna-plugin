@@ -45,6 +45,33 @@ class MaskStats:
     finds: list[dict] = field(default_factory=list)
 
 
+def _as_sent(body: bytes, careful: bool) -> bool:
+    """May an unchanged body go out as its exact bytes? Only a chat website's
+    own request that is not a chat message (golden rule, issue 20: settings,
+    reports — byte for byte), and only with no escaped characters: the
+    developer APIs and an escaped stand-in (``\\u005b``) keep being written
+    out plainly, so a disguised stand-in is never passed on (test_proxy)."""
+    return (careful and b"\\u" not in body and not _repeats_a_key(body)
+            and not any(x.api and x.name == sending_site() for x in sites.SITES))
+
+
+def _repeats_a_key(body: bytes) -> bool:
+    """A A JSON object naming one field twice: the reader keeps only the last
+    copy, so an earlier copy was never checked — such a body is re-written,
+    never sent as its bytes (2nd fresh review 2026-12-06)."""
+    seen = [False]
+
+    def hook(pairs):
+        if len({k for k, _ in pairs}) != len(pairs):
+            seen[0] = True
+        return dict(pairs)
+    try:
+        json.loads(body, object_pairs_hook=hook)
+    except ValueError:
+        return True
+    return seen[0]
+
+
 @dataclass
 class MaskedBody:
     body: bytes | None
@@ -158,6 +185,22 @@ class Pipeline:
             if is_api_request(obj):
                 masked, stats = self.mask_json(obj, style)
                 return json.dumps(masked, ensure_ascii=False, separators=(",", ":")), stats
+        if not agent and "\x1e" in text and sites.person_text(sending_site()) is not None:
+            # SignalR (Copilot's message WebSocket, recorded live 2026-12-05,
+            # issue 20): JSON records, each ended by \x1e. Each is read on its
+            # own so the site's table applies; one that is not JSON falls
+            # through to the flat-text check below (never sent unread).
+            parts = text.split("\x1e")
+            if all(p.lstrip()[:1] in ("{", "[") for p in parts if p.strip()):
+                total, out = MaskStats(), []
+                for p in parts:
+                    if not p.strip():
+                        out.append(p)
+                        continue
+                    m, st = self.mask_ws_message(p, style, agent)
+                    out.append(m)
+                    _merge(total, st)
+                return "\x1e".join(out), total
         if not agent and text.lstrip()[:1] in ("{", "[") and sites.person_text(sending_site()) is not None:
             # A chat website that sends its message this way (grok.com,
             # recorded live 2026-11-16): the site's table says which fields
@@ -291,6 +334,8 @@ class Pipeline:
                 return MaskedBody(None, MaskStats(), refused="unparseable")
             try:
                 masked, stats = self.mask_json(obj, style, careful=careful)
+                if masked == obj and _as_sent(body, careful):
+                    return MaskedBody(body, stats)   # nothing changed: the exact bytes (golden rule, issue 20)
                 return MaskedBody(json.dumps(masked, ensure_ascii=False).encode("utf-8"), stats)
             except (TypeError, ValueError, UnicodeEncodeError, UnicodeDecodeError):
                 return MaskedBody(None, MaskStats(), refused="mask-failed")
@@ -305,9 +350,29 @@ class Pipeline:
                     if k.lower() in ROBOT_CHECK_KEYS:
                         out.append((k, v))      # a robot check's answer: the company's security layer (issue 19)
                         continue
+                    person = sites.person_text(sending_site()) if careful else None
+                    if person is not None and k not in person:
+                        # Not a chat message, on a recorded site (issue 20): only
+                        # the person's fields — also inside a form value that is
+                        # JSON (Meta AI's GraphQL "variables") — the rest as is.
+                        obj = None
+                        if v.lstrip()[:1] in ("{", "["):
+                            try:
+                                obj = json.loads(v)
+                            except ValueError:
+                                obj = None
+                        if isinstance(obj, (dict, list)):
+                            mo, st = self.mask_json(obj, style, careful=True)
+                            out.append((k, v if mo == obj else json.dumps(mo, ensure_ascii=False, separators=(",", ":"))))
+                            _merge(total, st)
+                        else:
+                            out.append((k, v))
+                        continue
                     mv, st = self.mask_text(v, style, only=ONLY_IN_IDS if careful and is_id_key(k) else None)
                     out.append((k, mv))
                     _merge(total, st)
+                if out == pairs:
+                    return MaskedBody(body, total)   # nothing changed: the exact bytes (golden rule)
                 return MaskedBody(urlencode(out).encode("utf-8"), total)
             except (TypeError, ValueError, UnicodeEncodeError, UnicodeDecodeError):
                 return MaskedBody(None, MaskStats(), refused="mask-failed")
@@ -334,6 +399,8 @@ class Pipeline:
                     if isinstance(obj, (dict, list)):
                         try:
                             masked, stats = self.mask_json(obj, style, careful=careful)
+                            if masked == obj and _as_sent(body, careful):
+                                return MaskedBody(body, stats)   # nothing changed: the exact bytes
                             return MaskedBody(json.dumps(masked, ensure_ascii=False).encode("utf-8"), stats)
                         except (TypeError, ValueError, UnicodeEncodeError, UnicodeDecodeError):
                             return MaskedBody(None, MaskStats(), refused="mask-failed")

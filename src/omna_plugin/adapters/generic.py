@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import contextlib
+
 from .. import protobuf, sites
+from .. import smart as smart_models
 from ..engine import sending_site
 from ..pipeline import MaskStats, Pipeline
 from ..style import TOKENS
@@ -26,7 +29,8 @@ class GenericAdapter:
     hosts: tuple[str, ...] = ()
 
     def is_prompt(self, req: RequestView) -> bool:
-        return req.method in ("POST", "PUT", "PATCH") and ENDPOINT_RE.search(req.path) is not None
+        return req.method in ("POST", "PUT", "PATCH") and (
+            ENDPOINT_RE.search(req.path) is not None or sites.sends(req.host, req.path))
 
     def mask(self, pipeline: Pipeline, req: RequestView, style: str = TOKENS) -> MaskOutcome:
         ct = (req.content_type or "").lower()
@@ -69,19 +73,29 @@ class GenericAdapter:
             # TRIPWIRE: a site's own usage report that copies typed text
             # (Perplexity, Grok — #162) now goes unmasked; owner accepted
             # 2026-12-05 (Omna for Chrome masks the box before it is sent).
-            # Strict only where a site's fields are recorded (claude.ai,
-            # ChatGPT, Grok): there the person's fields and uploads are masked,
+            # Strict only where a site's fields are recorded (sites.Site.person_text,
+            # issue 20: claude.ai, ChatGPT, Grok, Gemini, Perplexity …): there the
+            # chat message address is sites.Site.sends, and the person's fields and uploads are masked,
             # nothing else. Every other site — and every developer API, where
             # all of it is the person's or the agent's data — keeps the
             # best-effort masking: Perplexity, Meta AI and Poe send the message
             # itself to addresses without "chat" in them (fresh review
             # 2026-12-05), so "not a chat address" is no proof there.
             # Robot-check tokens are never masked on any website (body.py).
-            recorded = sites.person_text(sending_site()) is not None
+            recorded = sites.recorded(sending_site())
             upload = "multipart/form-data" in ct and b"filename=" in req.body
-            typed = "json" in ct or "text/" in ct
+            typed = "json" in ct or "text/" in ct or "x-www-form-urlencoded" in ct
+            # A recorded site whose bodies have no field names (Gemini, AI
+            # Studio: lists): outside its recorded message addresses Omna cannot
+            # tell the person's words from the site's — the owner's tiebreaker:
+            # fast masking only (secrets, emails, cards), never smart (fresh
+            # review 2026-12-06: AI Studio's next message is saved through
+            # another call). Muse has person_text=() — no field is the
+            # person's: JSON goes as it is, other text gets the rules.
+            nameless = recorded and sites.person_text(sending_site()) is None
             if req.body and maskable and (not recorded or upload or typed):
-                out = pipeline.mask_bytes(req.body, req.content_type, style, careful=True)
+                with smart_models.rules_only() if nameless else contextlib.nullcontext():
+                    out = pipeline.mask_bytes(req.body, req.content_type, style, careful=True)
                 if out.refused is None:
                     return MaskOutcome(out.body, out.stats)
                 if out.refused == "mask-failed":

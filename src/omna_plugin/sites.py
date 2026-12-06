@@ -69,6 +69,14 @@ class Site:
     # name of the stream it belongs to). A stand-in then arrives cut across
     # frames and is put back by ``pipeline.WsChunkRestorer``. Recorded live only.
     ws_chunks: tuple[str, tuple[str, ...], tuple[str, ...]] | None = None
+    # Where the site sends the person's chat message: (host, path pattern),
+    # recorded live (issue 20: extension/test-browser/record-send.mjs, a
+    # made-up message, no Omna in the way). A request there is a chat message
+    # even when its address has no "chat" in it. A site with ``sends`` or
+    # ``person_text`` is RECORDED (``recorded()``): every other request of it
+    # goes byte for byte except uploads and the person's fields (golden rule,
+    # owner 2026-12-05: "like claude.ai"). Not recorded = masked as before.
+    sends: tuple[tuple[str, str], ...] = ()
 
 
 _COPILOT = ("copilot.com", "copilot.microsoft.com")
@@ -178,7 +186,13 @@ SITES: tuple[Site, ...] = (
         "geminiweb-pa.clients6.google.com",
     ), reports=(
         ("gemini.google.com", r"^/_/BardChatUi/(jserror|web-reports)\b"),
-    ), channel=(
+    ),
+        # Re-recorded 2026-12-05 (issue 20, signed out): the message is inside
+        # processSession's channel values (read by webchannel.py); no JSON
+        # field of the site holds it, so every other request of the site goes
+        # byte for byte. Uploads: GeminiUploadAdapter.
+        sends=(("geminiweb-pa.clients6.google.com", r"^/v1/processSession$"),),
+        channel=(
         ("geminiweb-pa.clients6.google.com", r"^/v1/processSession$"),
     ), batch=(
         # The website's own calls — list my chats, load one, rename one —
@@ -193,7 +207,14 @@ SITES: tuple[Site, ...] = (
         "alkalimakersuite-pa.clients6.google.com",   # AI Studio's prompts and its CountTokens-while-typing
     ), typing=(
         ("alkalimakersuite-pa.clients6.google.com", r"CountTokens", ()),
-    )),
+    ),
+        # Recorded live 2026-12-05 (issue 20, signed in, one typed message):
+        # lists without field names (application/json+protobuf), so the whole
+        # body there is the person's. GenerateContent = the message to the
+        # model, CreatePrompt = the chat saved with it, GenerateTitle = its
+        # title made from it.
+        sends=tuple(("alkalimakersuite-pa.clients6.google.com", rf"\.MakerSuiteService/{m}$")
+                    for m in ("GenerateContent", "CreatePrompt", "GenerateTitle"))),
     Site("Copilot", (
         "copilot.microsoft.com",
         "copilot.com",                       # Copilot moved here from copilot.microsoft.com
@@ -202,15 +223,39 @@ SITES: tuple[Site, ...] = (
     ), typing=(
         # The same address serves Outlook's search-as-you-type, which must keep working.
         ("substrate.office.com", r"^/search/api/v1/suggestions", _COPILOT),
-    )),
+    ),
+        # Recorded live 2026-12-05 (issue 20, signed in, one typed message):
+        # the message goes over a WebSocket to substrate.office.com
+        # /m365Copilot/Chathub/… (SignalR frames: JSON + \x1e), in
+        # arguments[].message.text. copilot.com/chat then saves the chat with
+        # its title cut from the message ("conversationTitle") and the earlier
+        # chats' names ("chatName"). The suggestions address is NOT listed:
+        # Copilot's requests there are blocked while typing, and Outlook's /
+        # Teams' search there must keep working (2nd fresh review 2026-12-06).
+        person_text=("text", "conversationTitle", "chatName"),
+        sends=(("substrate.office.com", r"^/m365Copilot/Chathub/"),)),
     Site("Perplexity", (
         "perplexity.ai",
         "ppl-ai-file-upload.s3.amazonaws.com",   # Perplexity -> its own Amazon S3 bucket (MASTER #176)
     ), typing=(
         ("suggest.perplexity.ai", r"^/", ()),   # a WebSocket: blocking the handshake blocks every frame
-    )),
-    Site("DeepSeek", ("chat.deepseek.com",)),
-    Site("Le Chat", ("chat.mistral.ai",)),
+    ),
+        # Recorded live 2026-12-05 (issue 20, signed out, one typed message):
+        # POST /rest/sse/perplexity_ask carries it twice — "query_str" and
+        # params.dsl_query. The page copies it into its own analytics
+        # (/rest/event/analytics, event_data.queryStr): masked there too.
+        # "q" is the suggest WebSocket's copy (blocked while typing anyway).
+        person_text=("query_str", "dsl_query", "queryStr", "q"),
+        sends=(("perplexity.ai", r"^/rest/sse/perplexity_ask$"),)),
+    # Recorded live 2026-12-05 (issue 20, signed in, one typed message):
+    # POST /api/v0/chat/completion, the message in "prompt".
+    Site("DeepSeek", ("chat.deepseek.com",), person_text=("prompt",),
+         sends=(("chat.deepseek.com", r"^/api/v0/chat/completion$"),)),
+    # Recorded live 2026-12-05 (issue 20, signed in, one typed message):
+    # POST /api/chat, the message in content[].text. The page's other calls
+    # (/api/trpc/event.…, experiments) carried no message.
+    Site("Le Chat", ("chat.mistral.ai",), person_text=("content",),
+         sends=(("chat.mistral.ai", r"^/api/chat$"),)),
     Site("Grok", ("grok.com",), reports=(
         ("grok.com", r"^/monitoring\b"),
         ("grok.com", r"^/ht/v1/"),
@@ -232,10 +277,26 @@ SITES: tuple[Site, ...] = (
         # "chunk": {"text": {"text": "PERSON", "channel": …}}}} — one stand-in
         # came in five frames ("[", "PERSON", "_", "4", "],").
         ws_chunks=("response.chunk", ("event", "chunk", "text", "text"), ("event", "chunk", "text", "channel"))),
+    # Recorded live 2026-12-05 (issue 20, signed in, one typed message): every
+    # call of the page — settings too — goes to POST /api/gql_POST (GraphQL);
+    # the message is variables.query, and its copy variables.fullChatInput.
+    # No ``sends``: that address is not only the message, so only those two
+    # fields are masked, wherever they are; the rest goes byte for byte.
+    Site("Poe", ("poe.com",), person_text=("query", "fullChatInput")),
     Site("Meta AI", ("meta.ai",), reports=(
         ("meta.ai", r"^/monitoring\b"),        # rejected 401 once masked
         ("meta.ai", r"^/api/analytics$"),
-    )),
+    ),
+        # Recorded live 2026-12-05 (issue 20, signed in, one typed message):
+        # the message goes over a WebSocket to gateway.meta.ai/ws/clippy as a
+        # BINARY frame (a short header, JSON, its "payload" base64 of the packed
+        # format with the text inside). The curl command cannot read that frame
+        # today and sends it as it is (receipt note websocket-binary-not-masked):
+        # issue 22. Omna for Chrome masks the box before it is sent.
+        # "sensitive_string_value" is where /api/graphql carried the message
+        # before (issue 19): still masked there, the rest byte for byte.
+        person_text=("sensitive_string_value",),
+        sends=(("gateway.meta.ai", r"^/ws/clippy"),)),
     # Meta's personal AI agent, launched 2026-09-08 — handles real tasks:
     # email, bookings, purchases, forms
     Site("Muse", ("muse.ai",), reports=(
@@ -248,13 +309,20 @@ SITES: tuple[Site, ...] = (
         ("muse.ai", r"^/api/falco$"),
         ("muse.ai", r"^/_vercel/speed-insights/"),
         ("muse.ai", r"^/api/marketing/x-marketing/pixel/"),
-    )),
+    ),
+        # Recorded live 2026-12-05 (issue 20, signed in, one typed message):
+        # the message never goes to muse.ai. The page encrypts it itself and
+        # sends it over a WebSocket to hatch.metaaivm.com/v1/noise (random-
+        # looking base64 frames; the made-up word is in none of them). The
+        # curl command cannot read it — only Omna for Chrome, which masks the
+        # box before the page encrypts. So nothing on muse.ai is the person's
+        # message: it goes byte for byte (uploads still masked).
+        person_text=()),
 )
 
 # Every other listed AI site: one host each, nothing site-specific known yet.
 OTHER_HOSTS: tuple[str, ...] = (
     "chat.qwen.ai",
-    "poe.com",
     "character.ai",
     "pi.ai",
     # general-purpose chatbots
@@ -361,6 +429,13 @@ def person_text(site_name: str | None) -> frozenset[str] | None:
     return frozenset(s.person_text) if s is not None and s.person_text is not None else None
 
 
+def recorded(site_name: str | None) -> bool:
+    """Has this site's message address or person's fields been recorded live
+    (``Site.sends`` / ``Site.person_text``)? Then only those are masked."""
+    s = next((x for x in SITES if x.name == site_name), None)
+    return s is not None and (bool(s.sends) or s.person_text is not None)
+
+
 def as_is(site_name: str | None) -> frozenset[str]:
     """The security-check fields of a site's own bodies (``Site.as_is``)."""
     s = next((x for x in SITES if x.name == site_name), None)
@@ -371,6 +446,12 @@ def ws_chunks(site_name: str | None):
     """Where a site's WebSocket replies carry the answer in pieces (``Site.ws_chunks``), or None."""
     s = next((x for x in SITES if x.name == site_name), None)
     return s.ws_chunks if s is not None else None
+
+
+def sends(host: str, path: str) -> bool:
+    """Is this the address where a site sends the person's chat message (``Site.sends``)?"""
+    p = (path or "").split("?", 1)[0]
+    return any(on(host, h) and re.search(rx, p) for s in SITES for h, rx in s.sends)
 
 
 def packed(host: str, path: str) -> bool:
