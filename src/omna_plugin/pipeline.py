@@ -21,6 +21,7 @@ from .style import TOKENS
 
 
 @dataclass
+
 class MaskStats:
     counts: dict[str, int] = field(default_factory=dict)
     secrets: int = 0
@@ -43,6 +44,19 @@ class MaskStats:
     # The masking engine's (omna-pii-mask) L6 events, grouped
     # (receipts.finds_of): the record's totals are worked out from these (#184).
     finds: list[dict] = field(default_factory=list)
+
+
+def _dumps_like(original: bytes, obj, new) -> bytes:
+    """The new JSON written in the same form the site wrote it (issue 23).
+    AI Studio sends compact JSON (no spaces) and refused every message Omna
+    had rewritten with spaces (403, live 2026-12-06). When the original is
+    exactly the compact form of what was read, the new body is compact too;
+    otherwise as before."""
+    raw = original.strip()
+    for ascii_only in (False, True):
+        if json.dumps(obj, ensure_ascii=ascii_only, separators=(",", ":")).encode("utf-8") == raw:
+            return json.dumps(new, ensure_ascii=ascii_only, separators=(",", ":")).encode("utf-8")
+    return json.dumps(new, ensure_ascii=False).encode("utf-8")
 
 
 def _as_sent(body: bytes, careful: bool) -> bool:
@@ -336,7 +350,7 @@ class Pipeline:
                 masked, stats = self.mask_json(obj, style, careful=careful)
                 if masked == obj and _as_sent(body, careful):
                     return MaskedBody(body, stats)   # nothing changed: the exact bytes (golden rule, issue 20)
-                return MaskedBody(json.dumps(masked, ensure_ascii=False).encode("utf-8"), stats)
+                return MaskedBody(_dumps_like(body, obj, masked), stats)
             except (TypeError, ValueError, UnicodeEncodeError, UnicodeDecodeError):
                 return MaskedBody(None, MaskStats(), refused="mask-failed")
         if "x-www-form-urlencoded" in ct:
@@ -401,7 +415,7 @@ class Pipeline:
                             masked, stats = self.mask_json(obj, style, careful=careful)
                             if masked == obj and _as_sent(body, careful):
                                 return MaskedBody(body, stats)   # nothing changed: the exact bytes
-                            return MaskedBody(json.dumps(masked, ensure_ascii=False).encode("utf-8"), stats)
+                            return MaskedBody(_dumps_like(body, obj, masked), stats)
                         except (TypeError, ValueError, UnicodeEncodeError, UnicodeDecodeError):
                             return MaskedBody(None, MaskStats(), refused="mask-failed")
                 try:
