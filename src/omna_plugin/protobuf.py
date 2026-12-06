@@ -259,3 +259,42 @@ class FrameReader:
         rest = bytes(self._buf)
         self._buf.clear()
         return rest
+
+
+def rewrite_path(data: bytes, path: tuple[int, ...], visit: Visit) -> bytes | None:
+    """``data`` with only the text at field ``path`` (field numbers, outer
+    first) passed through ``visit`` — every other byte as it came. For a body
+    whose layout was recorded (issue 22, Meta AI): the person's message is
+    one known field; ids, labels and the browser's details are never touched.
+    The same object when nothing changed; None when ``data`` is not this format."""
+    fields = _fields(data)
+    if fields is None:
+        return None
+    out: list[bytes] = []
+    copied = 0
+    for start, kind, v0, v1 in fields:
+        if kind != 2:
+            continue
+        number = _varint(data, start)[0] >> 3
+        if number != path[0]:
+            continue
+        value = data[v0:v1]
+        if len(path) == 1:
+            text = _text(value)
+            if text is None:
+                new = _mask_around_controls(value, visit)
+            else:
+                masked = visit(text)
+                new = None if masked == text else masked.encode("utf-8")
+        else:
+            inner = rewrite_path(value, path[1:], visit)
+            new = None if inner is None or inner is value else inner
+        if new is None:
+            continue
+        _, tag_end = _varint(data, start)
+        out += [data[copied:tag_end], _encode_varint(len(new)), new]
+        copied = v1
+    if not out:
+        return data
+    out.append(data[copied:])
+    return b"".join(out)

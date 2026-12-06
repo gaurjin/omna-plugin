@@ -23,7 +23,7 @@ from mitmproxy.certs import CertStore
 from mitmproxy.options import Options
 from mitmproxy.tools.dump import DumpMaster
 
-from . import config, hands_off, pause, protobuf, sites, while_typing
+from . import clippy, config, hands_off, pause, protobuf, sites, while_typing
 from .adapters import for_host
 from .adapters.base import RequestView
 from .engine import from_extension
@@ -639,9 +639,43 @@ class OmnaAddon:
         agent = sites.is_agent_api(flow.request.pretty_host.lower(), flow.request.path)
         return self.pipeline.mask_ws_message(text, style, agent=agent)
 
+    async def _mask_clippy(self, flow: http.HTTPFlow, msg) -> bool:
+        """Issue 22: Meta AI's binary message frame (clippy.py). True when it was
+        read (masked, or nothing to mask); False = not that layout, handled as
+        any binary frame. A masking error drops the frame, never sends it unread."""
+        try:
+            site, style = self._site(flow), self._style_for(flow)
+            stats: list[MaskStats] = []
+
+            def visit(text: str) -> str:
+                masked, st = self._mask_ws_message(flow, text, style)
+                stats.append(st)
+                return masked
+
+            def run():
+                with self.pipeline.session.sending_to(site):
+                    return clippy.rewrite(msg.content, visit)
+
+            new = await asyncio.to_thread(run)
+        except Exception as e:  # noqa: BLE001 — same rule as `request`
+            log.error("omna: masking a Meta AI message failed (%s) — message dropped", type(e).__name__)
+            msg.drop()
+            return True
+        if new is None:
+            return False
+        msg.content = new
+        st: MaskStats = flow.metadata.setdefault("omna_stats", MaskStats())
+        for one in stats:
+            merge_stats(st, one)
+        return True
+
     async def websocket_message(self, flow: http.HTTPFlow) -> None:
         assert flow.websocket
         msg = flow.websocket.messages[-1]
+        if (msg.from_client and not msg.is_text and flow.request.pretty_host.lower() == clippy.HOST
+                and not pause.masking_off()):
+            if await self._mask_clippy(flow, msg):
+                return
         text = msg.text if msg.is_text else _binary_text(msg.content)
         if text is None:
             # Audio, a picture, a site's own packed format: nothing readable to
