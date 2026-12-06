@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 import time
 
@@ -134,8 +135,36 @@ def begin(by: str = "menubar", now: float | None = None) -> dict:
         # forwarding (issue 16), so Claude Code's settings are left alone —
         # blanking them could outlive the Pause (reviewer 2026-12-03).
         _claude_code("pause_wiring")
+    else:
+        _mac_wide("step_aside")
     _record(NOTE_PAUSED if auto else NOTE_STOPPED, **({"auto_end_seconds": PAUSE_SECONDS} if auto else {}))
     return st
+
+
+def _mac_wide(step: str) -> list[str]:
+    """Issue 17: a Pause takes Omna out of the way like an uninstall — the
+    Mac-wide setting stops sending AI sites to Omna (mac/netproxy.step_aside),
+    and is switched back on when the Pause ends (come_back). Never lets a
+    network-settings problem stop a pause or a resume."""
+    if sys.platform != "darwin":
+        return []
+    try:
+        from .mac import netproxy
+
+        return getattr(netproxy, step)()
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def keep_mac_wide_in_step() -> None:
+    """Run by the daemon every few seconds: a Pause whose 15 minutes are over
+    is ended (nobody else may be there to end it — no menu bar, no new Claude
+    Code chat), and the Mac-wide setting is switched back on whenever no Pause
+    is on. This is what brings Omna back if the process that paused it died."""
+    if expired():
+        end("auto")
+    if not masking_off():
+        _mac_wide("come_back")
 
 
 def _pause_becomes_stop(have: dict, by: str) -> dict:
@@ -155,6 +184,7 @@ def _pause_becomes_stop(have: dict, by: str) -> dict:
 def end(why: str = "start", now: float | None = None) -> bool:
     """Protection is back. Writes how long it was off. False when nothing was paused."""
     have = state()
+    _mac_wide("come_back")            # no-op unless a Pause switched it off (also a leftover one)
     if not have:
         return False
     now = time.time() if now is None else now

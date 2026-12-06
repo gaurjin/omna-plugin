@@ -66,3 +66,98 @@ def current_pac(service: str) -> tuple[str, bool]:
         if line.startswith("Enabled:"):
             enabled = line.split(":", 1)[1].strip().lower() == "yes"
     return url, enabled
+
+
+# ------------------------------------------------------------------ Pause
+# Issue 17 (owner 2026-12-06): "Pause must mean NO traffic goes through Omna at
+# all — exactly like uninstalled". Passing connections through unread (5e8abdd)
+# still sent every AI page through Omna. So a Pause switches the Mac-wide
+# auto-proxy OFF on each service that points at Omna, and the end of the Pause
+# switches it back ON. Only the on/off state changes, never the URL, so nothing
+# needs an admin password on an admin account (`-setautoproxystate` runs as
+# the person). Where it fails, Pause falls back to the unread pass-through.
+# Claude Code chats keep their own HTTPS_PROXY (claude_code.py) and are not
+# touched: an open chat cannot be given a new proxy address.
+
+OMNA_PAC_PATH = "/omna/proxy.pac"
+
+
+def _aside_path():
+    from .. import config
+
+    return config.home() / "mac-wide-paused.json"
+
+
+def stepped_aside() -> list[str]:
+    """Services a Pause switched off and has not switched back on yet."""
+    import json
+
+    try:
+        data = json.loads(_aside_path().read_text())
+    except (OSError, ValueError):
+        return []
+    return [s for s in data if isinstance(s, str)] if isinstance(data, list) else []
+
+
+def _save_aside(services: list[str]) -> None:
+    import json
+    import os
+
+    p = _aside_path()
+    if not services:
+        try:
+            p.unlink()
+        except OSError:
+            pass
+        return
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(f"{p.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(sorted(set(services))))
+    os.replace(tmp, p)
+
+
+def _set_state(service: str, state: str) -> bool:
+    try:
+        r = subprocess.run(["networksetup", "-setautoproxystate", service, state],
+                           capture_output=True, text=True, check=False, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0
+
+
+def step_aside() -> list[str]:
+    """Pause: switch auto-proxy OFF on every service that points at Omna.
+    Saves the list first, so a crash halfway still knows what to switch back."""
+    try:
+        services = list_services(include_disabled=True)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    done = stepped_aside()
+    for s in services:
+        try:
+            url, on = current_pac(s)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if on and OMNA_PAC_PATH in url:
+            _save_aside(done + [s])
+            if _set_state(s, "off"):
+                done.append(s)
+    _save_aside(done)
+    return done
+
+
+def come_back() -> list[str]:
+    """End of a Pause: switch auto-proxy back ON where the Pause switched it
+    off — only where the URL is still Omna's (the person may have changed it)."""
+    back, left = [], []
+    for s in stepped_aside():
+        try:
+            url, on = current_pac(s)
+        except (OSError, subprocess.SubprocessError):
+            left.append(s)
+            continue
+        if on or OMNA_PAC_PATH not in url:
+            continue                      # already on, or no longer ours: leave it
+        (back if _set_state(s, "on") else left).append(s)
+    _save_aside(left)
+    return back

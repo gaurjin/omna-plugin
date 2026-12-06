@@ -1,0 +1,109 @@
+"""Issue 17 (owner 2026-12-06): "Pause must mean NO traffic goes through Omna
+at all — exactly like uninstalled". A Pause switches the Mac-wide auto-proxy
+OFF on every service that points at Omna and the end of the Pause switches it
+back ON. Live check (installed build): omna-workspace scripts, issue 17 bench."""
+
+from __future__ import annotations
+
+import asyncio
+import subprocess
+import types
+
+import pytest
+
+from omna_plugin import daemon, pause
+from omna_plugin.mac import netproxy
+
+PAC = "http://127.0.0.1:7788/omna/proxy.pac"
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    return tmp_path
+
+
+REAL_MAC_WIDE = pause._mac_wide
+
+
+@pytest.fixture
+def mac(monkeypatch):
+    """A fake Mac: services -> [url, on]; records every networksetup call."""
+    net = {"Wi-Fi": [PAC, True], "iPhone USB": [PAC, True], "Ethernet": ["http://corp/proxy.pac", True],
+           "Thunderbolt Bridge": ["", False]}
+    calls = []
+
+    def run(cmd, **k):
+        calls.append(cmd)
+        out = ""
+        if cmd[1] == "-listallnetworkservices":
+            out = "An asterisk (*) denotes that a network service is disabled.\n" + "\n".join(net) + "\n"
+        elif cmd[1] == "-getautoproxyurl":
+            url, on = net[cmd[2]]
+            out = f"URL: {url}\nEnabled: {'Yes' if on else 'No'}\n"
+        elif cmd[1] == "-setautoproxystate":
+            net[cmd[2]][1] = cmd[3] == "on"
+        return types.SimpleNamespace(returncode=0, stdout=out, stderr="")
+
+    monkeypatch.setattr(netproxy, "subprocess", types.SimpleNamespace(run=run, SubprocessError=subprocess.SubprocessError))
+    monkeypatch.setattr(pause.sys, "platform", "darwin")
+    monkeypatch.setattr(pause, "_mac_wide", REAL_MAC_WIDE)   # conftest switches it off for every other test
+    return types.SimpleNamespace(net=net, calls=calls)
+
+
+def test_pause_takes_omna_out_of_the_mac_wide_setting_and_resume_puts_it_back(mac):
+    pause.begin("menubar")
+    assert mac.net["Wi-Fi"] == [PAC, False] and mac.net["iPhone USB"] == [PAC, False]
+    # Only Omna's own setting is touched; the URL is never changed.
+    assert mac.net["Ethernet"] == ["http://corp/proxy.pac", True]
+    assert not any(c[1] == "-setautoproxyurl" for c in mac.calls)
+    pause.end("test")
+    assert mac.net["Wi-Fi"] == [PAC, True] and mac.net["iPhone USB"] == [PAC, True]
+    assert mac.net["Thunderbolt Bridge"] == ["", False]
+    assert netproxy.stepped_aside() == []
+
+
+def test_omna_stop_leaves_the_mac_wide_setting_alone(mac):
+    # A stop keeps the routing file's "; DIRECT" fallback (a Pause is the only off switch here).
+    pause.begin("stop")
+    assert mac.net["Wi-Fi"] == [PAC, True]
+
+
+def test_a_pause_nobody_ended_comes_back_by_itself(mac, monkeypatch):
+    st = pause.begin("menubar")
+    assert mac.net["Wi-Fi"][1] is False
+    pause.keep_mac_wide_in_step()                  # still paused: stays out of the way
+    assert mac.net["Wi-Fi"][1] is False
+    monkeypatch.setattr(pause.time, "time", lambda: st["until"] + 1)
+    pause.keep_mac_wide_in_step()                  # 15 minutes over, no menu bar
+    assert mac.net["Wi-Fi"] == [PAC, True] and pause.state() is None
+
+
+def test_a_leftover_from_a_crashed_pause_is_switched_back_on(mac):
+    pause.begin("menubar")
+    pause.path().unlink()                          # the note is gone, the setting is still off
+    pause.keep_mac_wide_in_step()
+    assert mac.net["Wi-Fi"] == [PAC, True] and mac.net["iPhone USB"] == [PAC, True]
+
+
+def test_resume_never_overrides_a_setting_the_person_changed(mac):
+    pause.begin("menubar")
+    mac.net["Wi-Fi"] = ["http://corp/proxy.pac", False]
+    pause.end("test")
+    assert mac.net["Wi-Fi"] == ["http://corp/proxy.pac", False]
+    assert mac.net["iPhone USB"] == [PAC, True]
+
+
+def test_daemon_watch_runs_until_stopped(monkeypatch):
+    seen = []
+    monkeypatch.setattr(pause, "keep_mac_wide_in_step", lambda: seen.append(1))
+
+    async def go():
+        stop = asyncio.Event()
+        t = asyncio.create_task(daemon._pause_watch(stop, every=0.01))
+        await asyncio.sleep(0.05)
+        stop.set()
+        await asyncio.wait_for(t, 1)
+
+    asyncio.run(go())
+    assert len(seen) >= 2

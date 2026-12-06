@@ -78,3 +78,27 @@ def _no_wait_for_open_claude_chats(monkeypatch):
     from omna_plugin import claude_code
 
     monkeypatch.setattr(claude_code, "OPEN_CHAT_WAIT_S", 0, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _never_touch_the_real_network_settings(monkeypatch):
+    """Issue 17: a Pause switches this Mac's auto-proxy off and back on with
+    `networksetup`. No test may change the developer's real network settings:
+    every networksetup call that would CHANGE a setting is refused here; tests
+    of that code give it their own fake (tests/test_pause_steps_aside.py)."""
+    from omna_plugin.mac import netproxy
+
+    import subprocess as real
+
+    from omna_plugin import pause
+
+    # A Pause in any other test leaves the network settings alone entirely.
+    monkeypatch.setattr(pause, "_mac_wide", lambda step: [])
+
+    def guarded(cmd, *a, **k):
+        if any(str(x).startswith("-set") for x in cmd):
+            raise AssertionError(f"a test tried to change this Mac's network settings: {cmd}")
+        return real.run(cmd, *a, **k)      # reading the settings is harmless
+
+    monkeypatch.setattr(netproxy, "subprocess", type("OnlyReads", (), {
+        "run": staticmethod(guarded), "SubprocessError": real.SubprocessError})())

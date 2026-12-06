@@ -112,6 +112,8 @@ async def serve(api_port: int = config.DEFAULT_PORT, system_port: int = config.S
         except (NotImplementedError, RuntimeError):
             pass
 
+    tasks.append(asyncio.create_task(_pause_watch(stop)))
+
     from . import installping
     installping.start_daily_loop()   # daily "used it" count; off with OMNA_NO_TELEMETRY
 
@@ -127,6 +129,27 @@ async def serve(api_port: int = config.DEFAULT_PORT, system_port: int = config.S
     await asyncio.to_thread(api_thread.join, 10)
     if api_error:
         raise api_error[0]
+
+
+PAUSE_WATCH_S = 5.0
+
+
+async def _pause_watch(stop: asyncio.Event, every: float = PAUSE_WATCH_S) -> None:
+    """Issue 17: while paused, the Mac-wide setting no longer sends anything
+    here, so Omna must notice the end of a Pause on its own and switch it back
+    on (pause.keep_mac_wide_in_step) — also right after a start, for a Pause
+    a crashed process left behind."""
+    from . import pause
+
+    while not stop.is_set():
+        try:
+            await asyncio.to_thread(pause.keep_mac_wide_in_step)
+        except Exception:  # noqa: BLE001 — never let the watch kill the daemon
+            pass
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=every)
+        except asyncio.TimeoutError:
+            pass
 
 
 def run(**kw) -> None:
