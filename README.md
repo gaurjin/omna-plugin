@@ -244,6 +244,10 @@ The proxy relays the stream as it arrives (pings included), forwards `anthropic-
 | `install_id` | a random id made on the first `omna init`, so the uninstall and daily counts match the install count. Nothing else. | 0600 |
 | `usage_sent.json` | which days' counts were already sent (a short fingerprint per day), so a day is not sent twice. | |
 
+### Glossary
+
+- **Allowlist:** A list of exact values that are never masked. An allowlist pattern never spares a secret — only an entry naming one exact value does (for example via `omna allow`) — and an allowed value is still written to the receipts.
+
 ### What Omna sends, and to whom
 
 Your requests go to one place: the AI provider you were already using, with your own key.
