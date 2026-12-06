@@ -249,9 +249,10 @@ def _after_newline(text: str, nl: int) -> list[int]:
     return out
 
 
-def _spread_pairs(text: str) -> set[str]:
-    """Every two characters the text has with exactly one ``_SEP`` between them."""
-    pairs: set[str] = set()
+def _spread_pairs(text: str) -> tuple[set[str], set[str]]:
+    """Every two characters the text has with exactly one ``_SEP`` between them
+    (and every four in a row: see ``_grams``)."""
+    links: list[tuple[int, int]] = []
     n = len(text)
     for m in _GAP.finditer(text):
         e = m.start()
@@ -260,14 +261,14 @@ def _spread_pairs(text: str) -> set[str]:
         a = text[e - 1]
         k = _skip_blank(text, e)
         if e < k < n:                              # [ \t]+
-            pairs.add(a + text[k])
+            links.append((e - 1, k))
         if k < n and text[k] == "\r":
             k += 1
         if k < n and text[k] == "\n":              # [ \t]*\r?\n[ \t]*(offset)?[ \t]*
             for j in _after_newline(text, k):
                 if j < n:
-                    pairs.add(a + text[j])
-    return pairs
+                    links.append((e - 1, j))
+    return _grams(links, lambda i: text[i])
 
 
 def _to_newline_ok(text: str, e: int, nl: int) -> bool:
@@ -281,9 +282,10 @@ def _to_newline_ok(text: str, e: int, nl: int) -> bool:
     return False
 
 
-def _hex_pairs(text: str) -> set[str]:
-    """Every two hex pairs (lower case) with exactly one ``_HEX_SEP`` between them."""
-    pairs: set[str] = set()
+def _hex_pairs(text: str) -> tuple[set[str], set[str]]:
+    """Every two hex pairs (lower case) with exactly one ``_HEX_SEP`` between them
+    (and every four in a row: see ``_grams``)."""
+    links: list[tuple[int, int]] = []
     n = len(text)
     after_nl: dict[int, list[int]] = {}
     for i in range(n - 1):
@@ -299,13 +301,35 @@ def _hex_pairs(text: str) -> set[str]:
             starts += after_nl[nl]
         for j in starts:
             if j + 1 < n and text[j] in _HEXCH and text[j + 1] in _HEXCH:
-                pairs.add(a + text[j:j + 2].lower())
-    return pairs
+                links.append((i, j))
+    return _grams(links, lambda i: text[i:i + 2].lower())
 
 
-def _all_in(pairs: set[str], s: str, step: int) -> bool:
-    """Every two neighbouring items of ``s`` (items ``step`` long) are in ``pairs``."""
-    return all(s[i:i + 2 * step] in pairs for i in range(0, len(s) - step, step))
+_NO_GRAMS: tuple[set[str], set[str]] = (set(), set())
+
+
+def _grams(links: list[tuple[int, int]], item) -> tuple[set[str], set[str]]:
+    """From "the item at position i can be followed by the item at j": every
+    two items that can follow each other, and every four. A match is a chain
+    of such links, so a value whose pairs (or fours) are not all here is not
+    in the text. Pairs alone said "maybe" for nearly every value next to a
+    big hex dump of ordinary text, and each "maybe" builds a pattern
+    (reviewer 2026-12-06: 100 values in a dump took 4 s)."""
+    after: dict[int, list[int]] = {}
+    for i, j in links:
+        after.setdefault(i, []).append(j)
+    pairs = {item(i) + item(j) for i, j in links}
+    fours = {item(i) + item(j) + item(k) + item(m)
+             for i, js in after.items() for j in js for k in after.get(j, ()) for m in after.get(k, ())}
+    return pairs, fours
+
+
+def _all_in(grams: tuple[set[str], set[str]], s: str, step: int) -> bool:
+    """Every two neighbouring items of ``s`` (items ``step`` long) are in the
+    pairs, and every four in a row in the fours."""
+    pairs, fours = grams
+    return (all(s[i:i + 2 * step] in pairs for i in range(0, len(s) - step, step))
+            and all(s[i:i + 4 * step] in fours for i in range(0, len(s) - 3 * step, step)))
 
 
 class Finder:
@@ -334,8 +358,9 @@ class Finder:
         spread = _SPREAD_GATE.search(text) is not None
         dump = len(_HEX_LINE.findall(text)) >= 2
         flat = _WS.sub("", text).lower()
-        sp = _spread_pairs(text) if spread else set()
-        hp = _hex_pairs(text) if dump else set()
+        sp = _spread_pairs(text) if spread else _NO_GRAMS
+        hp = _hex_pairs(text) if dump else _NO_GRAMS
+        stale = False                           # lists made before the last change
         for e in self._entries.values():
             before = text
             if not dump and e.hex_plain in flat:       # hex in one run (xxd -p wraps lines)
@@ -350,19 +375,20 @@ class Finder:
                     if enc in text:
                         used += [e.stand_in] * text.count(enc)
                         text = text.replace(enc, e.stand_in)
-            if text is not before:                     # changed: list its pairs again
-                sp = _spread_pairs(text) if spread else set()
-                hp = _hex_pairs(text) if dump else set()
+            if text is not before:                     # changed: lists may be out of date
+                stale = True
+            if spread and stale and not (_all_in(sp, e.core, 1) or _all_in(sp, e.back, 1)):
+                sp, hp, stale = _spread_pairs(text), (_hex_pairs(text) if dump else _NO_GRAMS), False
             if spread and (_all_in(sp, e.core, 1) or _all_in(sp, e.back, 1)):
                 text, n = _rx("spread", e.core).subn(e.stand_in, text)
                 used += [e.stand_in] * n
                 if n:
-                    sp = _spread_pairs(text)
-                    hp = _hex_pairs(text) if dump else set()
+                    stale = True
+            if dump and stale and not _all_in(hp, e.hex_plain.lower(), 2):
+                sp, hp, stale = (_spread_pairs(text) if spread else _NO_GRAMS), _hex_pairs(text), False
             if dump and _all_in(hp, e.hex_plain.lower(), 2):
                 text, n = _rx("hexed", e.hex_plain).subn(e.stand_in, text)
                 used += [e.stand_in] * n
                 if n:
-                    sp = _spread_pairs(text) if spread else set()
-                    hp = _hex_pairs(text)
+                    stale = True
         return text, used
