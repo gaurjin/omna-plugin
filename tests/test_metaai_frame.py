@@ -69,3 +69,16 @@ def test_the_door_masks_a_meta_ai_message(tmp_path, monkeypatch):
     assert EMAIL.encode() not in sent and EMAIL not in typed_in(sent)
     assert typed_in(sent).startswith("Test only, made-up data: write to ")
     assert flow.metadata.get("omna_note") != "websocket-binary-not-masked"
+
+
+def test_a_message_frame_with_the_text_elsewhere_says_it_was_not_masked(tmp_path, monkeypatch):
+    # Reviewer 2026-12-06: it was treated as read, with no note at all.
+    addon = an_addon(tmp_path, monkeypatch, "system", TOKENS)
+    flow = _flow_on(clippy.HOST)
+    packed = _s(3, TYPED.encode())
+    body = json.dumps({"payload": base64.b64encode(packed).decode()}, separators=(",", ":")).encode()
+    f = b"\x0d\x00\x00" + len(body).to_bytes(3, "little") + body
+    flow.websocket = WebSocketData()
+    flow.websocket.messages.append(WebSocketMessage(Opcode.BINARY, True, f))
+    asyncio.run(addon.websocket_message(flow))
+    assert flow.metadata.get("omna_note") == "websocket-binary-not-masked"

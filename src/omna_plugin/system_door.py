@@ -664,6 +664,10 @@ class OmnaAddon:
         if new is None:
             return False
         msg.content = new
+        if not stats and new[:1] == clippy.MESSAGE_KIND:
+            # A message frame with no text where it was recorded: never call it
+            # read (reviewer 2026-12-06) — the receipt says it was not masked.
+            flow.metadata["omna_note"] = "websocket-binary-not-masked"
         st: MaskStats = flow.metadata.setdefault("omna_stats", MaskStats())
         for one in stats:
             merge_stats(st, one)

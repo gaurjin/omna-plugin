@@ -25,6 +25,7 @@ from . import protobuf
 
 HOST = "gateway.meta.ai"
 TEXT_PATH = (2, 2)
+MESSAGE_KIND = b"\x0d"     # the first byte of a frame that carries a message
 
 
 def rewrite(frame: bytes, visit: Callable[[str], str]) -> bytes | None:
