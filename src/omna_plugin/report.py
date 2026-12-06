@@ -52,7 +52,9 @@ def build(days: int = 7) -> dict:
             continue
         if t.tzinfo is None:
             t = t.replace(tzinfo=now.tzinfo)
-        if t >= since:
+        if t >= since and not (r.get("door") == "chrome" and r.get("kind") == "sent"):
+            # Issue 18: a "sent" note only feeds `omna status`'s message count
+            # (cli._chrome_sends_not_seen); here it would count a request twice.
             recs.append((t, r))
     by_kind: Counter = Counter()
     by_day: Counter = Counter()

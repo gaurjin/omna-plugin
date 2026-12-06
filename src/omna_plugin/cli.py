@@ -941,7 +941,11 @@ def _chrome_sends_not_seen(todays: list[dict]) -> int:
         except ValueError:
             return None
 
-    seen = sorted(t for r in todays if r.get("door") in ("system", "deep") and _is_browser(r.get("app"))
+    # A receipt is written when the reply ENDS (a long streamed answer: 30 s
+    # and more after the send — reviewer 2026-12-06), so the send time is the
+    # receipt's time minus how long it took.
+    seen = sorted(t - (r.get("ms") or 0) / 1000 for r in todays
+                  if r.get("door") in ("system", "deep") and _is_browser(r.get("app"))
                   and _is_message(r) and (t := at(r)) is not None)
     n = 0
     for r in todays:
@@ -1456,10 +1460,15 @@ def _save_receipts_before_uninstall() -> None:
         import json
         import os as _os
 
+        recs = receipts.tail(0)
         fd = _os.open(dst, _os.O_WRONLY | _os.O_CREAT | _os.O_EXCL, 0o600)
         with _os.fdopen(fd, "w", encoding="utf-8") as out:
-            for rec in receipts.tail(0):
+            for rec in recs:
                 out.write(json.dumps(rec, sort_keys=True, separators=(",", ":")) + "\n")
+        if any("_corrupt" in r for r in recs):
+            # Some lines could not be opened now (the Keychain said no): keep
+            # the file as it was too, so nothing is lost (reviewer).
+            shutil.copy2(src, dst.with_name(dst.stem + "-sealed.jsonl"))
         print(f"omna: your receipts saved to {dst} (counts only, no real values) — "
               "keep it as proof of what Omna masked, or delete it.")
     except OSError as e:

@@ -76,3 +76,21 @@ def test_the_uninstall_copy_of_sealed_receipts_can_be_read_after_the_key_is_gone
     recs = [json.loads(l) for l in copies[0].read_text().splitlines()]
     assert [r["route"] for r in recs] == ["/v1/messages", "/v1/messages"]
     assert recs[1]["prev"] == recs[0]["hash"] and recs[1]["hash"] == receipts._hash(recs[0]["hash"], recs[1])
+
+
+def test_a_long_reply_does_not_make_one_send_count_twice(home, monkeypatch):
+    # Reviewer 2026-12-06: the door's receipt is written when the reply ENDS.
+    now = time.time()
+    door = _door_msg(now - 60)
+    door["ms"] = 45_000                                      # sent at now-105, answered for 45 s
+    monkeypatch.setattr(receipts, "tail", lambda n=20: [_chrome_sent(now - 105), door])
+    assert cli.today_counts()[0] == 1
+
+
+def test_the_report_does_not_count_a_sent_note_as_a_request(home, monkeypatch):
+    from omna_plugin import report
+
+    now = time.time()
+    monkeypatch.setattr(receipts, "tail", lambda n=20: [_chrome_sent(now - 100), _door_msg(now - 99)])
+    r = report.build(1)
+    assert r["requests"] == 1, r["requests"]
