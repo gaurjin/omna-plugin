@@ -1,3 +1,5 @@
+> **Omna Open Source Week is live (Dec 6-13, 2026): 40 good first issues, Rs 9,000 in prizes for merged PRs. Start here: https://github.com/gaurjin/omna-plugin/issues/46**
+
 # Omna — Mask it. Prove it.
 
 **The privacy and proof layer for AI — for people and agents.**
