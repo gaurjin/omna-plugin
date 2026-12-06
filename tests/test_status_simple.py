@@ -94,7 +94,7 @@ def test_a_pause_that_is_over_is_not_shown_as_0_minutes(mac, monkeypatch, capsys
     pause.begin("menubar", now=time.time() - 3600)          # 15-minute pause, an hour ago
     out = _out(capsys)
     assert "0 more minutes" not in out
-    assert "pause ended at" in out and "menu-bar icon is not running" in out and "omna start -d" in out
+    assert "pause ended at" in out and "Omna is not running" in out and "omna start -d" in out
 
 
 def test_a_pause_says_it_comes_back_by_itself(mac, monkeypatch, capsys):

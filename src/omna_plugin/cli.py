@@ -971,14 +971,14 @@ def cmd_status(a) -> int:
                     "", "  What you type goes to AI exactly as you wrote it until then."]
             if cc_on and not h:
                 out.append("  Claude Code will not work until it is back.")
-            if _menu_bar_running():
+            if h or _menu_bar_running():   # issue 17: the running service ends it too
                 out.append(f"  It turns back on by itself at {at(st['until'])}.")
             else:
-                out.append("  It will not turn back on by itself (the menu-bar icon is not running).")
+                out.append("  It will not turn back on by itself (Omna is not running).")
             out.append("  To turn it on now: omna start -d")
         elif st and st.get("until"):
             out += [f"Omna's pause ended at {at(st['until'])}, but it did not turn back on", "",
-                    "  (the menu-bar icon is not running, so nothing turned it on).",
+                    "  (Omna is not running, so nothing turned it on).",
                     "  What you type goes to AI exactly as you wrote it.",
                     "  To turn it on: omna start -d"]
         else:

@@ -107,3 +107,41 @@ def test_daemon_watch_runs_until_stopped(monkeypatch):
 
     asyncio.run(go())
     assert len(seen) >= 2
+
+
+def test_a_pause_that_cannot_switch_the_setting_is_written_down(mac, monkeypatch):
+    # Reviewer 2026-12-06: e.g. a Mac account without admin rights. Never silent.
+    import json
+    from omna_plugin import config
+
+    real = netproxy.subprocess.run
+    monkeypatch.setattr(netproxy.subprocess, "run", lambda cmd, **k: types.SimpleNamespace(returncode=1, stdout="", stderr="")
+                        if cmd[1] == "-setautoproxystate" else real(cmd, **k))
+    pause.begin("menubar")
+    rec = [json.loads(l) for l in config.receipts_path().read_text().splitlines()][-1]
+    assert rec["note"] == pause.NOTE_PAUSED and rec.get("mac_" + "wide_not_switched") == 2
+
+
+def test_the_5_second_check_never_undoes_a_pause_that_just_began(mac):
+    # Reviewer 2026-12-06: the daemon's check and a new Pause must not race.
+    pause.begin("menubar")
+    netproxy.come_back(unless=pause.masking_off)
+    assert mac.net["Wi-Fi"] == [PAC, False] and netproxy.stepped_aside() == ["Wi-Fi", "iPhone USB"]
+
+
+def test_the_menu_never_shows_an_old_not_covered_line_after_resume(monkeypatch):
+    # Reviewer 2026-12-06 (must-fix): during a Pause the setting is off on
+    # purpose; the menu used to save that and say "Not covered on Wi-Fi" for
+    # 30 s after Resume.
+    from omna_plugin import cli, menubar
+
+    route = {"val": ("Wi-Fi", True)}
+    monkeypatch.setattr(cli, "_mac_" + "apps_route", lambda: route["val"])
+    monkeypatch.setattr(menubar.subprocess, "run", lambda *a, **k: None)
+    menubar._route_cache.update(at=0.0, val=None)
+    pause.begin("menubar")
+    route["val"] = ("Wi-Fi", False)                  # what a Pause looks like
+    assert getattr(menubar, "mac_" + "apps_route")() is None
+    menubar._resume({"paused": True}, "click")
+    route["val"] = ("Wi-Fi", True)                   # switched back on
+    assert getattr(menubar, "mac_" + "apps_route")() == ("Wi-Fi", True)

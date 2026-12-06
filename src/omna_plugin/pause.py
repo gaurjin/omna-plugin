@@ -135,25 +135,33 @@ def begin(by: str = "menubar", now: float | None = None) -> dict:
         # forwarding (issue 16), so Claude Code's settings are left alone —
         # blanking them could outlive the Pause (reviewer 2026-12-03).
         _claude_code("pause_wiring")
-    else:
-        _mac_wide("step_aside")
-    _record(NOTE_PAUSED if auto else NOTE_STOPPED, **({"auto_end_seconds": PAUSE_SECONDS} if auto else {}))
+        _record(NOTE_STOPPED)
+        return st
+    aside = _mac_wide("step_aside") or {}
+    extra = {"auto_end_seconds": PAUSE_SECONDS}
+    if aside.get("failed"):
+        # Pause could not take Omna out of the Mac-wide setting: traffic still
+        # passes through Omna, unread. Written down, never silent (reviewer).
+        extra["mac_wide_not_switched"] = len(aside["failed"])
+    _record(NOTE_PAUSED, **extra)
     return st
 
 
-def _mac_wide(step: str) -> list[str]:
+def _mac_wide(step: str):
     """Issue 17: a Pause takes Omna out of the way like an uninstall — the
     Mac-wide setting stops sending AI sites to Omna (mac/netproxy.step_aside),
     and is switched back on when the Pause ends (come_back). Never lets a
     network-settings problem stop a pause or a resume."""
     if sys.platform != "darwin":
-        return []
+        return None
     try:
         from .mac import netproxy
 
+        if step == "come_back":
+            return netproxy.come_back(unless=masking_off)
         return getattr(netproxy, step)()
     except Exception:  # noqa: BLE001
-        return []
+        return None
 
 
 def keep_mac_wide_in_step() -> None:
@@ -184,8 +192,8 @@ def _pause_becomes_stop(have: dict, by: str) -> dict:
 def end(why: str = "start", now: float | None = None) -> bool:
     """Protection is back. Writes how long it was off. False when nothing was paused."""
     have = state()
-    _mac_wide("come_back")            # no-op unless a Pause switched it off (also a leftover one)
     if not have:
+        _mac_wide("come_back")        # a leftover from a Pause whose note is gone
         return False
     now = time.time() if now is None else now
     # #40: claim the note by renaming it to a name of our own. On APFS two
@@ -195,6 +203,7 @@ def end(why: str = "start", now: float | None = None) -> bool:
     try:
         os.rename(path(), claim)
     except OSError:
+        _mac_wide("come_back")
         return False                  # another process ended it and wrote the receipt
     # The length comes from the note we really claimed, not the earlier read:
     # another process may have ended that pause and started a new one since
@@ -207,6 +216,7 @@ def end(why: str = "start", now: float | None = None) -> bool:
         claim.unlink()
     except OSError:
         pass
+    _mac_wide("come_back")            # after the note is gone: the lock's check sees "not paused"
     _claude_code("resume_wiring")
     _record(NOTE_RESUMED, off_seconds=max(0, int(now - since)), why=why)
     return True

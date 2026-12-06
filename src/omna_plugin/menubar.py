@@ -94,6 +94,12 @@ def mac_apps_route():
     from . import cli
 
     now = time.time()
+    if pause.masking_off():
+        # Issue 17: a Pause switches the Mac-wide setting off on purpose; saving
+        # that answer showed "Not covered on Wi-Fi" for 30 s after Resume (reviewer).
+        # The paused menu does not show it, so nothing is read or saved.
+        _route_cache.update(at=0.0, val=None)
+        return None
     if now - _route_cache["at"] > ROUTE_SECONDS:
         _route_cache.update(at=now, val=cli._mac_apps_route())
     return _route_cache["val"]
@@ -148,6 +154,7 @@ def _toggle_masking(h: dict | None, state: dict) -> None:
 def _resume(state: dict, why: str) -> None:
     state["paused"] = False
     pause.end(why)
+    _route_cache.update(at=0.0, val=None)   # the setting was just switched back on
     subprocess.run(config.self_command() + ["start", "-d"], capture_output=True)
 
 

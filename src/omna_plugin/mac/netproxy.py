@@ -30,7 +30,7 @@ def parse_services(text: str, *, include_disabled: bool = False) -> list[str]:
 
 
 def list_services(*, include_disabled: bool = False) -> list[str]:
-    r = subprocess.run(["networksetup", "-listallnetworkservices"], capture_output=True, text=True, check=False)
+    r = subprocess.run(["networksetup", "-listallnetworkservices"], capture_output=True, text=True, check=False, timeout=5)
     return parse_services(r.stdout, include_disabled=include_disabled)
 
 
@@ -125,39 +125,71 @@ def _set_state(service: str, state: str) -> bool:
     return r.returncode == 0
 
 
-def step_aside() -> list[str]:
+class _Locked:
+    """One process at a time reads-changes-writes the saved list (reviewer
+    2026-12-06: the menu bar's Pause and the daemon's 5-second check could
+    overwrite each other's list and leave a service off for good)."""
+
+    def __enter__(self):
+        import fcntl
+
+        p = _aside_path().with_name("mac-wide-paused.lock")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        self.f = open(p, "a")
+        fcntl.flock(self.f, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *exc):
+        self.f.close()                     # closing releases the lock
+        return False
+
+
+def step_aside() -> dict:
     """Pause: switch auto-proxy OFF on every service that points at Omna.
-    Saves the list first, so a crash halfway still knows what to switch back."""
+    Saves the list first, so a crash halfway still knows what to switch back.
+    ``{"off": [...], "failed": [...]}`` — failed: Omna's but could not be
+    switched (e.g. a Mac account without admin rights); those keep the
+    unread pass-through."""
     try:
         services = list_services(include_disabled=True)
     except (OSError, subprocess.SubprocessError):
-        return []
-    done = stepped_aside()
-    for s in services:
-        try:
-            url, on = current_pac(s)
-        except (OSError, subprocess.SubprocessError):
-            continue
-        if on and OMNA_PAC_PATH in url:
-            _save_aside(done + [s])
-            if _set_state(s, "off"):
-                done.append(s)
-    _save_aside(done)
-    return done
+        return {"off": [], "failed": ["?"]}
+    failed: list[str] = []
+    with _Locked():
+        done = stepped_aside()
+        for s in services:
+            try:
+                url, on = current_pac(s)
+            except (OSError, subprocess.SubprocessError):
+                continue
+            if on and OMNA_PAC_PATH in url:
+                _save_aside(done + [s])
+                if _set_state(s, "off"):
+                    done.append(s)
+                else:
+                    failed.append(s)
+        _save_aside(done)
+    return {"off": done, "failed": failed}
 
 
-def come_back() -> list[str]:
+def come_back(unless=None) -> list[str]:
     """End of a Pause: switch auto-proxy back ON where the Pause switched it
-    off — only where the URL is still Omna's (the person may have changed it)."""
+    off — only where the URL is still Omna's (the person may have changed it).
+    ``unless()`` is asked inside the lock: True (a new Pause began) = do nothing."""
+    if not _aside_path().exists():
+        return []                          # the usual case: nothing to do, no lock
     back, left = [], []
-    for s in stepped_aside():
-        try:
-            url, on = current_pac(s)
-        except (OSError, subprocess.SubprocessError):
-            left.append(s)
-            continue
-        if on or OMNA_PAC_PATH not in url:
-            continue                      # already on, or no longer ours: leave it
-        (back if _set_state(s, "on") else left).append(s)
-    _save_aside(left)
+    with _Locked():
+        if unless is not None and unless():
+            return []
+        for s in stepped_aside():
+            try:
+                url, on = current_pac(s)
+            except (OSError, subprocess.SubprocessError):
+                left.append(s)
+                continue
+            if on or OMNA_PAC_PATH not in url:
+                continue                  # already on, or no longer ours: leave it
+            (back if _set_state(s, "on") else left).append(s)
+        _save_aside(left)
     return back

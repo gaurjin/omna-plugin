@@ -493,6 +493,8 @@ def test_a_leftover_off_note_while_omna_runs_does_not_switch_recovery_off_for_go
     monkeypatch.setattr(menubar.subprocess, "run", lambda cmd, **k: calls.append(cmd[-1]))
     monkeypatch.setattr(menubar, "_on_main", lambda fn: None)
     monkeypatch.setattr(menubar, "_health", lambda port: {"ok": True})
+    # Not this test's subject; it used to read an earlier test's saved answer.
+    monkeypatch.setattr(menubar, "mac_apps_route", lambda: None)
     pause.begin("stop", now=time.time() - 120)
     menubar._poll_once(object(), {"paused": True}, 7788)
     assert pause.state() is None
