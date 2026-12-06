@@ -34,6 +34,7 @@
 from __future__ import annotations
 
 import argparse
+import bisect
 import json
 import os
 import re
@@ -917,7 +918,42 @@ def today_counts() -> tuple[int, int, int]:
     today = date.today().isoformat()
     todays = [r for r in receipts.tail(0) if str(r.get("ts", "")).startswith(today) and r.get("door") != "control"]
     refused = sum(1 for r in todays if r.get("note") == "tls-refused")
-    return sum(1 for r in todays if _is_message(r)), refused, _private_details_today(todays)
+    msgs = sum(1 for r in todays if _is_message(r)) + _chrome_sends_not_seen(todays)
+    return msgs, refused, _private_details_today(todays)
+
+
+CHROME_SEND_WINDOW_S = 20
+
+
+def _chrome_sends_not_seen(todays: list[dict]) -> int:
+    """Issue 18: messages sent with Omna for Chrome that never reached this
+    computer's door — a Pause (issue 17: Chrome goes straight to the AI),
+    Chrome not routed on this network, the door off. Each "sent" record counts
+    unless a message from a web browser reached the door within
+    CHROME_SEND_WINDOW_S seconds of it (then that receipt already counted it)."""
+    from datetime import datetime
+
+    from .system_door import _is_browser
+
+    def at(r):
+        try:
+            return datetime.strptime(str(r.get("ts")), "%Y-%m-%dT%H:%M:%S%z").timestamp()
+        except ValueError:
+            return None
+
+    seen = sorted(t for r in todays if r.get("door") in ("system", "deep") and _is_browser(r.get("app"))
+                  and _is_message(r) and (t := at(r)) is not None)
+    n = 0
+    for r in todays:
+        if r.get("door") != "chrome" or r.get("kind") != "sent":
+            continue
+        t = at(r)
+        if t is None:
+            continue
+        i = bisect.bisect_left(seen, t - 2)
+        if i == len(seen) or seen[i] > t + CHROME_SEND_WINDOW_S:
+            n += 1
+    return n
 
 
 # Background requests apps send on their own — never a message (#53).
@@ -1414,7 +1450,16 @@ def _save_receipts_before_uninstall() -> None:
         import time as _time
 
         dst = Path.home() / f"omna-receipts-{_time.strftime('%Y-%m-%d-%H%M%S')}.jsonl"
-        shutil.copy2(src, dst)
+        # Issue 18: receipts are sealed with a Keychain key that uninstall
+        # deletes, so a copy of the file could never be opened again. The copy
+        # is written open (the same records; each one's hash still checks).
+        import json
+        import os as _os
+
+        fd = _os.open(dst, _os.O_WRONLY | _os.O_CREAT | _os.O_EXCL, 0o600)
+        with _os.fdopen(fd, "w", encoding="utf-8") as out:
+            for rec in receipts.tail(0):
+                out.write(json.dumps(rec, sort_keys=True, separators=(",", ":")) + "\n")
         print(f"omna: your receipts saved to {dst} (counts only, no real values) — "
               "keep it as proof of what Omna masked, or delete it.")
     except OSError as e:

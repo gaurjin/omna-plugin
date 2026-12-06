@@ -48,7 +48,10 @@ from .ws_upstream import UpstreamRefused, UpstreamSocket
 # What Omna for Chrome may record (#184): text it hid in a box, a file it
 # masked, a picture it blacked out — and a file it could NOT read, which went
 # as it is ("not_read", security review finding 7: always a report line).
-CHROME_RECORD_KINDS = ("typed", "file", "file_name", "picture", "not_read")
+# "sent" (issue 18): one message sent with Omna for Chrome on — no finds; counted
+# as a message only when Chrome's own request did not reach this computer's
+# door at that moment (cli.today_counts), so a send never counts twice.
+CHROME_RECORD_KINDS = ("typed", "file", "file_name", "picture", "not_read", "sent")
 _SITE_RE = re.compile(r"[a-z0-9][a-z0-9.-]{0,252}")
 
 

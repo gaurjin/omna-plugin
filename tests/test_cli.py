@@ -1061,6 +1061,7 @@ def test_uninstall_unwires_claude_code_in_both_places(monkeypatch, tmp_path, cap
 def test_uninstall_keeps_a_copy_of_the_receipts_first(monkeypatch, home, capsys):
     """Muse QA 2026-11-17: uninstall silently deleted the receipts — the proof
     a buyer pays for. A counts-only copy is saved in the home folder first."""
+    import json
     from pathlib import Path
 
     monkeypatch.setattr("sys.platform", "linux")
@@ -1068,7 +1069,7 @@ def test_uninstall_keeps_a_copy_of_the_receipts_first(monkeypatch, home, capsys)
     (home / "receipts.jsonl").write_text('{"route": "/v1/messages", "status": 200}\n')
     assert main(["uninstall"]) == 0
     copies = list(Path.home().glob("omna-receipts-*.jsonl"))
-    assert len(copies) == 1 and copies[0].read_text() == '{"route": "/v1/messages", "status": 200}\n'
+    assert len(copies) == 1 and json.loads(copies[0].read_text()) == {"route": "/v1/messages", "status": 200}
     out = capsys.readouterr()[0]
     assert "receipts saved to" in out and str(copies[0]) in out
 
