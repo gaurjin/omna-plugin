@@ -30,6 +30,7 @@ README, not hidden.
 from __future__ import annotations
 
 import binascii
+import functools
 import re
 from urllib.parse import quote
 
@@ -183,24 +184,132 @@ def _spread(chars: list[str]) -> str:
 
 
 class _Entry:
-    __slots__ = ("stand_in", "back", "enc", "spread", "hexed", "hex_plain", "hex_run")
+    """Short strings only — no compiled patterns (issue 2, see ``_rx``)."""
+    __slots__ = ("stand_in", "core", "back", "enc", "hex_plain")
 
     def __init__(self, value: str, stand_in: str) -> None:
         core = _WS.sub("", value)
         self.stand_in = stand_in
+        self.core = core
         self.back = core[::-1]
         enc = quote(value, safe="")
         self.enc = (enc, enc.lower()) if enc != value else ()
-        chars = [re.escape(c) for c in core]
-        self.spread = re.compile(f"{_spread(chars)}|{_spread(chars[::-1])}")
-        hexed = value.encode("utf-8").hex()
-        self.hex_plain = hexed
-        self.hex_run = re.compile(r"\s*".join(f"(?i:{hexed[i:i + 2]})" for i in range(0, len(hexed), 2)))
-        self.hexed = re.compile(_HEX_SEP.join(f"(?i:{hexed[i:i + 2]})" for i in range(0, len(hexed), 2)))
+        self.hex_plain = value.encode("utf-8").hex()
+
+
+# ---------------------------------------------------------------- memory (issue 2)
+# Until 2026-12-06 every known value kept three compiled patterns (~49 KB) for
+# as long as Omna ran: 3,000 values = 147 MB, and the service grew all day
+# (518 -> 1,181 MB in 2 hours of real use). Now a value keeps short strings;
+# its pattern is built only when a text could really hold it in disguise, and
+# only the last few patterns are kept (``_rx``).
+#
+# "Could really hold it" is EXACT, never a guess (#24 try 2 guessed and
+# leaked): a spread-out value is its characters with one ``_SEP`` between each
+# two, so every two neighbouring characters must appear in the text with one
+# ``_SEP`` between them. ``_spread_pairs`` lists every such pair the text has
+# (every way ``_SEP`` can match), so a value missing one pair cannot match its
+# pattern. The same for hex: every two neighbouring bytes of the value must
+# appear as hex pairs joined by one ``_HEX_SEP`` (``_hex_pairs``). When all
+# pairs are there, the same pattern as before decides.
+
+_BLANK = " \t"
+_HEXCH = frozenset("0123456789abcdefABCDEF")
+_GAP = re.compile(r"[ \t\r\n]+")
+
+
+@functools.lru_cache(maxsize=96)
+def _rx(kind: str, key: str) -> "re.Pattern[str]":
+    if kind == "spread":
+        chars = [re.escape(c) for c in key]
+        return re.compile(f"{_spread(chars)}|{_spread(chars[::-1])}")
+    pairs = [f"(?i:{key[i:i + 2]})" for i in range(0, len(key), 2)]
+    return re.compile((r"\s*" if kind == "hex_run" else _HEX_SEP).join(pairs))
+
+
+def _skip_blank(text: str, k: int) -> int:
+    n = len(text)
+    while k < n and text[k] in _BLANK:
+        k += 1
+    return k
+
+
+def _after_newline(text: str, nl: int) -> list[int]:
+    """Where the next item can start after the line break at ``nl``: blanks,
+    an optional dump offset (6-8 hex digits, optional ":"), blanks."""
+    p = _skip_blank(text, nl + 1)
+    out = [p]
+    k, n = p, len(text)
+    while k < n and k - p < 8 and text[k] in _HEXCH:
+        k += 1
+    for e in range(p + 6, k + 1):
+        out.append(_skip_blank(text, e))
+        if e < n and text[e] == ":":
+            out.append(_skip_blank(text, e + 1))
+    return out
+
+
+def _spread_pairs(text: str) -> set[str]:
+    """Every two characters the text has with exactly one ``_SEP`` between them."""
+    pairs: set[str] = set()
+    n = len(text)
+    for m in _GAP.finditer(text):
+        e = m.start()
+        if e == 0:
+            continue
+        a = text[e - 1]
+        k = _skip_blank(text, e)
+        if e < k < n:                              # [ \t]+
+            pairs.add(a + text[k])
+        if k < n and text[k] == "\r":
+            k += 1
+        if k < n and text[k] == "\n":              # [ \t]*\r?\n[ \t]*(offset)?[ \t]*
+            for j in _after_newline(text, k):
+                if j < n:
+                    pairs.add(a + text[j])
+    return pairs
+
+
+def _to_newline_ok(text: str, e: int, nl: int) -> bool:
+    """Does ``text[e:nl]`` fully match ``[ \\t]*(?:[ \\t]{2}[^\\n]{1,24})?\\r?``?"""
+    lead = _skip_blank(text, e) - e
+    ends = (nl, nl - 1) if nl - 1 >= e and text[nl - 1] == "\r" else (nl,)
+    for end in ends:
+        size = end - e
+        if lead >= size or (lead >= 2 and size - lead <= 24):
+            return True
+    return False
+
+
+def _hex_pairs(text: str) -> set[str]:
+    """Every two hex pairs (lower case) with exactly one ``_HEX_SEP`` between them."""
+    pairs: set[str] = set()
+    n = len(text)
+    after_nl: dict[int, list[int]] = {}
+    for i in range(n - 1):
+        if text[i] not in _HEXCH or text[i + 1] not in _HEXCH:
+            continue
+        a = text[i:i + 2].lower()
+        e = i + 2
+        starts = [_skip_blank(text, e)]
+        nl = text.find("\n", e)
+        if nl != -1 and _to_newline_ok(text, e, nl):
+            if nl not in after_nl:
+                after_nl[nl] = _after_newline(text, nl)
+            starts += after_nl[nl]
+        for j in starts:
+            if j + 1 < n and text[j] in _HEXCH and text[j + 1] in _HEXCH:
+                pairs.add(a + text[j:j + 2].lower())
+    return pairs
+
+
+def _all_in(pairs: set[str], s: str, step: int) -> bool:
+    """Every two neighbouring items of ``s`` (items ``step`` long) are in ``pairs``."""
+    return all(s[i:i + 2 * step] in pairs for i in range(0, len(s) - step, step))
 
 
 class Finder:
-    """Every known value's disguises, built once per set of known values."""
+    """Every known value's disguises. Keeps short strings per value only."""
 
     def __init__(self) -> None:
         self._key: tuple[int, int, int] | None = None
@@ -225,9 +334,12 @@ class Finder:
         spread = _SPREAD_GATE.search(text) is not None
         dump = len(_HEX_LINE.findall(text)) >= 2
         flat = _WS.sub("", text).lower()
+        sp = _spread_pairs(text) if spread else set()
+        hp = _hex_pairs(text) if dump else set()
         for e in self._entries.values():
+            before = text
             if not dump and e.hex_plain in flat:       # hex in one run (xxd -p wraps lines)
-                text, n = e.hex_run.subn(e.stand_in, text)
+                text, n = _rx("hex_run", e.hex_plain).subn(e.stand_in, text)
                 used += [e.stand_in] * n
                 flat = _WS.sub("", text).lower()
             if e.back in text:
@@ -238,8 +350,19 @@ class Finder:
                     if enc in text:
                         used += [e.stand_in] * text.count(enc)
                         text = text.replace(enc, e.stand_in)
-            for rx, on in ((e.spread, spread), (e.hexed, dump)):
-                if on:
-                    text, n = rx.subn(e.stand_in, text)
-                    used += [e.stand_in] * n
+            if text is not before:                     # changed: list its pairs again
+                sp = _spread_pairs(text) if spread else set()
+                hp = _hex_pairs(text) if dump else set()
+            if spread and (_all_in(sp, e.core, 1) or _all_in(sp, e.back, 1)):
+                text, n = _rx("spread", e.core).subn(e.stand_in, text)
+                used += [e.stand_in] * n
+                if n:
+                    sp = _spread_pairs(text)
+                    hp = _hex_pairs(text) if dump else set()
+            if dump and _all_in(hp, e.hex_plain.lower(), 2):
+                text, n = _rx("hexed", e.hex_plain).subn(e.stand_in, text)
+                used += [e.stand_in] * n
+                if n:
+                    sp = _spread_pairs(text) if spread else set()
+                    hp = _hex_pairs(text)
         return text, used

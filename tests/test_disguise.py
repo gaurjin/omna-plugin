@@ -127,12 +127,12 @@ def test_a_crafted_dump_cannot_carry_a_key_in_its_side_column(session):
     assert key not in session.mask_text(dump).masked
 
 
-@pytest.mark.xfail(strict=True, reason="#24 OPEN: memory fix tries 1-2 failed (slow / leaked); original code restored 2026-11-22")
 def test_memory_does_not_grow_with_every_known_value():
     # #24 (2-hour real-use run 2026-11-22: 518 MB → 1,181 MB): the finder kept
     # 3 compiled patterns (~30 KB) for EVERY real value ever masked, forever —
     # 59 MB of patterns after 10 minutes, growing. Patterns are now built only
     # when a text needs them, and only a bounded number are kept.
+    # Issue 2 (2026-12-06): FAILED before the fix (147.2 MB), passes after.
     import tracemalloc
     from omna_plugin import disguise
     known = {f"person.number{i}@example-mail.com": f"[EMAIL_{i}]" for i in range(3000)}
