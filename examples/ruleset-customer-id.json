@@ -1,0 +1,14 @@
+{
+  "allowlist": [
+    "127.0.0.1",
+    "0.0.0.0",
+    "::1",
+    "localhost"
+  ],
+  "custom_rules": [
+    {
+      "label": "CUSTOMER_ID",
+      "pattern": "ACME-\\d{6}"
+    }
+  ]
+}
