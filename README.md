@@ -43,6 +43,8 @@ Same compiled engine as the Omna Mac app, browser extension and the `omna` Pytho
 
 ## Install (macOS Apple Silicon, Linux x86_64/aarch64)
 
+Windows is not supported yet — see [docs/faq.md](docs/faq.md).
+
 ```sh
 curl -fsSL https://omna.dev/cli/install.sh | bash
 ```
