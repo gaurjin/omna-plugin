@@ -1089,3 +1089,13 @@ async def test_paused_connections_are_closed_when_the_15_minutes_run_out(tmp_pat
     await asyncio.wait_for(addon._close_when_pause_ends(every=0.01), 2)
     assert closed == [hello.context.client]
     assert pause.state() is not None, "nobody ended it: the note is still there, only its time ran out"
+
+
+@pytest.mark.parametrize("host", ["gemini.google.com", "geminiweb-pa.clients6.google.com", "push.clients6.google.com",
+                                  "generativelanguage.googleapis.com"])
+def test_google_sites_next_to_ai_studio_are_not_chrome_only(host):
+    # Fresh reviewer 2026-12-06: Gemini (same company) must never inherit
+    # AI Studio's pass-through.
+    from omna_plugin import hands_off, sites
+    assert not sites.chrome_only(host)
+    assert hands_off.reason(host, "/v1/processSession") != hands_off.CHROME_ONLY
