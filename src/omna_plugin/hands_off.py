@@ -27,6 +27,7 @@ from . import sites
 SECURITY = "passthrough-security-check"
 SITE_REPORT = "passthrough-site-report"
 REMOTE_CONTROL = "passthrough-remote-control"
+CHROME_ONLY = "passthrough-chrome-only"   # the site seals the message (sites.Site.chrome_only)
 
 # Claude Code's Remote Control (#52, owner 2026-11-23: "at any given point,
 # one should be masking, and there should be no duplication"):
@@ -86,6 +87,8 @@ def reason(host: str, path: str, body: bytes = b"") -> str | None:
         return SECURITY
     if _CF_CHALLENGE.search(p) and _cloudflare_answer(body or b""):
         return SECURITY
+    if sites.chrome_only(h):
+        return CHROME_ONLY
     bare = p.split("?", 1)[0]
     m = _REMOTE_CONTROL.match(bare) if h in ("api.anthropic.com", "claude.ai") else None
     if m and h == "api.anthropic.com":

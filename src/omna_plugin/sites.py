@@ -77,6 +77,13 @@ class Site:
     # goes byte for byte except uploads and the person's fields (golden rule,
     # owner 2026-12-05: "like claude.ai"). Not recorded = masked as before.
     sends: tuple[tuple[str, str], ...] = ()
+    # The site seals what the person typed inside its own anti-abuse token:
+    # ANY change to the message is refused. Changing it back would mean
+    # rebuilding or removing the company's token (owner rule: never touch an
+    # AI company's security layer), so the curl command passes every request
+    # of the site unchanged (receipt note "passthrough-chrome-only") and only
+    # Omna for Chrome masks it — in the box, before the page seals it.
+    chrome_only: bool = False
 
 
 _COPILOT = ("copilot.com", "copilot.microsoft.com")
@@ -205,9 +212,15 @@ SITES: tuple[Site, ...] = (
     Site("AI Studio", (
         "aistudio.google.com",
         "alkalimakersuite-pa.clients6.google.com",   # AI Studio's prompts and its CountTokens-while-typing
-    ), typing=(
-        ("alkalimakersuite-pa.clients6.google.com", r"CountTokens", ()),
     ),
+        # Issue 23 (live 2026-12-06, hidden test Chrome, no Omna, the request
+        # changed inside Chrome before it left): one letter of the typed text
+        # changed = 403; a model setting or the end of the "!…" token changed
+        # = 200. Google seals the message in that token, so AI Studio is
+        # Omna for Chrome only (owner 2026-12-06: "if not, we will go with #1").
+        # Its CountTokens-while-typing is no longer blocked: the send itself
+        # goes out unchanged, so blocking it protected nothing.
+        chrome_only=True,
         # Recorded live 2026-12-05 (issue 20, signed in, one typed message):
         # lists without field names (application/json+protobuf), so the whole
         # body there is the person's. GenerateContent = the message to the
@@ -434,6 +447,12 @@ def recorded(site_name: str | None) -> bool:
     (``Site.sends`` / ``Site.person_text``)? Then only those are masked."""
     s = next((x for x in SITES if x.name == site_name), None)
     return s is not None and (bool(s.sends) or s.person_text is not None)
+
+
+def chrome_only(host: str) -> bool:
+    """A host of a site only Omna for Chrome can mask (``Site.chrome_only``)."""
+    s = _site(host)
+    return s is not None and s.chrome_only
 
 
 def as_is(site_name: str | None) -> frozenset[str]:

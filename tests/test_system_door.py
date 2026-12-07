@@ -593,8 +593,6 @@ def _typing_flow(host, path, method="POST", headers=None, body=b'{"q": "mail jan
 @pytest.mark.parametrize("host,path,method,headers", [
     ("chatgpt.com", "/backend-api/f/conversation/prepare", "POST", {}),
     ("substrate.office.com", "/search/api/v1/suggestions?scenario=x", "POST", {"Origin": "https://copilot.com"}),
-    ("alkalimakersuite-pa.clients6.google.com",
-     "/$rpc/google.internal.alkali.applications.makersuite.v1.MakerSuiteService/CountTokens", "POST", {}),
     ("suggest.perplexity.ai", "/", "GET", {"Upgrade": "websocket"}),
 ])
 async def test_requests_sent_while_typing_are_answered_locally_never_forwarded(tmp_path, monkeypatch, host, path, method, headers):
@@ -605,6 +603,41 @@ async def test_requests_sent_while_typing_are_answered_locally_never_forwarded(t
     await addon.request(flow)
     assert flow.response is not None and flow.response.status_code == 403
     assert receipts.tail(1)[0]["note"] == "blocked-while-typing"
+
+
+_MAKERSUITE = "/$rpc/google.internal.alkali.applications.makersuite.v1.MakerSuiteService/"
+
+
+@pytest.mark.parametrize("host,path", [
+    ("alkalimakersuite-pa.clients6.google.com", _MAKERSUITE + "GenerateContent"),
+    ("alkalimakersuite-pa.clients6.google.com", _MAKERSUITE + "CreatePrompt"),
+    ("alkalimakersuite-pa.clients6.google.com", _MAKERSUITE + "CountTokens"),   # was blocked while typing
+    ("aistudio.google.com", "/prompts/new_chat"),
+])
+async def test_ai_studio_is_passed_unchanged_omna_for_chrome_only(tmp_path, monkeypatch, host, path):
+    # Issue 23 (live 2026-12-06): Google seals the typed text inside its "!..."
+    # anti-abuse token; one changed letter = 403. The curl command leaves every
+    # AI Studio request as it is; Omna for Chrome masks the box.
+    addon = an_addon(tmp_path, monkeypatch, "system", TOKENS)
+    email = "zq.marker" + chr(64) + "example.com"
+    body = ('["models/gemini-4-hydrogen",[[[[null,"write to ' + email + '"]],"user"]],"!' + "a" * 300 + '"]').encode()
+    flow = _typing_flow(host, path, body=body)
+    flow.request.headers["content-type"] = "application/json+protobuf"
+    await addon.request(flow)
+    assert flow.response is None
+    assert flow.request.get_content() == body
+    assert flow.metadata["omna_note"] == "passthrough-chrome-only"
+
+
+async def test_another_site_is_still_masked_next_to_ai_studio(tmp_path, monkeypatch):
+    # Only AI Studio is Omna for Chrome only; other sites are masked as before.
+    addon = an_addon(tmp_path, monkeypatch, "system", TOKENS)
+    email = "zq.marker" + chr(64) + "example.com"
+    flow = _typing_flow("chatgpt.com", "/backend-api/f/conversation",
+                        body=('{"messages": [{"content": {"parts": ["write to ' + email + '"]}}]}').encode())
+    await addon.request(flow)
+    assert email.encode() not in flow.request.get_content()
+    assert flow.metadata.get("omna_note") != "passthrough-chrome-only"
 
 
 async def test_outlook_search_suggestions_on_the_same_address_still_work(tmp_path, monkeypatch):
