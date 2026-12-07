@@ -206,6 +206,22 @@ omna log --verify
 | `omna capture app NAME` | Stage 3: deep-capture an app that ignores the system proxy, via its own signed network extension. |
 | `omna hosts` / `omna hosts add HOST` / `omna hosts remove HOST` | Show, or add/remove, the hostnames the system proxy treats as AI traffic. |
 
+```text
+$ omna status
+Omna is on — protecting everything below
+
+  ✓  Claude Code
+  ○  Chrome        Not connected yet
+
+  Today            3 messages to AI · 12 private details hidden
+  Proof            3 receipts on this Mac, none changed ✓
+
+  Only the masked message goes to the AI you already use.
+  Your content never reaches Omna.
+
+  Omna 0.0.0 · more detail: omna status --details
+```
+
 ## Speed
 
 Measured on a MacBook Air M5 with Claude Code 2.1.274, a 4-request task (read a file, write a file, answer):
