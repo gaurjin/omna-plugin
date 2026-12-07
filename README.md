@@ -301,6 +301,7 @@ instead of quietly handing back changed mappings.
 - If your machine has no Keychain (Linux, CI, a headless box), the registry
   stays as it was before: plaintext at `0600`. Omna says so loudly rather than
   refusing to run — and on that kind of machine, turn on full-disk encryption.
+  A worked Linux example: [docs/linux-no-keychain.md](docs/linux-no-keychain.md).
 - `OMNA_REGISTRY_ENCRYPTION=off` opts out entirely and touches the Keychain not
   at all.
 - If the key is ever lost, Omna keeps masking but stops writing, so it can never
