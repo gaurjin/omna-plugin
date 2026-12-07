@@ -1,0 +1,14 @@
+{
+  "allowlist": [],
+  "disabled_categories": [],
+  "custom_rules": [
+    {
+      "label": "IFSC_CODE",
+      "pattern": "\\b[A-Z]{4}0[A-Z0-9]{6}\\b"
+    },
+    {
+      "label": "BANK_ACCOUNT_REF",
+      "pattern": "\\bACCT-\\d{8,12}\\b"
+    }
+  ]
+}
