@@ -89,6 +89,19 @@ def test_off_says_so_and_claims_nothing(mac, monkeypatch, capsys):
     assert "only the masked message" not in out and "✓" not in out
 
 
+def test_stopped_proxy_says_off_and_points_to_start(mac, monkeypatch, capsys):
+    # #45: `omna status` when the proxy is stopped — the not-running state.
+    monkeypatch.setattr(cli, "_health", lambda port: None)
+    monkeypatch.setattr(cli.claude_code, "status", lambda f: {"wired": False, "hook": False, "file": "x"})
+    out = _out(capsys)
+    assert out.splitlines()[0] == "Omna is OFF — nothing is masked"
+    assert "7788" not in out
+    assert "running on port" not in out.lower()
+    assert "omna start" in out
+    assert "✓" not in out
+    assert max(len(line) for line in out.splitlines()) <= 80
+
+
 def test_a_pause_that_is_over_is_not_shown_as_0_minutes(mac, monkeypatch, capsys):
     monkeypatch.setattr(cli, "_health", lambda port: None)
     pause.begin("menubar", now=time.time() - 3600)          # 15-minute pause, an hour ago
