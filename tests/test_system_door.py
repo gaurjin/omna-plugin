@@ -772,10 +772,10 @@ async def test_a_websocket_json_reply_stays_valid_json_when_a_value_has_a_quote(
     monkeypatch.setenv("OMNA_HOME", str(tmp_path))
     value = 'C:\\Users\\jo "JJ"'
     (tmp_path / "registry.json").write_text(json.dumps(
-        {"tokens": {"[PERSON_1]": value}, "counters": {"PERSON": 1}, "fakes": {}, "fake_salt": "", "meta": {}}))
+        {"tokens": {"[CLIENT_1]": value}, "counters": {"CLIENT": 1}, "fakes": {}, "fake_salt": "", "meta": {}}))
     addon = an_addon(tmp_path, monkeypatch, "system", TOKENS)
     flow = _flow_on("claude.ai")
-    _ws(flow, False, json.dumps({"type": "delta", "text": "hi [PERSON_1]!"}))
+    _ws(flow, False, json.dumps({"type": "delta", "text": "hi [CLIENT_1]!"}))
     await addon.websocket_message(flow)
     got = json.loads(flow.websocket.messages[-1].content.decode())
     assert got == {"type": "delta", "text": f"hi {value}!"}

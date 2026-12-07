@@ -465,10 +465,10 @@ TICK_ROWS = [("item", RESTORE_LABEL, "restore", "restore"), ("item", STYLE_LABEL
 
 def _pause_row(v: dict):
     if v["on"]:
-        return ("item", PAUSE_LABEL, "pause", None, ".")
+        return ("item", PAUSE_LABEL, "pause", None, "p")
     if v["paused_min"] is not None:
-        return ("item", f"Masking: PAUSED — click to turn back on ({v['paused_min']} min left)", "pause", None, ".")
-    return ("item", "Masking: OFF — click to turn on", "pause", None, ".")
+        return ("item", f"Masking: PAUSED — click to turn back on ({v['paused_min']} min left)", "pause", None, "p")
+    return ("item", "Masking: OFF — click to turn on", "pause", None, "p")
 
 
 def menu_rows(v: dict) -> list:

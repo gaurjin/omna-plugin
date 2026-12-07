@@ -45,7 +45,9 @@ def test_on_menu_is_the_approved_mock_up(monkeypatch):
 def test_shortcuts_are_the_mac_apps(monkeypatch):
     _on(monkeypatch)
     keys = {r[1]: r[4] for r in menubar.menu_rows(menubar.menu_view(H, (1, 1), None, True)) if len(r) > 4}
-    assert keys == {menubar.PAUSE_LABEL: ".", "Settings…": ",", menubar.QUIT_LABEL: "q"}
+    # Pause is ⌘P, not the Mac app's ⌘.: macOS reads ⌘. as "cancel" and closes
+    # the open menu (issue 10, checked on the real menu 2026-12-07).
+    assert keys == {menubar.PAUSE_LABEL: "p", "Settings…": ",", menubar.QUIT_LABEL: "q"}
 
 
 def test_no_line_is_grey(monkeypatch):

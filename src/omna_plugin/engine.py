@@ -52,7 +52,7 @@ try:
 except ImportError:  # Windows: no shared lock; one program at a time, as before
     fcntl = None  # type: ignore[assignment]
 
-from . import config, disguise, fakes, receipts, vault
+from . import config, disguise, fakes, receipts, shape, vault
 from . import ruleset as ruleset_file
 from . import smart as smart_models
 from .style import REALISTIC, TOKENS
@@ -198,6 +198,8 @@ class MaskingSession:
         # Known values in disguise (spread out, backwards, hex): disguise.py.
         self._finder = disguise.Finder()
         self._known_re, self._known_re_key = None, None   # mask_known (issue 16)
+        self._spread, self._spread_key = {}, None          # _spreading (issue 9)
+        self._junk_dropped = False
         self._known_epoch = 0   # bumped whenever a known value is dropped
         self._flock_depth = 0
         self._restore_re: re.Pattern | None = None
@@ -262,7 +264,8 @@ class MaskingSession:
         self._merge(data)
         self._stamp = self._stamp_now()
         self.encrypted = self._key is not None
-        if self.encrypted and not was_sealed:
+        if self._junk_dropped or (self.encrypted and not was_sealed):
+            # Issue 9: old junk leaves the file on the first run of the update.
             # Upgrade path: a registry written before #131 is sealed on the
             # first run that has a key, without waiting for the next mask.
             self._save_registry()
@@ -271,11 +274,20 @@ class MaskingSession:
         """Add what a registry file holds to what is in memory. Memory wins on a
         clash; nothing in memory is ever dropped. Used for the first load and
         whenever another program changed the file (``_refresh_from_disk``)."""
+        # Issue 9: a value that is provably not its kind (shape.junk: "open" as
+        # a name, "12" as an address — old smart-masking guesses) is left out
+        # (a doubtful one stays, it only does not spread), so the update
+        # itself cleans every Mac's list; the next save drops it from the file.
+        junk = {f"{m.group(1)}\x00{val}" for tok, val in dict(data.get("tokens", {})).items()
+                if (m := TOKEN_RE.fullmatch(tok)) and isinstance(val, str) and shape.junk(m.group(1), val)}
+        self._junk_dropped = bool(junk)
         for tok, val in dict(data.get("tokens", {})).items():
             m = TOKEN_RE.fullmatch(tok)
             if not m or tok in self._token_to_value:
                 continue
             key = f"{m.group(1)}\x00{val}"
+            if key in junk:
+                continue
             if key in self._value_to_token:
                 continue   # the same value under another token: keep ours
             self._token_to_value[tok] = val
@@ -288,10 +300,13 @@ class MaskingSession:
         # directions come back from one dict.
         for key, fake in dict(data.get("fakes", {})).items():
             kind, _, val = key.partition("\x00")
+            if key in junk:
+                continue
             if val and fake and key not in self._value_to_fake and fake not in self._fake_to_value:
                 self._remember_fake(fake, val, kind)
         for key, meta in dict(data.get("meta", {})).items():
-            self._meta.setdefault(key, meta)
+            if key not in junk:
+                self._meta.setdefault(key, meta)
         # A file written before sites were recorded has no "sites" at all, and a
         # row missing from it was written by an older version: both mean
         # "everywhere", exactly as those values behaved when they were saved.
@@ -302,6 +317,8 @@ class MaskingSession:
             if not m:
                 continue
             key = f"{m.group(1)}\x00{val}"
+            if key in junk:
+                continue
             have = self._sites.setdefault(key, [])
             for site in saved_sites.get(key, [EVERYWHERE]):
                 if site not in have:
@@ -827,9 +844,7 @@ class MaskingSession:
         # 3. Known values in disguise, found BEFORE the engine runs: the engine
         #    reads runs of hex as bank or phone numbers and breaks them up.
         with self._lock:
-            known = {v.split("\x00", 1)[1]: t for v, t in self._value_to_token.items()}
-            known.update({v.split("\x00", 1)[1]: t for v, t in self._secret_value_to_token.items()})
-            version = (len(self._value_to_token), len(self._secret_value_to_token), self._known_epoch)
+            known, version = self._spreading()
             self._finder.compile(known, version)
         text, used = self._finder.find(text)
         # 4. The masking engine, on everything — a dump included. (Skipping a
@@ -861,6 +876,24 @@ class MaskingSession:
         return MaskResult(result.masked, counts, secrets, pii, by_layer,
                           result.validated, labels, result.finds)
 
+    def _spreading(self) -> tuple[dict[str, str], tuple[int, int, int]]:
+        """The values Omna hides again wherever they appear — in an agent's
+        commands (mask_known) and in disguise (disguise.py) — as
+        {value: stand-in}, and the version they were built at. Issue 9: only
+        values that fit their kind (shape.py) spread; one caught earlier this
+        run that does not stays hidden only where it was caught. Caller holds
+        the lock."""
+        version = (len(self._value_to_token), len(self._secret_value_to_token), self._known_epoch)
+        if self._spread_key != version:
+            known = {}
+            for key, tok in self._value_to_token.items():
+                kind, value = key.split("\x00", 1)
+                if shape.fits(kind, value):
+                    known[value] = tok
+            known.update({v.split("\x00", 1)[1]: t for v, t in self._secret_value_to_token.items()})
+            self._spread, self._spread_key = known, version
+        return self._spread, version
+
     def mask_known(self, text: str, style: str = TOKENS) -> MaskResult:
         """Issue 16 (owner 2026-12-05): the commands and files an agent WRITES
         (tool calls) are its own text and are never judged. Only values Omna
@@ -872,9 +905,7 @@ class MaskingSession:
             if self._stamp_now() != self._stamp:
                 with self._file_lock():
                     self._refresh_from_disk()
-            known = {v.split("\x00", 1)[1]: t for v, t in self._value_to_token.items()}
-            known.update({v.split("\x00", 1)[1]: t for v, t in self._secret_value_to_token.items()})
-            version = (len(self._value_to_token), len(self._secret_value_to_token), self._known_epoch)
+            known, version = self._spreading()
             self._finder.compile(known, version)
             if self._known_re_key != version:
                 vals = sorted((v for v in known if len(v) >= 2), key=len, reverse=True)

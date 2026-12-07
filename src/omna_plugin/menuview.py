@@ -5,8 +5,10 @@
    retired Mac app's trick (native/src/menubar/tray.rs): the info lines CAN be
    clicked, and a click does nothing. A line whose ``omna_style`` is "alert"
    (Omna paused or off, something not covered) is drawn in red.
-2. Keyboard shortcuts, like the Mac app: ``omna_key`` "." / "," / "q" is shown
-   as ⌘. / ⌘, / ⌘Q and works while the menu is open.
+2. Keyboard shortcuts: ``omna_key`` "p" / "," / "q" is shown as ⌘P / ⌘, / ⌘Q
+   and works while the menu is open. Pause was ⌘. (the retired Mac app's key)
+   until issue 10 (owner 2026-12-07): macOS reads ⌘. as "cancel", so it closed
+   the open menu and did nothing — checked on the real menu.
 
 Everywhere else (Linux, or if this fails) the menu is pystray's plain menu.
 """
