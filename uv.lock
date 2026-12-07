@@ -818,17 +818,17 @@ wheels = [
 
 [[package]]
 name = "omna-pii-mask"
-version = "0.2.31"
+version = "0.2.32"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b5/c9/6685f057247f6a42bd5a04ee04580b7e30866bb40df87d0d4ab160ffcf06/omna_pii_mask-0.2.31-cp39-abi3-macosx_11_0_arm64.whl", hash = "sha256:f890f1aae8a841938f049c3be9d27fb915a4819e4e675b4c93e24955a08aeace", size = 9247773, upload-time = "2026-11-23T21:04:57.115Z" },
-    { url = "https://files.pythonhosted.org/packages/96/4f/fe09c5344f8547c00edc8abfecf1847c2a6183a3ef7d638f90d87b2c6380/omna_pii_mask-0.2.31-cp39-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:e22d94c91cdf9eeccfe9d97c845f03488b36e471bf84a21f98813525d9426fc8", size = 11633480, upload-time = "2026-11-23T21:04:58.658Z" },
-    { url = "https://files.pythonhosted.org/packages/18/a3/84ab5a3719e9a515d216f401e06ca40f6ee42ca35c380dfa59a2a9435008/omna_pii_mask-0.2.31-cp39-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:41e4cf7078201524c269cb1df5e5ffdbd0b209d8e8f2ee51f2bf3f28092ec422", size = 11163418, upload-time = "2026-11-23T21:05:00.44Z" },
+    { url = "https://files.pythonhosted.org/packages/e2/f3/099be100a55a1f6e3c90152c6dcf3c047cfac4a1ebbcece81a3c863a941e/omna_pii_mask-0.2.32-cp39-abi3-macosx_11_0_arm64.whl", hash = "sha256:5092af5a9bbf1fce22d1381790c79353467a286419f2e4b0cdee417b09d2b523", size = 9252976, upload-time = "2026-12-07T03:39:48.48Z" },
+    { url = "https://files.pythonhosted.org/packages/93/c5/73afe24375d61e2cd1d2eaa4a3ac0a099f4d80bfb305c4222aca6dab1793/omna_pii_mask-0.2.32-cp39-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:a5b4ce0fedbdc544449ad4f8c03c62c598ae80bb5851c9a1b28aba6abc784558", size = 11633848, upload-time = "2026-12-07T03:39:50.167Z" },
+    { url = "https://files.pythonhosted.org/packages/43/c0/66252c968cb77004a24a3c56e6f8001ee5ccb7db946fa0bb4c150981b33b/omna_pii_mask-0.2.32-cp39-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:6b89cd932c66b275bf03a77bafa3faba33ac13e82855205908cc649dbd8cd974", size = 11164657, upload-time = "2026-12-07T03:39:52.031Z" },
 ]
 
 [[package]]
 name = "omna-plugin"
-version = "1.7"
+version = "1.8"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },
@@ -857,7 +857,7 @@ requires-dist = [
     { name = "cryptography", specifier = ">=42" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "mitmproxy", specifier = ">=12.3.1,<13" },
-    { name = "omna-pii-mask", specifier = ">=0.2.31,<0.3" },
+    { name = "omna-pii-mask", specifier = ">=0.2.32,<0.3" },
     { name = "pillow", specifier = ">=10" },
     { name = "pyobjc-framework-vision", marker = "sys_platform == 'darwin'", specifier = ">=11" },
     { name = "pystray", specifier = ">=0.19,<1" },
