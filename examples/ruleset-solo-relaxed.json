@@ -1,0 +1,11 @@
+{
+  "_note": "Relaxed sample ruleset for solo developers. Keeps secrets, passwords, and card numbers masked while leaving names and local dev addresses readable. Do NOT copy this into a shared team or production setup.",
+  "mask_off": [
+    "PERSON"
+  ],
+  "allowlist": [
+    "127\\.0\\.0\\.1",
+    "localhost",
+    "example\\.com"
+  ]
+}
