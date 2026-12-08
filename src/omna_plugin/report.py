@@ -137,6 +137,26 @@ def build(days: int = 7) -> dict:
             for f in r.get("finds") or []:
                 for fp in f.get("fp") or []:
                     (distinct_secret if f.get("layer") == "L2" else distinct_pii).add("fp:" + str(fp))
+    # Decision 16/19 (2026-12-07): the three counts of the menu bar, for the period.
+    uploads = sum(int(r.get("files") or 0) for _, r in recs) + sum(
+        1 for _, r in recs if r.get("door") == "chrome" and r.get("kind") in ("file", "picture"))
+    sent_as_is = sum(int(r.get("files_unread") or 0) or (1 if "could-not-read" in str(r.get("note") or "") else 0)
+                     for _, r in recs if r.get("door") != "chrome") + sum(
+        int(r.get("count") or 1) for _, r in recs if r.get("door") == "chrome" and r.get("kind") in ("not_read", "sent_as_is"))
+    tools: dict = {}
+    for _, r in recs:
+        name = _tool_name(r)
+        row = tools.setdefault(name, {"tool": name, "how": DOOR_WORDS.get(str(r.get("door", "api")), str(r.get("door", "api"))),
+                                      "requests": 0, "secrets": 0, "pii": 0})
+        row["requests"] += 1
+        row["secrets"] += int(r.get("secrets") or 0)
+        row["pii"] += int(r.get("pii") or 0)
+    example = None
+    for _, r in reversed(recs):
+        if r.get("finds") or r.get("masked"):
+            example = {k: r.get(k) for k in ("ts", "door", "app", "host", "route", "status", "masked", "secrets", "pii",
+                                             "finds", "prev", "hash") if r.get(k) not in (None, "", [], {})}
+            break
     chain_ok, chain_n, chain_msg = receipts.verify()
     # If the receipts carry no per-layer totals (older lines), fall back to a name hint.
     if n_secret == 0 and n_pii == 0 and by_kind:
@@ -209,6 +229,10 @@ def build(days: int = 7) -> dict:
         "refused": refused_struct,
         "avg_ms": int(sum(ms) / len(ms)) if ms else 0,
         "chain": {"intact": chain_ok, "receipts": chain_n, "message": chain_msg},
+        "uploads_protected": uploads,
+        "sent_as_is": sent_as_is,
+        "tools": sorted(tools.values(), key=lambda x: (-x["requests"], x["tool"])),
+        "example": example,
         "what_left_the_machine": "masked requests only, to the AI provider you were already using; nothing to Omna",
     }
 
@@ -346,49 +370,154 @@ def render_text(d: dict) -> str:
     return "\n".join(lines)
 
 
+_HOST_TOOLS = {"chatgpt.com": "ChatGPT (web)", "chat.openai.com": "ChatGPT (web)", "claude.ai": "Claude (web)",
+               "gemini.google.com": "Gemini (web)", "api.anthropic.com": "Claude Code / Anthropic API",
+               "api.openai.com": "OpenAI API", "copilot.microsoft.com": "Copilot (web)"}
+
+
+def _tool_name(r: dict) -> str:
+    """The AI tool a record belongs to, in plain words."""
+    if r.get("door") == "chrome":
+        return f"{r.get('host') or r.get('site') or 'a website'} (Omna for Chrome)"
+    host = str(r.get("host") or r.get("upstream") or "")
+    app = str(r.get("app") or "")
+    if r.get("door", "api") == "api":
+        return _HOST_TOOLS.get(host, "Coding tools") if host else "Coding tools"
+    word = _HOST_TOOLS.get(host)
+    if app and word:
+        return f"{word} in {app}"
+    return app or word or host or "unknown"
+
+
+_REPORT_CSS = """
+:root{--ink:#16233B;--paper:#FBFBF8;--card:#FFFFFF;--teal:#0E9594;--teal-soft:#E3F2F1;--amber:#B96A08;--amber-soft:#FBF0DF;
+--red:#B3402F;--red-soft:#F9E9E6;--gray:#67718A;--line:#E6E4DC;
+--mono:ui-monospace,"SF Mono",Menlo,monospace;--disp:-apple-system,"SF Pro Display",Helvetica,Arial,sans-serif;--body:-apple-system,"SF Pro Text",Helvetica,Arial,sans-serif}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--paper);color:var(--ink);font-family:var(--body);font-size:14px;line-height:1.55}
+.wrap{max-width:1080px;margin:0 auto;padding:0 28px 64px}
+.topbar{display:flex;align-items:baseline;justify-content:space-between;padding:26px 0 16px;border-bottom:2px solid var(--ink)}
+.brand{font-family:var(--disp);font-weight:700;font-size:22px;color:#0a0a0a}
+.brand .o{font-size:1.3em;line-height:1;display:inline-block;background:linear-gradient(162deg,#2f5bff 0%,#4a45ff 46%,#8636ef 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.brand small{display:block;font-family:var(--mono);font-weight:400;font-size:9.5px;letter-spacing:.14em;color:var(--gray);margin-top:2px}
+.scope{text-align:right;font-family:var(--mono);font-size:12px;color:var(--gray)} .scope b{color:var(--ink);font-weight:500}
+.exec{display:grid;grid-template-columns:repeat(5,1fr);border-bottom:1px solid var(--line)}
+.exec>div{padding:18px 14px 16px;border-right:1px solid var(--line)} .exec>div:last-child{border-right:none}
+.k-label{font-family:var(--mono);font-size:9.5px;text-transform:uppercase;letter-spacing:.11em;color:var(--gray);margin-bottom:7px}
+.k-big{font-family:var(--disp);font-weight:700;font-size:27px;line-height:1} .k-sub{font-size:11px;color:var(--gray);margin-top:6px}
+.ok{color:var(--teal)} .warn{color:var(--amber)} .bad{color:var(--red)}
+.unlock{margin-top:18px;background:var(--teal-soft);border:1px solid #CFE7E5;border-left:4px solid var(--teal);padding:14px 20px;font-size:13px}
+.unlock .utag{font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;color:var(--teal);display:block;margin-bottom:4px}
+section{margin-top:44px}
+.sec-tag{display:inline-block;font-family:var(--mono);font-size:10px;letter-spacing:.16em;padding:4px 12px;border-radius:3px;color:#fff;margin-bottom:10px}
+.s1{background:var(--ink)} .s2{background:var(--teal)} .s3{background:var(--amber)}
+h2{font-family:var(--disp);font-weight:700;font-size:18px;margin-bottom:4px} h3{font-family:var(--disp);font-weight:700;font-size:14px;margin:22px 0 4px}
+.h-sub{font-size:12px;color:var(--gray);margin-bottom:14px;max-width:680px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line)}
+th{font-family:var(--mono);font-size:10px;text-transform:uppercase;letter-spacing:.09em;color:var(--gray);text-align:left;padding:9px 13px;border-bottom:1px solid var(--line);font-weight:500}
+td{padding:10px 13px;border-bottom:1px solid var(--line);vertical-align:middle} tr:last-child td{border-bottom:none}
+.num{font-family:var(--mono);font-size:12px} .toolname{font-weight:600}
+.pill{display:inline-block;font-family:var(--mono);font-size:10px;padding:3px 9px;border-radius:20px;font-weight:500}
+.pill.fixed{background:var(--teal-soft);color:var(--teal)} .pill.open{background:var(--red-soft);color:var(--red)} .pill.corp{background:#EEF0F5;color:var(--ink)}
+.cat{display:inline-block;padding:2px 8px;border-radius:4px;font-size:10px;font-family:var(--mono)}
+.cat.secret{background:var(--amber-soft);color:var(--amber);font-weight:500} .cat.pii{background:var(--teal-soft);color:var(--teal)}
+.callout{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--teal);padding:15px 20px;margin-top:20px;font-size:12.5px;max-width:780px}
+.callout p{margin:4px 0}
+.code{font-family:var(--mono);font-size:11px;line-height:1.75;background:#F7F7F3;border:1px solid var(--line);border-radius:6px;padding:12px 14px;white-space:pre-wrap;word-break:break-all}
+.foot{margin-top:28px;padding-top:13px;border-top:1px solid var(--line);font-family:var(--mono);font-size:9.5px;color:var(--gray);display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
+"""
+
+
+def _is_secret_kind(kind: str) -> bool:
+    return any(h in kind for h in SECRET_KINDS_HINT) or kind.startswith("SECRET")
+
+
 def render_html(d: dict) -> str:
+    """One computer's report in the design of omna.dev/sample-report (owner
+    decision 16, 2026-12-07): same look and sections, real numbers. Team-only
+    parts (machines, roster, alerts) wait for a team client. Nothing here
+    loads from the internet."""
     e = html.escape
-    kinds = "".join(f"<tr><td>{e(k)}</td><td>{v}</td></tr>" for k, v in d["by_kind"].items()) or "<tr><td colspan=2>nothing caught</td></tr>"
-    days = "".join(f"<tr><td>{e(k)}</td><td>{v}</td></tr>" for k, v in d["by_day"].items()) or "<tr><td colspan=2>no requests</td></tr>"
-    ups = ", ".join(f"{e(k)} ({v})" for k, v in d["by_upstream"].items()) or "none"
-    apps = "".join(
-        f"<tr><td>{e(k)}{' (bypassed)' if k in d['bypassed_apps'] else ''}</td><td>{v}</td></tr>" for k, v in d["by_app"].items()
-    ) or "<tr><td colspan=2>no app receipts</td></tr>"
-    doors = "".join(f"<tr><td>{e(DOOR_WORDS.get(k, k))}</td><td>{v}</td></tr>" for k, v in d["by_door"].items())
-    why = ", ".join(f"{e(k)} ×{v}" for k, v in (d.get("failed_why") or {}).items())
-    failed_note = f"<p class=\"muted\">{d['requests_failed']} provider errors: {why}.</p>" if why else ""
-    refused_rows = "".join(
-        f"<tr><td>{e(r['app'])}</td><td>{e(r['host'])}</td><td>{r['count']}</td></tr>" for r in d["refused"]["by_app_host"]
-    ) or "<tr><td colspan=3>no refusals</td></tr>"
-    chain = "intact" if d["chain"]["intact"] else "BROKEN"
-    return f"""<!doctype html><html><head><meta charset="utf-8"><title>Omna weekly report</title>
-<style>body{{font:15px/1.5 -apple-system,Helvetica,Arial,sans-serif;max-width:820px;margin:40px auto;padding:0 16px;color:#111}}
-h1{{font-size:22px}} .grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:20px 0}} .cell{{border:1px solid #ddd;border-radius:8px;padding:12px}}
-.cell b{{display:block;font-size:26px}} table{{border-collapse:collapse;margin:8px 0}} td{{border-bottom:1px solid #eee;padding:4px 12px 4px 0}} .muted{{color:#666;font-size:13px}}</style></head><body>
-<h1>Omna weekly report <span class="muted">· last {d['period_days']} days · generated {e(d['generated'])}</span></h1>
-<p><b>THE UNLOCK.</b> Your team used AI on everything. {d['requests']} requests enabled, 0 blocked, masked on this machine before they left.</p>
-<p><b>{e(_not_masked_line(d))}.</b></p>
-<p>{e(_ruleset_line(d))}.</p>
-<p>{e(_protection_off_line(d))}.</p>
-<p>{e(_masking_line(d))}.</p>
-<div class="grid">
-<div class="cell"><b>{d['requests']}</b>AI requests enabled · 0 blocked</div>
-<div class="cell"><b>{d['distinct_secrets']}</b>distinct secrets kept off the wire ({d['secrets_caught']} occurrences)</div>
-<div class="cell"><b>{d['distinct_pii']}</b>distinct personal values tokenised ({d['pii_caught']} occurrences)</div>
-<div class="cell"><b>{chain}</b>receipt chain ({d['chain']['receipts']} receipts)</div>
+    once = d.get("by_kind_once") or d["by_kind"]
+    details = sum(once.values()) if once else 0
+    chain_ok = d["chain"]["intact"]
+    tools = "".join(
+        f"<tr><td class=toolname>{e(t['tool'])}</td><td><span class='pill corp'>{e(t['how'])}</span></td>"
+        f"<td class=num>{t['requests']}</td><td class=num>{t['secrets']} secrets · {t['pii']} personal</td>"
+        f"<td><span class='pill fixed'>PROTECTED</span></td></tr>" for t in d.get("tools") or []
+    ) or "<tr><td colspan=5>No AI messages in this period.</td></tr>"
+    catches = "".join(
+        f"<tr><td>{e(k)}</td><td><span class='cat {'secret' if _is_secret_kind(k) else 'pii'}'>"
+        f"{'SECRET' if _is_secret_kind(k) else 'PERSONAL'}</span></td><td class=num>{v}</td>"
+        f"<td><span class='pill fixed'>MASKED AT SOURCE</span></td></tr>" for k, v in once.items()
+    ) or "<tr><td colspan=4>Nothing caught in this period.</td></tr>"
+    unread = "".join(
+        f"<tr><td>{e(receipts.NOT_MASKED_WORDS.get(k, k))}</td><td class=num>{v}</td>"
+        f"<td><span class='pill open'>SENT AS-IS</span></td></tr>" for k, v in (d.get("not_masked") or {}).items()
+    ) or "<tr><td colspan=3>Nothing was sent unread.</td></tr>"
+    ex = d.get("example")
+    example = (f"<div class=code>{e(json.dumps(ex, indent=1, sort_keys=True))}</div>" if ex else
+               "<p class=h-sub>No record with a catch in this period yet.</p>")
+    why = ", ".join(f"{k} ×{v}" for k, v in (d.get("failed_why") or {}).items())
+    notes = [_not_masked_line(d), _protection_off_line(d), _ruleset_line(d), _masking_line(d),
+             f"{d['what_left_the_machine']}. {_speed_sentence(d)[:1].upper() + _speed_sentence(d)[1:]}"]
+    if why:
+        notes.append(f"{d['requests_failed']} provider errors: {why}")
+    if _health_caught(d):
+        notes.append(HEALTH_LINE)
+    if d.get("bypassed") or d["refused"]["count"]:
+        notes.append(f"{d['bypassed']} bypassed by policy · {d['refused']['count']} refused by a pinned app's own certificate (never forwarded)")
+    refused_rows = "".join(f"<tr><td>{e(r['app'])}</td><td>{e(r['host'])}</td><td class=num>{r['count']}</td></tr>"
+                           for r in d["refused"]["by_app_host"])
+    refused = (f"<h3>Apps that refused Omna's certificate</h3><table><tr><th>App</th><th>Host</th><th>Refused</th></tr>{refused_rows}</table>"
+               if refused_rows else "")
+    doors = " · ".join(f"{e(DOOR_WORDS.get(k, k))} door {v}" for k, v in d["by_door"].items())
+    return f"""<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Omna — AI Protection Report · This Mac · last {d['period_days']} days</title><style>{_REPORT_CSS}</style></head><body><div class=wrap>
+<div class=topbar><div class=brand><span class=o>O</span>mna<small>MASK IT. PROVE IT.</small></div>
+<div class=scope><b>AI Protection Report · This computer</b><br>{e(d['since'])} → {e(d['generated'])} · last {d['period_days']} days</div></div>
+<div class=exec>
+<div><div class=k-label>AI messages checked</div><div class=k-big>{d['requests']}</div><div class=k-sub>0 blocked · masked on this computer</div></div>
+<div><div class=k-label>Details hidden</div><div class=k-big>{details}</div><div class=k-sub>{d['distinct_secrets']} secrets · {d['distinct_pii']} personal (different values)</div></div>
+<div><div class=k-label>Uploads protected</div><div class=k-big>{d.get('uploads_protected', 0)}</div><div class=k-sub>files and pictures checked</div></div>
+<div><div class=k-label>Sent as-is</div><div class="k-big {'warn' if d.get('sent_as_is') else ''}">{d.get('sent_as_is', 0)}</div><div class=k-sub>Omna could not read it, or you chose to</div></div>
+<div><div class=k-label>Record chain</div><div class="k-big {'ok' if chain_ok else 'bad'}">{'intact' if chain_ok else 'BROKEN'}</div><div class=k-sub>{d['chain']['receipts']} records</div></div>
 </div>
-<h2>Catches, not incidents</h2><p class="muted">A catch means the value never reached the provider. No incident occurred.</p>
-<table><tr><th align=left>kind</th><th align=left>count</th></tr>{kinds}</table>{f'<p class="muted">{e(HEALTH_LINE)}</p>' if _health_caught(d) else ''}
-<h2>Scan</h2><p>AI destinations seen: {ups}. Claude Code sessions: {d['sessions']}.</p>
-<h3>Apps</h3><table><tr><th align=left>app</th><th align=left>requests</th></tr>{apps}</table>
-<p class="muted">{d['bypassed']} bypassed by policy · {d['refused']['count']} refused by a pinned app's own certificate (never forwarded)</p>
-<table><tr><th align=left>app</th><th align=left>host</th><th align=left>refused</th></tr>{refused_rows}</table>
-<h2>Requests by day</h2><table>{days}</table>
-<h2>Requests by door</h2><table><tr><th align=left>door</th><th align=left>requests</th></tr>{doors}</table>
-{failed_note}
-<h2>Trust</h2><p>{e(d['what_left_the_machine'])}. {e(_speed_sentence(d)[:1].upper() + _speed_sentence(d)[1:])}.</p>
-<p class="muted">engine {e(d['engine'])} · receipts in {e(d['home'])} · verify any time with <code>omna log --verify</code></p>
-</body></html>"""
+<div class=unlock><span class=utag>THE UNLOCK</span>{d['requests']} AI messages went out from this computer, 0 blocked — the private details in them were hidden here first, and every message has a record.</div>
+<section><span class="sec-tag s1">1 · SCAN — WHAT WE SEE</span><h2>AI tools used</h2>
+<p class=h-sub>Every AI tool this computer sent a message to in this period, and how Omna covered it ({doors}).</p>
+<table><tr><th>Tool</th><th>Inspection</th><th>Messages</th><th>Caught</th><th>Status</th></tr>{tools}</table>{refused}</section>
+<section><span class="sec-tag s2">2 · PROTECT — SAVES, NOT CITATIONS</span><h2>Catches by kind</h2>
+<p class=h-sub>Each different private detail counted once. Each one never left this computer — there is no incident to blame anyone for.</p>
+<table><tr><th>Kind</th><th>Category</th><th>Different values</th><th>Remediation</th></tr>{catches}</table>
+<h3>Sent unread — what Omna could not read</h3><p class=h-sub>Honest by design: when Omna cannot read something, it does not pretend it was checked. Each of these went out as-is, and its record says so.</p>
+<table><tr><th>What</th><th>Count</th><th>Status</th></tr>{unread}</table>
+<div class=callout>{''.join(f'<p>{e(n)}.</p>' for n in notes if n)}</div></section>
+<section><span class="sec-tag s3">3 · PROVE — ONE RECORD</span><h2>One example record</h2>
+<p class=h-sub>Records hold counts and keyed fingerprints — never a hidden value. Each one carries the hash of the one before it, so a deleted or changed line breaks the chain. Check it yourself: <code>omna log --verify</code>.</p>
+{example}</section>
+<div class=foot><span>masking engine (omna-pii-mask) {e(d['engine'])}</span><span>records in {e(d['home'])}</span><span>generated {e(d['generated'])}</span></div>
+</div></body></html>"""
+
+
+def to_csv(d: dict) -> str:
+    """The report's tables as CSV (menu bar → Export → CSV)."""
+    import csv
+    import io
+
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["section", "name", "value"])
+    for key in ("generated", "period_days", "requests", "uploads_protected", "sent_as_is", "distinct_secrets", "distinct_pii"):
+        w.writerow(["summary", key, d.get(key)])
+    w.writerow(["summary", "chain_intact", d["chain"]["intact"]])
+    for k, v in (d.get("by_kind_once") or d["by_kind"]).items():
+        w.writerow(["catches", k, v])
+    for t in d.get("tools") or []:
+        w.writerow(["tools", t["tool"], t["requests"]])
+    for k, v in (d.get("not_masked") or {}).items():
+        w.writerow(["sent_unread", k, v])
+    return out.getvalue()
 
 
 # Keys from build() that are safe to hand to someone else. Everything outside
