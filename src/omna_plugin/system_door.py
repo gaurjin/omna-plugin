@@ -441,7 +441,7 @@ class OmnaAddon:
             # add it to a request some AI API allows from any origin, and would
             # switch masking off for the whole browser (security review
             # 2026-12-08). Only the extension's SIGNED check-in marks a browser.
-        if (app and onemasker.has_extension(app) and sites.website(flow.request.pretty_host)
+        if (app and onemasker.has_extension(app) and sites.site_of(flow.request.pretty_host) in sites.EXTENSION_SITES
                 and not sites.is_agent_api(flow.request.pretty_host, flow.request.path)):
             # Decision 18 (owner 2026-12-07): this browser has Omna's extension,
             # which masks its chat box and files. One masker per message: the

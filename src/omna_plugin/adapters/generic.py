@@ -27,11 +27,15 @@ COULD_NOT_READ = "could-not-read"
 
 def _let_go(pipeline: Pipeline, req: RequestView) -> MaskOutcome:
     """Decision 20: let an unreadable chat message go — unless a secret is in it."""
-    try:
-        text = req.body.decode("utf-8")
-    except UnicodeDecodeError:
-        text = None
-    if text:
+    # Read whatever letters are there (fresh review 2026-12-08): a packed or
+    # not-quite-UTF-8 body can still hold a key in plain letters, and a form
+    # body writes it %-encoded.
+    raw = req.body or b""
+    text = raw.decode("utf-8", errors="replace")
+    if b"%" in raw or b"+" in raw:
+        from urllib.parse import unquote_plus
+        text += "\n" + unquote_plus(text)
+    if text.strip():
         try:
             with smart_models.rules_only():
                 found = pipeline.session.mask_text(text, only=frozenset())

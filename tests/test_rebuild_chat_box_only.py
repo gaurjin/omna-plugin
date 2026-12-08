@@ -161,3 +161,21 @@ def test_records_only_for_the_chat_send_never_for_background_traffic(tmp_path, m
     send("chatgpt.com", "/backend-api/f/conversation", _chatgpt_picture(f"mail {EMAIL}"))
     recs = receipts.tail(0)
     assert len(recs) == 1 and recs[0]["route"].startswith("/backend-api/f/conversation")
+
+
+# ---------------------------------------------------------------- decision 20's exception, any bytes
+
+def test_an_unreadable_message_with_a_secret_in_plain_letters_is_refused(tmp_path, monkeypatch):
+    """Fresh review 2026-12-08: a packed / not-UTF-8 body, or a form body that
+    writes the key %-encoded, is still checked for a secret before it is let go."""
+    from omna_plugin.adapters.generic import _let_go
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    p = Pipeline(MaskingSession())
+    key = "AKIA" + "Q7WZLMNOPS3XTUV2"
+    for body in (b"\x0a\xff\xfe\x12" + f"aws_access_key_id={key} region".encode() + b"\xff",
+                 f"f.req=%5B%22aws_access_key_id%3D{key}%22%5D".encode()):
+        req = RequestView(host="claude.ai", method="POST", path="/x", content_type="application/proto", body=body, headers={})
+        assert _let_go(p, req).refused == "secret-not-hidden", body[:20]
+    plain = RequestView(host="claude.ai", method="POST", path="/x", content_type="application/proto",
+                        body=b"\x0a\xff\xfe hello there", headers={})
+    assert _let_go(p, plain).refused is None

@@ -412,6 +412,14 @@ OTHER_HOSTS: tuple[str, ...] = (
 )
 
 
+# The sites Omna for Chrome runs on (its manifest.json content scripts —
+# tests/test_one_masker.py compares the two). Decision 18: only on these does
+# the curl command step aside for a browser that has the extension.
+EXTENSION_SITES: frozenset[str] = frozenset({
+    "Claude", "ChatGPT", "Gemini", "AI Studio", "Copilot", "Perplexity", "DeepSeek", "Grok", "Meta AI", "Muse",
+})
+
+
 def all_hosts() -> list[str]:
     """The built-in host list (policy.DEFAULT_HOSTS)."""
     return [h for s in SITES for h in s.hosts] + list(OTHER_HOSTS)

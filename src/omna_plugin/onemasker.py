@@ -6,6 +6,10 @@ command lets that browser's website traffic pass untouched. Any browser, not
 only Chrome: the browser is known by the app that sent the extension's own
 check-in (once a minute, plugin-bridge.ts) or a request the extension tagged.
 
+Only on the sites the extension really runs on (sites.EXTENSION_SITES), and
+only while its check-in says it is switched on (fresh review 2026-12-08: on
+every other listed website, e.g. Le Chat or Poe, the curl command still masks).
+
 If the extension goes away (removed, switched off, browser restarted without
 it), its check-ins stop and after ``FRESH_SECONDS`` the curl command masks that
 browser again — never a gap longer than that.
@@ -42,6 +46,10 @@ def browsers() -> list[str]:
         return sorted(a for a, t in _SEEN.items() if now - t < FRESH_SECONDS)
 
 
-def forget() -> None:
+def forget(app: str | None = None) -> None:
+    """Forget one browser (its extension said it is switched off), or all."""
     with _LOCK:
-        _SEEN.clear()
+        if app is None:
+            _SEEN.clear()
+        else:
+            _SEEN.pop(app, None)

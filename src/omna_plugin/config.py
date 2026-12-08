@@ -67,10 +67,12 @@ def boot_id() -> str:
     try:
         if sys.platform == "darwin":
             import subprocess
-            out = subprocess.run(["/usr/sbin/sysctl", "-n", "kern.boottime"], capture_output=True, text=True,
-                                 timeout=5).stdout
-            m = __import__("re").search(r"sec = (\d+)", out)
-            value = m.group(1) if m else ""
+            # The Mac's own id for this start (fresh review 2026-12-08:
+            # kern.boottime can shift when the clock is synced, which would
+            # forget the list on Omna's own restart).
+            out = subprocess.run(["/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"], capture_output=True, text=True,
+                                 timeout=5).stdout.strip()
+            value = out if __import__("re").fullmatch(r"[0-9A-Fa-f-]{36}", out) else ""
         else:
             with open("/proc/sys/kernel/random/boot_id") as f:
                 value = f.read().strip()

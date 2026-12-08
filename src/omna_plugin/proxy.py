@@ -398,7 +398,11 @@ def create_app(
         try:
             got = await run_in_threadpool(_checkin_resolver().resolve,
                                           (request.client.host, request.client.port) if request.client else None)
-            onemasker.saw(got[1] if got else None)
+            app = got[1] if got else None
+            if body.get("enabled") is True:
+                onemasker.saw(app)
+            else:
+                onemasker.forget(app) if app else None   # switched off, or an older extension that does not say
         except Exception:  # noqa: BLE001 — not knowing only means the curl command keeps masking it
             pass
         # The extension owns this counter (it is the only door with a UI that
