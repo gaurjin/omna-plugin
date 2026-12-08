@@ -1536,17 +1536,21 @@ def _known_not_value(text: str, a: int, b: int, entity) -> bool:
     return (a == 0 or edge(text[a - 1])) and (b == len(text) or edge(text[b]))
 
 
-# Issue 17 (owner's Gemini chat, 2026-12-02): the model called public web pages
-# ("every.io/incorporation", "stripe.com/atlas") personal links, and they
-# reached the AI hidden. A page is let through only in this EXACT shape: a site
-# plus one or two lowercase words, nothing else (no digits, capitals, -, _,
-# @, port, ?query). A bare site ("janedoe.com") stays masked — the site name
-# can be the person. Sites where a path IS a person (profiles, booking and
-# payment links) always stay masked. Known limits (owner rule 2026-11-22: a
-# false alarm is worse than a leak): a handle on a site not in this list
-# ("acme.com/jsmith") and a personal site with a page word ("janedoe.com/about")
-# go through.
-_PUBLIC_PAGE = re.compile(r"(?:[Hh][Tt][Tt][Pp][Ss]?://)?((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,24})((?:/[a-z]{2,30}){1,2})/?")
+# Issue 17 (owner's Gemini chat, 2026-12-02) + owner rule 2026-12-05 ("a normal
+# web address is never masked — only a profile link that names a person is"):
+# smart masking lets an ordinary link through — a bare site ("https://claude.ai/")
+# or a path of plain lowercase words, any number of them
+# ("chromewebstore.google.com/detail/omna/<lowercase id>"). It keeps masking:
+# profile and hosting sites (below), a first path word that introduces a person
+# ("/in/", "/team/"), a first name in the path, and any path part with a digit,
+# a capital, - _ . or @ ? # = or a port — share-link ids, reset codes and
+# "priya-sharma" live there (tests/test_issue16.py review leaks). A bare word with no scheme, no www and no path must end in a common
+# ending: "maria.lopez" is a name, not a site. Fast masking (rules) still reads
+# every link: an email or key inside one is hidden as usual (owner 2026-12-08).
+_PUBLIC_PAGE = re.compile(r"(?P<scheme>[Hh][Tt][Tt][Pp][Ss]?://)?(?P<www>[Ww]{3}\.)?"
+                          r"(?P<host>(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,24})(?P<path>(?:/[a-z]{2,40})*)/?")
+_COMMON_ENDINGS = frozenset("com org net io ai dev app co gov edu info biz tech so sh xyz page site cloud "
+                            "us uk de fr in ca au jp cn eu nl es it ch se no".split())
 _PROFILE_SITES = frozenset("""
 linkedin github gitlab bitbucket x twitter facebook fb instagram tiktok youtube youtu medium substack threads
 bsky mastodon reddit pinterest snapchat t telegram wa whatsapp calendly cal linktr venmo paypal cash patreon
@@ -1572,10 +1576,16 @@ def _public_page(text: str, a: int, b: int, entity) -> bool:
     m = _PUBLIC_PAGE.fullmatch(text[wa:wb])
     if not m or a < wa:
         return False
-    labels = [label.lower() for label in m.group(1).split(".")]
-    first_path = m.group(2).split("/")[1]
-    return not (any(label in _PROFILE_SITES or label in _HOSTING_SITES for label in labels)
-                or first_path in _PERSON_PATHS)
+    labels = [label.lower() for label in m.group("host").split(".")]
+    if any(label in _PROFILE_SITES or label in _HOSTING_SITES for label in labels):
+        return False
+    path = [seg for seg in m.group("path").split("/") if seg]
+    if path and path[0].lower() in _PERSON_PATHS:
+        return False
+    if not (m.group("scheme") or m.group("www") or path) and labels[-1] not in _COMMON_ENDINGS:
+        return False
+    names = _first_names()
+    return not any(w.lower() in names for seg in path for w in re.findall(r"[A-Za-z]+", seg))
 
 
 # Issue 14 (owner's Claude Code chat, 2026-12-02): the model called code names
@@ -1729,8 +1739,13 @@ def _in_path(text: str, a: int, b: int, entity=None) -> bool:
     words = _words(text, a, b)
     if not words or not _is_path(text[words[0][0]:words[0][1]]):
         return False
-    if _SECRET_LABEL.search(text[text.rfind("\n", 0, words[0][0]) + 1:max(a, words[0][0])]):
-        return False                                 # "router login admin/Ab12x", "password=/tmp/x"
+    # Only the word right before the path is a label ("router login admin/Ab12x",
+    # "password=/tmp/x"). The whole line was read before, and "Claude Code wired
+    # via /Users/..." or "backup of your previous settings: /..." kept the
+    # model's catch on a plain path (owner rule 2026-12-05, found 2026-12-08).
+    before = text[text.rfind("\n", 0, words[0][0]) + 1:max(a, words[0][0])].split()
+    if before and _SECRET_LABEL.search(before[-1]):
+        return False
     return all(_is_path(text[s:e]) or text[s:e] in _SHELL_GLUE for s, e in words[1:])
 
 

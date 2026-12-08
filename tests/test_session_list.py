@@ -29,10 +29,14 @@ def test_omnas_own_restart_keeps_the_list(tmp_path, monkeypatch):
 
 
 def test_a_value_hidden_before_quit_is_not_known_after_quit_and_start(tmp_path, monkeypatch):
-    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    # Its own home AND its own port: on 7788 a real running Omna made `stop`
+    # fail, and with only OMNA_HOME moved, stop edits the real
+    # ~/.claude/settings.json (CLAUDE.local.md trap, 2026-12-07/08).
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path / ".omna"))
     token = _hide(MaskingSession())
     config.pid_path().write_text("0")                       # `omna stop` with nothing left to kill
-    assert cli.cmd_stop(types.SimpleNamespace(port=7788)) == 0
+    assert cli.cmd_stop(types.SimpleNamespace(port=18797)) == 0
     fresh = MaskingSession()
     assert fresh.lookup(token) is None
     assert fresh.mask_known(f"again {EMAIL}").masked == f"again {EMAIL}"   # not hidden again from memory

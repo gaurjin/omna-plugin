@@ -59,6 +59,13 @@ def test_17_public_pages_are_not_masked(tmp_path, monkeypatch):
          [("every.io/incorporation", "PERSONAL_URL"), ("stripe.com/atlas", "PERSONAL_URL")]),
         ("Docs: www.stripe.com/docs/api", [("www.stripe.com/docs/api", "URL")]),
         ("Is it https://every.io/incorporation?", [("https://every.io/incorporation", "PERSONAL_URL")]),
+        # Owner rule 2026-12-05: a normal web address is never masked, a bare site
+        # included (the 2026-12-08 chat lost "https://claude.ai/" and the store link).
+        ('SITES = ["https://chat' 'gpt.com/", "https://clau' 'de.ai/"]',
+         [("https://chat" "gpt.com/", "PERSONAL_URL"), ("https://clau" "de.ai/", "PERSONAL_URL")]),
+        ("get it at chromewebstore.google.com/detail/omna/nnkjconloimokalfdghmhifcangdbmnc now",
+         [("chromewebstore.google.com/detail/omna/nnkjconloimokalfdghmhifcangdbmnc", "PERSONAL_URL")]),
+        ("see https://janedoe.com/ now", [("https://janedoe.com/", "URL")]),
     ]
     for text, found in cases:
         assert _catches(monkeypatch, text, found) == text, text
@@ -67,8 +74,8 @@ def test_17_public_pages_are_not_masked(tmp_path, monkeypatch):
 def test_17_personal_links_stay_masked(tmp_path, monkeypatch):
     _home(tmp_path, monkeypatch)
     for value in ["linkedin.com/in/maria", "github.com/marialopez", "https://x.com/maria",
-                  "calendly.com/maria", "https://jsmith.github.io/blog", "janedoe.com",
-                  "https://janedoe.com/", "acme.com/team/maria-lopez", "acme.com/u/12345",
+                  "calendly.com/maria", "https://jsmith.github.io/blog", "maria.lopez",
+                  "acme.com/team/maria-lopez", "acme.com/u/12345",
                   "https://acme.com/reset?token=abc", "acme.com/Maria",
                   "https://maria@acme.com/x", "acme.com:8080/x", "acme.com/maria_lopez",
                   "linktr.ee/maria", "t.me/maria", "wa.me/15551234567"]:
@@ -178,3 +185,27 @@ def test_17_reviewer_personal_links_stay_masked(tmp_path, monkeypatch):
                   "janedoe.netlify.app/cv", "janedoe.blogspot.com/about", "janedoe.github.io/blog"]:
         text = f"see {value} now"
         assert value not in _catches(monkeypatch, text, [(value, "PERSONAL_URL")]), value
+
+
+# --- 2026-12-08: a path on a line that merely mentions "Code" or "backup" -----
+# Owner rule 2026-12-05: file and folder names get fast masking only. The label
+# check read the WHOLE line, so "Claude Code wired via /Users/x/..." (the word
+# "code") and "backup of your previous settings: /..." kept the model's catch.
+# Only the word right before the path is a label ("login admin/Ab12x").
+
+def test_path_after_ordinary_words_is_not_judged_by_the_model(tmp_path, monkeypatch):
+    _home(tmp_path, monkeypatch)
+    for text, value in [
+        ("omna: Claude Code wired via /Users/someone/.claude/settings.json",
+         "Users/someone/.claude/settings.json"),             # the model's catch starts one late
+        ("      backup of your previous settings: /srv/app/settings.json.omna-backup",
+         "/srv/app/settings.json.omna-backup"),
+    ]:
+        assert _catches(monkeypatch, text, [(value, "PERSONAL_URL")]) == text, text
+
+
+def test_path_right_after_a_secret_label_stays_with_the_model(tmp_path, monkeypatch):
+    _home(tmp_path, monkeypatch)
+    for text, value in [("router login admin/Ab12x", "admin/Ab12x"),
+                        ("use password=/tmp/Qx7pLm2 now", "/tmp/Qx7pLm2")]:
+        assert value not in _catches(monkeypatch, text, [(value, "PERSON")]), text

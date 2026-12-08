@@ -65,7 +65,8 @@ STAY_MASKED = [
     ("see https://docs.google.com/document/d/abcdefghijklmnopqrstuvwxyz_abcdefghijklmnop/edit",
      [("https://docs.google.com/document/d/abcdefghijklmnopqrstuvwxyz_abcdefghijklmnop/edit", "PERSONAL_URL")],
      "abcdefghijklmnopqrstuvwxyz"),
-    ("site: https://janedoe.com", [("https://janedoe.com", "PERSONAL_URL")], "janedoe"),
+    # "site: https://janedoe.com" moved out (owner rule 2026-12-05: a bare site is a normal
+    # web address, never masked by smart masking) — see test_false_alarms_dec03.py.
     ("https://acme.com/reset?u=jdoe", [("https://acme.com/reset?u=jdoe", "PERSONAL_URL")], "jdoe"),
     ("https://acme.com/@jdoe", [("https://acme.com/@jdoe", "PERSONAL_URL")], "jdoe"),
     # A name glued to Claude Code's folder is the file's name, judged as a path (fast).
