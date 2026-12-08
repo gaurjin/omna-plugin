@@ -658,7 +658,9 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
         if key in own or (website and (key or "").lower() in ROBOT_CHECK_KEYS):
             return s            # the company's security check (``sites.Site.as_is``), any website
         if careful and person is not None and not _in_person_text.get():
-            return s            # not a chat message: only the person's fields (golden rule, issue 19)
+            return s            # a website: only the person's fields (decision 1, rebuild 2026-12-07)
+        if careful and person is not None and (key in sites.LABEL_KEYS or is_id_key(key)):
+            return s            # the site's label next to the typed words: a file's name, id, picture pointer (decision 1)
         only = ONLY_IN_IDS if careful and is_id_key(key) else None
         if _in_tool and not _in_call_results.get():
             # Issue 16 (owner 2026-12-05): what the agent writes (its commands,

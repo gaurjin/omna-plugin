@@ -135,9 +135,10 @@ def test_the_reply_channel_is_opened_not_refused():
     assert out.body is None or out.body == body
 
 
-def test_a_packed_body_omna_cannot_read_on_a_prompt_address_is_still_refused():
-    out, _ = _mask(b"\xff\xfe not this format", ct="application/proto", path="/api/chat/completion")
-    assert out.refused == "unparseable"
+def test_a_packed_body_omna_cannot_read_goes_as_it_is_and_says_so():
+    # Decision 20 (owner 2026-12-07): let go + recorded "could not read" (was: refused).
+    out, _ = _mask(b"\xff\xfe not this format", ct="application/proto", path="/claudeai-rpc/x.ConversationService/PerformAction")
+    assert out.refused is None and out.body is None and out.stats.not_masked == "could-not-read"
 
 
 def test_only_text_that_reads_like_writing_gets_the_smart_models(monkeypatch, tmp_path):

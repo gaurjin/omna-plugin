@@ -120,13 +120,15 @@ async def test_json_reply_is_restored(door):
     assert r.json()["echo"]["prompt"] == "for " + EMAIL                         # the echoed token came back restored
 
 
-async def test_unparseable_prompt_is_refused_not_forwarded(door):
+async def test_an_unreadable_chat_message_goes_as_it_is(door):
+    # Decision 20 (owner 2026-12-07): a chat message Omna cannot read is let
+    # go as it is and recorded "sent as-is, could not read" (it used to be refused).
     up, port, ctx, _ = door
     up.last_body = b"UNTOUCHED"
     async with httpx.AsyncClient(proxy=f"http://127.0.0.1:{port}", verify=ctx) as c:
         r = await c.post(f"https://127.0.0.1:{up.port}/api/chat", content=b"{broken", headers={"content-type": "application/json"})
-    assert r.status_code == 400 and "omna_refused" in r.text
-    assert up.last_body == b"UNTOUCHED"
+    assert r.status_code == 200 and "omna_refused" not in r.text
+    assert up.last_body == b"{broken"
 
 
 async def test_a_crash_while_masking_refuses_the_request_never_forwards_it(door):
@@ -693,17 +695,31 @@ def _reply(flow, obj):
     flow.response = http.Response.make(200, json.dumps(obj).encode(), {"content-type": "application/json"})
 
 
+_CHATGPT = ("chatgpt.com", "chat.openai.com")
+
+
 def _flow_on(host: str, body: bytes = b'{"prompt": "mail jane.doe@acme.com"}'):
+    if host in _CHATGPT:
+        # ChatGPT's real chat send (rebuild 2026-12-07: only the chat send is opened).
+        typed = json.loads(body)["prompt"]
+        body = json.dumps({"action": "next", "messages": [{"content": {"parts": [typed]}}]}).encode()
     f = a_prompt_flow(body)
     f.request.host = host
+    if host in _CHATGPT:
+        f.request.path = "/backend-api/f/conversation"
     return f
+
+
+def _typed(flow) -> str:
+    obj = json.loads(flow.request.get_content())
+    return obj["prompt"] if "prompt" in obj else obj["messages"][0]["content"]["parts"][0]
 
 
 async def test_a_reply_from_another_site_does_not_get_your_value(tmp_path, monkeypatch):
     addon = an_addon(tmp_path, monkeypatch, "system", TOKENS)
     sent = _flow_on("chatgpt.com")
     await addon.request(sent)
-    token = json.loads(sent.request.get_content())["prompt"].split("mail ")[1]
+    token = _typed(sent).split("mail ")[1]
     other = _flow_on("claude.ai", b'{"prompt": "hello"}')
     await addon.request(other)
     _reply(other, {"reply": f"you wrote {token}"})
@@ -822,10 +838,10 @@ async def test_what_a_websocket_masked_is_receipted_when_it_closes(tmp_path, mon
     assert rec["route"] == "websocket" and rec["masked"].get("EMAIL") == 1
 
 
-async def test_an_engine_crash_refuses_the_request_never_forwards_it(door, monkeypatch):
-    # The masking engine's own crash arrives as PanicException (a BaseException):
-    # the add-on's `except Exception` missed it and mitmproxy forwarded the
-    # ORIGINAL request (security review 2026-11-06).
+async def test_an_engine_crash_lets_the_message_go_and_says_so(door, monkeypatch):
+    # The masking engine's own crash arrives as PanicException (a BaseException).
+    # Decision 20 (owner 2026-12-07): an Omna error lets the chat message go as
+    # it is, recorded "sent as-is, could not read" (it used to be refused).
     from omna_plugin import smart
     up, port, ctx, _ = door
     up.last_body = b"UNTOUCHED"
@@ -837,8 +853,8 @@ async def test_an_engine_crash_refuses_the_request_never_forwards_it(door, monke
     monkeypatch.setattr(smart.omna_pii_mask, "mask", boom)
     async with httpx.AsyncClient(proxy=f"http://127.0.0.1:{port}", verify=ctx) as c:
         r = await c.post(f"https://127.0.0.1:{up.port}/api/chat", json={"prompt": f"for {EMAIL}"})
-    assert r.status_code == 400 and "omna_refused" in r.text
-    assert up.last_body == b"UNTOUCHED"
+    assert r.status_code == 200 and "omna_refused" not in r.text
+    assert EMAIL.encode() in up.last_body
 
 
 # ---------------------------------------------------------------- finding 2 (security review 2026-11-11)

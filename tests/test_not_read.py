@@ -251,8 +251,8 @@ def test_an_engine_failure_on_a_non_prompt_request_is_named_not_silent(tmp_path,
     f = _flow("claude.ai", "/api/organizations/o1/projects/p1/docs", "application/json",
               json.dumps({"file_name": "a.txt", "content": f"mail {EMAIL}"}).encode())
     asyncio.run(addon.request(f))
-    assert f.response is None                       # owner decision: not a prompt, never blocked
-    assert f.metadata["omna_note"] == "file-not-masked:engine-error"
+    assert f.response is None                       # decision 20: an Omna error never blocks
+    assert f.metadata["omna_note"] == "file-not-masked:could-not-read"
 
 
 def test_a_zip_upload_is_receipted_at_the_system_door(tmp_path, monkeypatch):

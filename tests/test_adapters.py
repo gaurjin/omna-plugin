@@ -31,8 +31,14 @@ def test_generic_masks_json_prompt_and_refuses_garbage(tmp_path, monkeypatch):
     a = for_host("example.com")
     ok = a.mask(p, _req("example.com", "/api/chat", b'{"messages":[{"content":"hi jane.doe@example.com"}]}'))
     assert ok.refused is None and b"[EMAIL_" b"1]" in ok.body
+    # Decision 20 (owner 2026-12-07): a chat message Omna cannot read goes as
+    # it is and is recorded "sent as-is, could not read" — never blocked …
     bad = a.mask(p, _req("example.com", "/api/chat", b"{broken"))
-    assert bad.refused == "unparseable"
+    assert bad.refused is None and bad.body is None and bad.stats.not_masked == "could-not-read"
+    # … unless Omna read a SECRET in it and could not hide it: then blocked.
+    gh = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5"
+    bad = a.mask(p, _req("example.com", "/api/chat", b'{broken "token ' + gh.encode() + b'"'))
+    assert bad.refused == "secret-not-hidden"
 
 
 def test_generic_non_prompt_post_is_passthrough(tmp_path, monkeypatch):
@@ -396,10 +402,17 @@ def test_non_prompt_data_leaves_the_sites_own_identifiers_alone(tmp_path, monkey
     assert "4024007193524683" not in got["events"][0]["value"]
 
 
-def test_a_prompt_is_still_masked_everywhere(tmp_path, monkeypatch):
+def test_a_chat_send_masks_only_the_typed_words(tmp_path, monkeypatch):
+    # Rebuild 2026-12-07, owner decision 1: in the chat send only what the
+    # person typed is masked; the site's own fields go byte for byte (this
+    # test used to expect the site's requestId masked too).
     monkeypatch.setenv("OMNA_HOME", str(tmp_path))
-    body = _json.dumps({"prompt": "hi", "requestId": "call 212-555-1234"}).encode()
-    req = RequestView(host="claude.ai", method="POST", path="/api/append_message",
+    body = _json.dumps({"prompt": "call 212-555-1234", "requestId": "call 212-555-1234"}).encode()
+    req = RequestView(host="claude.ai", method="POST",
+                      path="/api/organizations/o1/chat_conversations/c1/completion",
                       content_type="application/json", body=body)
-    out = for_host(req.host).mask(Pipeline(MaskingSession()), req)
-    assert "212-555-1234" not in out.body.decode()
+    p = Pipeline(MaskingSession())
+    with p.session.sending_to("Claude"):
+        out = for_host(req.host).mask(p, req)
+    got = _json.loads(out.body)
+    assert "212-555-1234" not in got["prompt"] and got["requestId"] == "call 212-555-1234"

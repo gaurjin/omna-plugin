@@ -133,9 +133,10 @@ def test_a_body_with_nothing_to_mask_goes_exactly_as_it_came(body):
 
 
 @pytest.mark.parametrize("value", ["not base64 at all!", quote(base64.b64encode(b"\xff\xfe\x00 not the packed format"), safe="")])
-def test_a_value_omna_cannot_read_is_refused_never_sent_unread(value):
+def test_a_value_omna_cannot_read_goes_as_it_is_and_says_so(value):
+    # Decision 20 (owner 2026-12-07): let it go, recorded "could not read" (was: refused).
     out, _ = _mask(f"count=1&ofs=0&req0___data__={value}".encode())
-    assert out.refused == "unparseable"
+    assert out.refused is None and out.body is None and out.stats.not_masked == "could-not-read"
 
 
 def test_only_the_message_gets_the_smart_models(monkeypatch, tmp_path):
@@ -156,12 +157,12 @@ def test_only_the_message_gets_the_smart_models(monkeypatch, tmp_path):
         assert seen.get(own) is None, own[:20]
 
 
-def test_a_renamed_value_is_read_or_refused_never_passed_unread():
+def test_a_renamed_value_is_read_or_let_go_and_recorded():
     renamed = form(send()).replace(b"req0___data__", b"req0_payload")
     out, _ = _mask(renamed)
     assert out.body is not None and EMAIL.encode() not in base64.b64decode(unquote_to_bytes(out.body.split(b"=")[-1]))
     out, _ = _mask(b"count=1&ofs=0&req0_text=" + quote(MSG).encode())
-    assert out.refused == "unparseable"
+    assert out.refused is None and out.stats.not_masked == "could-not-read"
 
 
 # ---------------------------------------------------------------- the reply

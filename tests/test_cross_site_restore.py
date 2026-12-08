@@ -48,7 +48,12 @@ def _flow(host, path="/api/chat/completion", body=b"{}"):
 
 
 def _ask(addon, host, prompt):
-    f = _flow(host, body=json.dumps({"prompt": prompt}).encode())
+    if host == "chatgpt.com":
+        # ChatGPT's real chat send (rebuild 2026-12-07: only the chat send is opened).
+        f = _flow(host, path="/backend-api/f/conversation",
+                  body=json.dumps({"action": "next", "messages": [{"content": {"parts": [prompt]}}]}).encode())
+    else:
+        f = _flow(host, body=json.dumps({"prompt": prompt}).encode())
     asyncio.run(addon.request(f))
     assert f.response is None
     return f

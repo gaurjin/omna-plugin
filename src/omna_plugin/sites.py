@@ -144,8 +144,15 @@ SITES: tuple[Site, ...] = (
         # "message_content" / "recent_titles" the chat-title request; the
         # rest are where a person types elsewhere on the site (a chat's or
         # project's name, a project document).
+        # Rebuild 2026-12-07 (owner decision 1, "only the chat box"): a chat's
+        # or project's name ("name", "title") and a file's name ("file_name")
+        # are not the chat box — taken off the list; they go as they are.
         person_text=("prompt", "attachments", "files", "message_content", "recent_titles",
-                     "content", "file_name", "name", "title", "text"),
+                     "content", "text"),
+        # The chat send (decision 1): the message, a retry, the title the site
+        # makes from it, and a document added to a project (an attached file).
+        sends=(("claude.ai", r"^/api/organizations/[^/]+/chat_conversations/[^/]+/(?:completion|retry_completion|title)$"),
+               ("claude.ai", r"^/api/organizations/[^/]+/projects/[^/]+/docs$")),
         # The Claude desktop app 5.1231.2 (recorded live 2026-11-15): the
         # message goes to …ConversationService/PerformAction, the reply
         # channel is …/StreamTimeline.
@@ -183,7 +190,11 @@ SITES: tuple[Site, ...] = (
         # Recorded live 2026-11-15 (one typed message, signed in): "parts" is
         # the message (messages[].content.parts); every other field of the
         # request is the site's — ids, time zone, its own function names.
-        person_text=("parts",)),
+        person_text=("parts",),
+        # The chat send (decision 1): the website and the desktop app post the
+        # message here (the 422 of 2026-12-07 was on /backend-api/f/conversation).
+        sends=(("chatgpt.com", r"^/backend-api/(?:f/)?conversation$"),
+               ("chat.openai.com", r"^/backend-api/(?:f/)?conversation$"))),
     Site("Gemini", (
         "gemini.google.com",
         "push.clients6.google.com",   # Gemini -> Google's upload server (MASTER #157)
@@ -435,11 +446,53 @@ def site_of(host: str) -> str:
     return next((e for e in OTHER_HOSTS if on(h, e)), h)
 
 
+# Rebuild 2026-12-07 (owner decisions 1 + 8): a listed website whose chat
+# send was never recorded live. Its guessed chat send (a POST whose address
+# says chat/message/prompt…) is opened, but only these fields — the usual names
+# for "what the person typed" — are masked; ids, settings and every other
+# field of the site go as they are. Any other request of the site: untouched.
+DEFAULT_PERSON_TEXT: frozenset[str] = frozenset({
+    "prompt", "message", "messages", "content", "text", "query", "question", "input", "parts", "chatInput",
+    "userMessage", "user_message", "body",
+})
+
+# Keys that are the site's own LABELS even inside the person's field: a file's
+# name, its id, its type, the picture pointer ChatGPT packs next to the typed
+# words (decision 1: "never the site's own labels packed around them").
+LABEL_KEYS: frozenset[str] = frozenset({
+    "name", "file_name", "filename", "fileName", "mime_type", "mimeType", "content_type", "contentType",
+    "asset_pointer", "type", "model", "role", "url", "file_type", "fileType", "source", "status",
+})
+
+
 def person_text(site_name: str | None) -> frozenset[str] | None:
-    """The person's-text fields of a site's own request bodies, or None when
-    the site has no table (see ``Site.person_text``)."""
+    """The person's-text fields of a site's own request bodies: the recorded
+    table (``Site.person_text``), or ``DEFAULT_PERSON_TEXT`` for a listed
+    website that was never recorded. None for a developer API (the whole
+    request is the agent's data) and for no site."""
+    if not site_name:
+        return None
     s = next((x for x in SITES if x.name == site_name), None)
-    return frozenset(s.person_text) if s is not None and s.person_text is not None else None
+    if s is None:
+        return DEFAULT_PERSON_TEXT if any(on(site_name, h) for h in OTHER_HOSTS) else None
+    if s.api:
+        return None
+    return frozenset(s.person_text) if s.person_text is not None else None
+
+
+def website(host: str) -> bool:
+    """A listed chat website (not a developer API, not an agent path)."""
+    s = _site(host)
+    if s is not None:
+        return not s.api
+    return any(on(host, h) for h in OTHER_HOSTS)
+
+
+def fields_only(host: str) -> bool:
+    """A recorded site whose person's fields are masked wherever they are
+    (no single chat-send address: Poe's GraphQL, Grok, Copilot's title, Muse)."""
+    s = _site(host)
+    return s is not None and not s.api and s.person_text is not None
 
 
 def recorded(site_name: str | None) -> bool:

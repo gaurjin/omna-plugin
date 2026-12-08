@@ -163,30 +163,15 @@ def test_copilot_message_websocket_masks_only_the_persons_text(tmp_path, monkeyp
     assert got["arguments"][0]["clientInfo"]["clientSessionId"] == sid
 
 
-def test_ai_studio_text_at_another_address_gets_fast_masking_never_smart(tmp_path, monkeypatch):
-    # Fresh review 2026-12-06: AI Studio's next message is saved through a call
-    # that was not recorded (UpdatePrompt). Its lists have no field names, so
-    # Omna cannot tell the person's words from the site's: the owner's
-    # tiebreaker — fast masking (the email goes), never smart (a name stays).
-    from omna_plugin import smart
-    from omna_plugin.engine import MaskingSession as S
-    calls = []
-    real = S.mask_text
-
-    def spy(self, text, *a, **k):
-        if "Cosima" in text:
-            calls.append(smart._rules_only.get())
-        return real(self, text, *a, **k)
-    monkeypatch.setattr(S, "mask_text", spy)
+def test_text_at_another_address_of_a_recorded_site_goes_as_it_is(tmp_path, monkeypatch):
+    # Rebuild 2026-12-07, owner decisions 1 + 8: only the chat send is opened.
+    # These two used to get fast masking (AI Studio's UpdatePrompt, Gemini's
+    # saveDraft); they are not the chat send, so they go byte for byte. (AI
+    # Studio is Omna for Chrome only anyway; Gemini's draft is the site's.)
     body = compact([["prompts/abc", None, [[[[None, f"Ask Cosima Varghese, mail {EMAIL}"]], "user"]]]])
-    out = _send(tmp_path, monkeypatch, AISTUDIO, MAKERSUITE + "UpdatePrompt", body, JSPB)
-    assert EMAIL.encode() not in out and b"Cosima Varghese" in out
-    assert calls and all(calls), "AI Studio text outside its message address must get fast masking only (tiebreaker)"
-
-
-def test_gemini_json_at_another_address_gets_fast_masking(tmp_path, monkeypatch):
-    out = _send(tmp_path, monkeypatch, CHANNEL, "/v1/saveDraft", compact({"draft": f"mail {EMAIL}"}))
-    assert EMAIL.encode() not in out
+    assert _send(tmp_path, monkeypatch, AISTUDIO, MAKERSUITE + "UpdatePrompt", body, JSPB) == body
+    body = compact({"draft": f"mail {EMAIL}"})
+    assert _send(tmp_path, monkeypatch, CHANNEL, "/v1/saveDraft", body) == body
 
 
 def test_the_recorded_message_addresses_are_the_ones_tested():
