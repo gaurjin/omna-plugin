@@ -261,6 +261,14 @@ class MaskingSession:
             if not isinstance(data, dict):
                 self.encrypted = self._key is not None
                 return
+        if data and not self._this_session(data):
+            # Decisions 5-7, 21 (owner 2026-12-07): the list is for the current
+            # session only. Written before this Mac last started (shutdown,
+            # restart, crash) — or the old forever-list, which has no stamp
+            # (wiped on the upgrade): deleted, and this session starts empty.
+            config.end_session()
+            self.encrypted = self._key is not None
+            return
         self._merge(data)
         self._stamp = self._stamp_now()
         self.encrypted = self._key is not None
@@ -377,6 +385,14 @@ class MaskingSession:
         finally:
             os.close(fd)
 
+    @staticmethod
+    def _this_session(data) -> bool:
+        """Was this list written during the current start of this computer?"""
+        if not isinstance(data, dict):
+            return False
+        boot = config.boot_id()
+        return bool(boot) and data.get("boot") == boot
+
     def _refresh_from_disk(self) -> None:
         """Take in what another program wrote since we last read or saved.
         Caller holds ``self._lock`` and ``_file_lock``."""
@@ -446,7 +462,7 @@ class MaskingSession:
         payload = {"tokens": self._token_to_value, "counters": self._counters,
                    "fakes": self._value_to_fake, "fake_salt": self._fake_salt.hex(),
                    "meta": self._meta, "sites": self._sites,
-                   "secret_numbers": self._secret_numbers}
+                   "secret_numbers": self._secret_numbers, "boot": config.boot_id()}
         body = vault.seal(payload, self._key) if self._key else json.dumps(payload)
         tmp = self._registry_file.with_suffix(".json.tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

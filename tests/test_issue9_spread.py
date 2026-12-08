@@ -5,6 +5,8 @@ only if it fits its kind (shape.py), and old junk is left out when the list
 is loaded. Installed-build check: omna-workspace/scripts/issue9_global_replay.py."""
 import json
 
+from omna_plugin.config import boot_id as _boot   # the list is for this Mac start (rebuild 2026-12-07)
+
 import pytest
 
 from omna_plugin import shape
@@ -103,7 +105,7 @@ def _seed(home, tokens):
         kind, n = tok[1:-1].rsplit("_", 1)
         counters[kind] = max(counters.get(kind, 0), int(n))
     (home / "registry.json").write_text(json.dumps({"tokens": tokens, "counters": counters, "fakes": {},
-                                                    "fake_salt": "", "meta": {}}))
+                                                    "fake_salt": "", "meta": {}, "boot": _boot()}))
 
 
 def test_old_junk_leaves_the_list_on_load(tmp_path, monkeypatch):

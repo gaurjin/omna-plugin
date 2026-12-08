@@ -484,8 +484,23 @@ def cmd_stop(a) -> int:
     except ProcessLookupError:
         pass
     p.unlink(missing_ok=True)
+    # Quit = the session ends (owner decisions 5-7, 21): the list of hidden
+    # values is emptied. Omna's own restarts never come through here.
+    _wait_gone(pid)
+    config.end_session()
     print("omna: stopped — browsers, desktop apps and Claude Code now go to the AI UNMASKED; other coding tools cannot connect. `omna start -d` to protect again")
     return 0
+
+
+def _wait_gone(pid: int, seconds: float = 5.0) -> None:
+    """Give a stopping copy a moment to exit, so it cannot write the list back."""
+    end = time.time() + seconds
+    while pid > 0 and time.time() < end:
+        try:
+            os.kill(pid, 0)
+        except (ProcessLookupError, PermissionError):
+            return
+        time.sleep(0.1)
 
 
 def _today_receipts() -> list[dict]:
@@ -1357,6 +1372,9 @@ def _auto_wire_other_tools(port: int) -> None:
 
 
 def cmd_init(a) -> int:
+    # A (re)install starts a new session: the list of hidden values is emptied
+    # (owner decisions 5-7). The Keychain keys stay (decision 17).
+    config.end_session()
     path = claude_code.settings_file("project" if a.project else "user")
     via_system = sys.platform == "darwin" and not a.no_system
     ch = claude_code.init(path, a.port, system=via_system)

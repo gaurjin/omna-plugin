@@ -1,5 +1,7 @@
 import asyncio
 import json
+
+from omna_plugin.config import boot_id as _boot   # the list is for this Mac start (rebuild 2026-12-07)
 import ssl
 import time
 
@@ -794,7 +796,7 @@ async def test_a_websocket_json_reply_stays_valid_json_when_a_value_has_a_quote(
     monkeypatch.setenv("OMNA_HOME", str(tmp_path))
     value = 'C:\\Users\\jo "JJ"'
     (tmp_path / "registry.json").write_text(json.dumps(
-        {"tokens": {"[CLIENT_1]": value}, "counters": {"CLIENT": 1}, "fakes": {}, "fake_salt": "", "meta": {}}))
+        {"tokens": {"[CLIENT_1]": value}, "counters": {"CLIENT": 1}, "fakes": {}, "fake_salt": "", "meta": {}, "boot": _boot()}))
     addon = an_addon(tmp_path, monkeypatch, "system", TOKENS)
     flow = _flow_on("claude.ai")
     _ws(flow, False, json.dumps({"type": "delta", "text": "hi [CLIENT_1]!"}))

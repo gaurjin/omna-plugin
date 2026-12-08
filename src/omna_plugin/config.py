@@ -47,7 +47,52 @@ def ensure_home() -> Path:
 
 
 def registry_path() -> Path:
+    """The list of hidden values for THIS session (rebuild 2026-12-07, owner
+    decisions 5-7, 21): sealed with the Keychain key, kept across Omna's own
+    restarts, deleted on Quit (`omna stop`), uninstall, reinstall (`omna init`)
+    and — via its boot stamp — after the Mac was shut down, restarted or crashed."""
     return home() / "registry.json"
+
+
+_BOOT: list[str] = []
+
+
+def boot_id() -> str:
+    """When this computer last started, as a stable string ("" if unknown).
+    A session list written under another start is from before a shutdown,
+    restart or crash of the Mac, and is deleted (decision 21)."""
+    if _BOOT:
+        return _BOOT[0]
+    value = ""
+    try:
+        if sys.platform == "darwin":
+            import subprocess
+            out = subprocess.run(["/usr/sbin/sysctl", "-n", "kern.boottime"], capture_output=True, text=True,
+                                 timeout=5).stdout
+            m = __import__("re").search(r"sec = (\d+)", out)
+            value = m.group(1) if m else ""
+        else:
+            with open("/proc/sys/kernel/random/boot_id") as f:
+                value = f.read().strip()
+    except (OSError, ValueError, __import__("subprocess").SubprocessError):
+        value = ""
+    _BOOT.append(value)
+    return value
+
+
+def end_session() -> bool:
+    """Empty the list of hidden values: Quit, reinstall (decisions 5-7, 21).
+    A running copy notices the file is gone and forgets too (engine._refresh_from_disk)."""
+    gone = False
+    for p in [registry_path(), *home().glob("registry.json.unreadable-*")]:
+        try:
+            p.unlink()
+            gone = True
+        except FileNotFoundError:
+            pass
+        except OSError:
+            pass
+    return gone
 
 
 def secret_counters_path() -> Path:

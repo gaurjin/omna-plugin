@@ -7,6 +7,8 @@ or putting a value Claude Code sent into any website — would.
 
 import json
 
+from omna_plugin.config import boot_id as _boot   # the list is for this Mac start (rebuild 2026-12-07)
+
 import pytest
 
 from omna_plugin.engine import MaskingSession
@@ -66,7 +68,7 @@ def test_the_record_survives_a_restart(home):
 def test_values_saved_before_the_change_keep_working_everywhere(home):
     """Owner's choice "A", point 5: old chats must not fill up with tokens."""
     (home / "registry.json").write_text(json.dumps({
-        "tokens": {"[EMAIL_1]": EMAIL}, "counters": {"EMAIL": 1}, "fakes": {}, "fake_salt": "", "meta": {}}))
+        "tokens": {"[EMAIL_1]": EMAIL}, "counters": {"EMAIL": 1}, "fakes": {}, "fake_salt": "", "meta": {}, "boot": _boot()}))
     s = MaskingSession()
     assert EMAIL in s.for_site("Claude").restore_text("[EMAIL_1]")
     assert EMAIL in s.for_site("Grok").restore_text("[EMAIL_1]")
@@ -77,7 +79,7 @@ def test_values_saved_before_the_change_keep_working_everywhere(home):
 
 def test_a_new_value_next_to_old_ones_is_scoped(home):
     (home / "registry.json").write_text(json.dumps({
-        "tokens": {"[EMAIL_1]": EMAIL}, "counters": {"EMAIL": 1}, "fakes": {}, "fake_salt": "", "meta": {}}))
+        "tokens": {"[EMAIL_1]": EMAIL}, "counters": {"EMAIL": 1}, "fakes": {}, "fake_salt": "", "meta": {}, "boot": _boot()}))
     s = MaskingSession()
     masked = _token(s, "mail bob.stone@example.org", "ChatGPT")
     assert "[EMAIL_2]" in masked
