@@ -437,7 +437,10 @@ class OmnaAddon:
         # Strip it before forwarding — the AI provider has no business seeing it.
         if flow.request.headers.pop(EXT_HEADER, None) is not None:
             flow.metadata["omna_ext"] = True
-            onemasker.saw(app)
+            # NOT onemasker.saw(app): this header is unsigned — a web page can
+            # add it to a request some AI API allows from any origin, and would
+            # switch masking off for the whole browser (security review
+            # 2026-12-08). Only the extension's SIGNED check-in marks a browser.
         if (app and onemasker.has_extension(app) and sites.website(flow.request.pretty_host)
                 and not sites.is_agent_api(flow.request.pretty_host, flow.request.path)):
             # Decision 18 (owner 2026-12-07): this browser has Omna's extension,

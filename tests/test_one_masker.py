@@ -41,12 +41,15 @@ def test_a_browser_with_the_extension_is_left_to_the_extension(tmp_path, monkeyp
     assert receipts.tail(0) == []                        # and did not count it (decision 19)
 
 
-def test_a_tagged_request_teaches_which_browser_has_the_extension(tmp_path, monkeypatch):
-    chrome = _addon(tmp_path, monkeypatch, "Google Chrome")
-    f = _send(chrome, tag=True)
+def test_an_unsigned_tag_never_switches_masking_off_for_a_browser(tmp_path, monkeypatch):
+    # Security review 2026-12-08: a web page can add the x-omna-extension
+    # header to a request an AI API allows from any origin. Only the
+    # extension's signed check-in may mark a browser.
+    safari = _addon(tmp_path, monkeypatch, "Safari")
+    f = _send(safari, tag=True)
     assert EXT_HEADER not in f.request.headers           # never reaches the AI company
-    assert EMAIL.encode() in f.request.get_content()
-    assert EMAIL.encode() in _send(chrome).request.get_content()   # the next one too
+    assert not onemasker.has_extension("Safari")
+    assert EMAIL.encode() not in _send(safari).request.get_content()   # still masked
 
 
 def test_a_browser_without_the_extension_is_still_masked(tmp_path, monkeypatch):
