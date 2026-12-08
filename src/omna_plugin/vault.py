@@ -177,6 +177,30 @@ def delete_key(account: str = ACCOUNT) -> bool:
     return _kc_delete(account)
 
 
+# The last record's fingerprint (hash), kept in the Keychain when Omna is
+# uninstalled (owner decision 17, 2026-12-07): the records key and this stay
+# forever, so a reinstall's first record links to the last one before it —
+# one chain, even though the old lines were deleted with the record file.
+ANCHOR_ACCOUNT = "receipts-anchor"
+
+
+def save_anchor(last_hash: str) -> bool:
+    if not keychain_supported() or not last_hash:
+        return False
+    try:
+        _kc_write(ANCHOR_ACCOUNT, last_hash)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
+
+
+def load_anchor() -> str | None:
+    if not keychain_supported():
+        return None
+    v = _kc_read(ANCHOR_ACCOUNT)
+    return v if v and len(v) == 64 and all(c in "0123456789abcdef" for c in v) else None
+
+
 # ------------------------------------------------------------------- envelope
 def seal(data: dict, key: bytes) -> str:
     nonce = os.urandom(NONCE_BYTES)

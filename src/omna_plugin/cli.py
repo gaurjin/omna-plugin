@@ -1456,48 +1456,18 @@ def _remove_local_state() -> str | None:
             time.sleep(0.05)
     error = None
     home = config.home()
+    try:
+        receipts.keep_anchor()      # decision 17: the chain continues after a reinstall
+    except Exception:  # noqa: BLE001 — never stop an uninstall
+        pass
     if home.exists():
         try:
             shutil.rmtree(home)
         except OSError as e:
             error = str(e)
     vault.delete_key(vault.ACCOUNT)
-    vault.delete_key(vault.RECEIPTS_ACCOUNT)
+    # The records key stays (decision 17).
     return error
-
-
-def _save_receipts_before_uninstall() -> None:
-    """Copy receipts.jsonl to the home folder before ~/.omna is deleted (Muse QA
-    2026-11-17: uninstall silently deleted the receipts, the proof a buyer pays
-    for). Receipts hold counts only, never a real value, so the copy is safe to
-    keep."""
-    src = config.receipts_path()
-    try:
-        if not src.exists() or src.stat().st_size == 0:
-            return
-        import shutil
-        import time as _time
-
-        dst = Path.home() / f"omna-receipts-{_time.strftime('%Y-%m-%d-%H%M%S')}.jsonl"
-        # Issue 18: receipts are sealed with a Keychain key that uninstall
-        # deletes, so a copy of the file could never be opened again. The copy
-        # is written open (the same records; each one's hash still checks).
-        import json
-        import os as _os
-
-        recs = receipts.tail(0)
-        fd = _os.open(dst, _os.O_WRONLY | _os.O_CREAT | _os.O_EXCL, 0o600)
-        with _os.fdopen(fd, "w", encoding="utf-8") as out:
-            for rec in recs:
-                out.write(json.dumps(rec, sort_keys=True, separators=(",", ":")) + "\n")
-        if any("_corrupt" in r for r in recs):
-            # Some lines could not be opened now (the Keychain said no): keep
-            # the file as it was too, so nothing is lost (reviewer).
-            shutil.copy2(src, dst.with_name(dst.stem + "-sealed.jsonl"))
-        print(f"omna: your receipts saved to {dst} (counts only, no real values) — "
-              "keep it as proof of what Omna masked, or delete it.")
-    except OSError as e:
-        print(f"omna: WARNING — could not save a copy of your receipts ({e}); they are deleted with {config.home()}.")
 
 
 def cmd_uninstall(a) -> int:
@@ -1523,7 +1493,10 @@ def cmd_uninstall(a) -> int:
     xch = continue_dev.uninstall()
     if xch["models_unwired"]:
         print(f"omna: removed Continue's Omna setting from {', '.join(xch['models_unwired'])}")
-    _save_receipts_before_uninstall()
+    # Decision 17 (owner 2026-12-07): on one computer the record file is
+    # deleted with Omna — no copy in the home folder any more. The Keychain
+    # keeps the key and the last record's fingerprint, so a reinstall
+    # continues the same chain.
     # Before ~/.omna (which holds the install id) is deleted below.
     from . import installping
 

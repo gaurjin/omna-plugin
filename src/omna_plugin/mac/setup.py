@@ -169,6 +169,13 @@ def revert() -> dict:
     # registry.json (real secret/PII values) is still sitting on disk.
     home = config.home()
     home_error = None
+    # Decision 17: the records key and the last record's fingerprint stay in
+    # the Keychain forever, so a reinstall continues the same chain.
+    try:
+        from .. import receipts
+        receipts.keep_anchor()
+    except Exception:  # noqa: BLE001 — never stop an uninstall
+        pass
     if home.exists():
         try:
             shutil.rmtree(home)
@@ -178,9 +185,8 @@ def revert() -> dict:
     # rmtree does not reach it. Leaving it behind is litter that opens a file
     # that no longer exists (#131).
     key_removed = vault.delete_key(vault.ACCOUNT)
-    # Receipts have their own key (so `omna forget` cannot blind the evidence
-    # trail). Uninstall must take BOTH, or one is left opening nothing.
-    vault.delete_key(vault.RECEIPTS_ACCOUNT)
+    # Receipts have their own key. Decision 17 (owner 2026-12-07): it is KEPT
+    # forever, with the last record's fingerprint, so a reinstall continues the chain.
     return {"services": services, "sudo_rc": rc, "proxy_left": proxy_left, "cert_left": cert_left,
             "home_removed": home_error is None,
             "home_error": home_error, "key_removed": key_removed}

@@ -264,11 +264,24 @@ def _scan_last_hash(path) -> str:
     return GENESIS
 
 
+def chain_start() -> str:
+    """Where this computer's chain starts: the last fingerprint saved in the
+    Keychain by an earlier uninstall (decision 17), or GENESIS."""
+    return vault.load_anchor() or GENESIS
+
+
+def keep_anchor() -> None:
+    """At uninstall, before the record file is deleted (decision 17)."""
+    h = last_hash()
+    if h != GENESIS:
+        vault.save_anchor(h)
+
+
 def last_hash() -> str:
     path = config.receipts_path()
     stamp = _stamp(path)
-    if stamp is None:
-        return GENESIS
+    if stamp is None or stamp[1] == 0:
+        return chain_start()
     cached = _HEAD.get(str(path))
     if cached and cached[0] == stamp:
         return cached[1]
@@ -331,6 +344,8 @@ def verify() -> tuple[bool, int, str]:
         n += 1
         if "_corrupt" in rec:
             return False, n, f"line {n} is not valid JSON"
+        if n == 1 and rec.get("prev") != GENESIS and rec.get("prev") == vault.load_anchor():
+            prev = rec["prev"]       # continues the chain of an earlier install (decision 17)
         if rec.get("prev") != prev:
             return False, n, f"line {n}: prev does not match the previous hash"
         if rec.get("hash") != _hash(prev, rec):

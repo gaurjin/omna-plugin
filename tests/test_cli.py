@@ -1,4 +1,5 @@
 import pytest
+from tests.test_vault import fake_keychain  # noqa: F401 — fixture (decision 17 check)
 
 from omna_plugin.cli import main
 from omna_plugin.cli import _restart_daemon as _real_restart_daemon  # captured before the autouse fixture below can patch it
@@ -1058,20 +1059,25 @@ def test_uninstall_unwires_claude_code_in_both_places(monkeypatch, tmp_path, cap
         assert "ANTHROPIC_BASE_URL" not in json.dumps(json.loads(p.read_text()) if p.exists() else {})
 
 
-def test_uninstall_keeps_a_copy_of_the_receipts_first(monkeypatch, home, capsys):
-    """Muse QA 2026-11-17: uninstall silently deleted the receipts — the proof
-    a buyer pays for. A counts-only copy is saved in the home folder first."""
-    import json
+def test_uninstall_deletes_the_records_and_keeps_the_chain_in_the_keychain(monkeypatch, home, capsys, fake_keychain):
+    """Decision 17 (owner 2026-12-07): on one computer the record file is deleted
+    with Omna (no copy in the home folder); the Keychain keeps the records key
+    and the last record's fingerprint, so a reinstall continues the same chain."""
     from pathlib import Path
+
+    from omna_plugin import receipts, vault
 
     monkeypatch.setattr("sys.platform", "linux")
     monkeypatch.setattr("os.kill", lambda pid, sig: (_ for _ in ()).throw(ProcessLookupError()))
-    (home / "receipts.jsonl").write_text('{"route": "/v1/messages", "status": 200}\n')
+    first = receipts.append({"v": 1, "door": "api", "route": "/v1/messages", "finds": []})
+    key_before = fake_keychain.get(vault.RECEIPTS_ACCOUNT)
     assert main(["uninstall"]) == 0
-    copies = list(Path.home().glob("omna-receipts-*.jsonl"))
-    assert len(copies) == 1 and json.loads(copies[0].read_text()) == {"route": "/v1/messages", "status": 200}
-    out = capsys.readouterr()[0]
-    assert "receipts saved to" in out and str(copies[0]) in out
+    assert not list(Path.home().glob("omna-receipts-*.jsonl")) and not (home / "receipts.jsonl").exists()
+    assert fake_keychain.get(vault.RECEIPTS_ACCOUNT) == key_before            # key kept
+    # Reinstall: the first new record links to the last one before uninstall.
+    again = receipts.append({"v": 1, "door": "api", "route": "/v1/messages", "finds": []})
+    assert again["prev"] == first["hash"]
+    assert receipts.verify()[0] is True
 
 
 def test_uninstall_with_no_receipts_saves_nothing(monkeypatch, home, capsys):

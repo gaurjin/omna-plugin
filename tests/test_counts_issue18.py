@@ -65,17 +65,10 @@ def test_another_apps_message_does_not_hide_a_chrome_send(home, monkeypatch):
     assert cli.today_counts()[0] == 2
 
 
-def test_the_uninstall_copy_of_sealed_receipts_can_be_read_after_the_key_is_gone(home, monkeypatch, fake_keychain):
-    receipts.append({"route": "/v1/messages", "status": 200, "door": "api", "finds": []})
-    receipts.append({"route": "/v1/messages", "status": 200, "door": "api", "finds": []})
-    assert "enc" in (home / "receipts.jsonl").read_text()           # sealed on disk
-    cli._save_receipts_before_uninstall()
-    fake_keychain.clear()                                           # uninstall deletes the key
-    copies = list(Path.home().glob("omna-receipts-*.jsonl"))
-    assert len(copies) == 1
-    recs = [json.loads(l) for l in copies[0].read_text().splitlines()]
-    assert [r["route"] for r in recs] == ["/v1/messages", "/v1/messages"]
-    assert recs[1]["prev"] == recs[0]["hash"] and recs[1]["hash"] == receipts._hash(recs[0]["hash"], recs[1])
+# The uninstall copy (point 2 above) was removed by owner decision 17
+# (2026-12-07): the record file is deleted with Omna and the Keychain keeps the
+# key + the last fingerprint instead. Check: test_cli.py
+# test_uninstall_deletes_the_records_and_keeps_the_chain_in_the_keychain.
 
 
 def test_a_long_reply_does_not_make_one_send_count_twice(home, monkeypatch):
