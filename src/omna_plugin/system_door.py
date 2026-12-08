@@ -256,7 +256,9 @@ class OmnaAddon:
             status=status, stats=flow.metadata.get("omna_stats") or MaskStats(),
             nbytes=flow.metadata.get("omna_nbytes", 0), ms=int((time.time() - t0) * 1000),
             stream=stream, app=flow.metadata.get("omna_app"), note=flow.metadata.get("omna_note"),
-            session_id=None, style=flow.metadata.get("omna_style", TOKENS))
+            session_id=None, style=flow.metadata.get("omna_style", TOKENS),
+            # Decision 15: only a chat message or file Omna checked is recorded.
+            checked=bool(flow.metadata.get("omna_checked")))
 
     # ---------------------------------------------------------------- TLS
     async def tls_clienthello(self, data: tls.ClientHelloData) -> None:
@@ -283,7 +285,7 @@ class OmnaAddon:
             self.pipeline.receipt(door=self._door_for_client(data.context.client), route="CONNECT",
                                   host=data.client_hello.sni or "?", status=0,
                                   stats=MaskStats(), nbytes=0, ms=0, stream=False, app=app,
-                                  note=note, session_id=None)
+                                  note=note, session_id=None, checked=False)   # decision 15: no record
 
     def _watch_pause_end(self) -> None:
         if self._pause_watch is None or self._pause_watch.done():
@@ -329,6 +331,14 @@ class OmnaAddon:
                               note="tls-refused", session_id=None)
 
     # ---------------------------------------------------------------- HTTP
+    def _restores_background(self, flow: http.HTTPFlow) -> bool:
+        """A request left alone may still get a reply holding this session's
+        stand-ins (an app loading the chat it just had): it is read only when
+        this app gets values back and the session list holds any (decision 14:
+        idle = no work)."""
+        session = self.pipeline.session
+        return not self._skip_restore(flow) and (session.registry_size + session.secrets_held) > 0
+
     def _skip_restore(self, flow: http.HTTPFlow) -> bool:
         """Leave real values OUT of this response.
 
@@ -392,8 +402,22 @@ class OmnaAddon:
             self._keep_compression_unless_restoring(flow)
 
     def _refuse_after_crash(self, flow: http.HTTPFlow, e: Exception) -> None:
-        log.error("omna: masking failed (%s: %s) — request refused, nothing sent", type(e).__name__, e)
-        flow.metadata.update(omna_note=f"refused-error:{type(e).__name__}", omna_refused=True)
+        """Decision 20 (owner 2026-12-07): an Omna error lets the message go as
+        it is, recorded "sent as-is, could not read" — unless Omna can read a
+        SECRET in it: then it is refused, never sent."""
+        from .adapters.generic import _let_go
+        body = flow.request.get_content() or b""
+        try:
+            secret = _let_go(self.pipeline, RequestView("", "POST", "", "", body)).refused is not None
+        except Exception:  # noqa: BLE001 — cannot look either: nothing was read
+            secret = False
+        if not secret:
+            log.error("omna: masking failed (%s: %s) — sent as it is, recorded", type(e).__name__, e)
+            flow.metadata.update(omna_note=f"file-not-masked:could-not-read,error-{type(e).__name__}",
+                                 omna_checked=True, omna_hands_off=True)
+            return
+        log.error("omna: masking failed (%s: %s) with a secret in it — refused, nothing sent", type(e).__name__, e)
+        flow.metadata.update(omna_note=f"refused-error:{type(e).__name__}", omna_refused=True, omna_checked=True)
         flow.response = http.Response.make(400, REFUSED_BODY, {"content-type": "application/json"})
         try:
             self._receipt(flow, 400, stream=False)
@@ -450,7 +474,12 @@ class OmnaAddon:
         note = f"file-not-masked:{out.stats.not_masked}" if out.stats.not_masked else (
             "passthrough-nonprompt" if out.passthrough else None)
         flow.metadata.update(omna_app=app, omna_adapter=adapter, omna_stats=out.stats, omna_nbytes=len(req.body),
-                             omna_note=note)
+                             omna_note=note, omna_checked=not out.passthrough)
+        if out.passthrough and out.refused is None:
+            # Decision 1/8 (rebuild 2026-12-07): not the chat send and not a
+            # file — left completely alone, both ways, with no record (15).
+            flow.metadata["omna_hands_off"] = not self._restores_background(flow)
+            return
         if out.refused:
             # Fail closed: answer locally, never forward a body we could not mask.
             flow.metadata["omna_note"] = out.refused
@@ -688,6 +717,8 @@ class OmnaAddon:
             if msg.from_client:
                 flow.metadata["omna_note"] = "websocket-binary-not-masked"
             return
+        if msg.from_client and not _ws_chat(flow):
+            return   # decision 1/8: a WebSocket that is not the chat send goes as it is
         if msg.from_client and pause.masking_off():
             flow.metadata["omna_note"] = "paused"   # paused from the menu bar (issue 16): sent as it is
             return
@@ -755,7 +786,18 @@ class OmnaAddon:
             door=self._door_for(flow), route="websocket", host=flow.request.pretty_host,
             status=101, stats=st or MaskStats(), nbytes=0, ms=0, stream=True,
             app=flow.metadata.get("omna_app"), note=note, session_id=None,
-            style=flow.metadata.get("omna_style", TOKENS))
+            style=flow.metadata.get("omna_style", TOKENS), checked=True)
+
+
+def _ws_chat(flow: http.HTTPFlow) -> bool:
+    """Decision 1/8: is this WebSocket where the chat send goes? An agent API,
+    a site's recorded send address (Copilot's Chathub), a recorded site whose
+    person's fields are read wherever they are (Grok), or a listed website
+    never recorded (its frames: the usual message fields only)."""
+    host, path = flow.request.pretty_host, flow.request.path
+    if not sites.website(host) or sites.is_agent_api(host, path) or sites.sends(host, path):
+        return True
+    return sites.fields_only(host) or not sites.recorded(sites.site_of(host))
 
 
 def build_master(policy: Policy, addon: OmnaAddon, *, port: int, ca_dir: Path,

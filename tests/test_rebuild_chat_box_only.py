@@ -126,3 +126,38 @@ def test_a_request_that_is_not_the_chat_send_goes_byte_for_byte(tmp_path, monkey
         raw = _compact({"display_name": "Rhea Castellano", "contact": EMAIL})
         sent, out = _send(tmp_path, monkeypatch, host, path, raw)
         assert sent == raw, f"{host}{path} was changed"
+
+
+# ---------------------------------------------------------------- records (decision 15)
+
+def test_records_only_for_the_chat_send_never_for_background_traffic(tmp_path, monkeypatch):
+    import asyncio
+
+    from mitmproxy.test import tflow
+
+    from omna_plugin import receipts
+    from omna_plugin.policy import Policy
+    from omna_plugin.system_door import OmnaAddon
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    addon = OmnaAddon(Pipeline(MaskingSession()), Policy(), door="system", resolver=lambda peer: (1, "Google Chrome"))
+
+    def send(host, path, obj):
+        f = tflow.tflow()
+        f.request.host, f.request.port, f.request.scheme = host, 443, "https"
+        f.request.headers["host"] = host
+        f.request.path, f.request.method = path, "POST"
+        f.request.headers["content-type"] = "application/json"
+        f.request.set_content(_compact(obj))
+        asyncio.run(addon.request(f))
+        f.response = __import__("mitmproxy").http.Response.make(200, b"{}", {"content-type": "application/json"})
+        addon.responseheaders(f)
+        addon.response(f)
+        return f
+
+    for path, obj in LOVABLE:
+        send("api.lovable.dev", path, obj)
+    send("chatgpt.com", "/backend-api/settings/user", {"contact": EMAIL})
+    assert receipts.tail(0) == [], "background traffic was recorded"
+    send("chatgpt.com", "/backend-api/f/conversation", _chatgpt_picture(f"mail {EMAIL}"))
+    recs = receipts.tail(0)
+    assert len(recs) == 1 and recs[0]["route"].startswith("/backend-api/f/conversation")

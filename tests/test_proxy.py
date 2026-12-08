@@ -264,19 +264,24 @@ async def test_proxy_pac_serves_system_door(env):
 
 
 @pytest.mark.anyio
-async def test_unparseable_inference_body_is_refused_not_forwarded(env):
+async def test_unparseable_inference_body_goes_as_it_is_unless_a_secret_is_in_it(env):
+    # Decision 20 (owner 2026-12-07): a message Omna cannot read goes as it is,
+    # recorded "could not read" (it used to be refused) …
     up, session, client = env
     before = len(up.calls)
-    r = await client.post("/v1/messages", content=b"\x1f\x8b not json", headers={"content-type": "application/json", "content-encoding": "gzip", "anthropic-version": "2023-06-01"})
-    assert r.status_code == 400 and r.json()["error"]["type"] == "omna_refused"
     r = await client.post("/v1/chat/completions", content=b"{not json", headers={"content-type": "application/json"})
-    assert r.status_code == 400
-    assert len(up.calls) == before  # nothing reached the upstream
-    assert receipts.tail(1)[0]["note"] in ("unparseable", "mask-failed")
+    assert len(up.calls) == before + 1 and up.calls[-1]["raw"] == "{not json"
+    assert "could-not-read" in receipts.tail(1)[0]["note"]
+    # … unless Omna can read a SECRET in it: then refused, nothing sent.
+    gh = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5"
+    r = await client.post("/v1/chat/completions", content=b"{not json " + gh.encode(), headers={"content-type": "application/json"})
+    assert r.status_code == 400 and r.json()["error"]["type"] == "omna_refused"
+    assert len(up.calls) == before + 1
+    assert receipts.tail(1)[0]["note"] == "secret-not-hidden"
 
 
 @pytest.mark.anyio
-async def test_mask_failed_on_non_inference_route_refuses_not_passthrough(env):
+async def test_mask_failed_on_non_inference_route_lets_it_go_and_records_it(env):
     # /v1/error is NOT in INFERENCE_PREFIXES. Valid JSON syntax, but the value
     # is a lone UTF-16 surrogate: json.loads accepts it, but masking's own
     # json.dumps(..., ensure_ascii=False).encode("utf-8") raises
@@ -287,10 +292,9 @@ async def test_mask_failed_on_non_inference_route_refuses_not_passthrough(env):
     before = len(up.calls)
     body = '{"messages": ["\\ud800"]}'.encode("ascii")
     r = await client.post("/v1/error", content=body, headers={"content-type": "application/json"})
-    assert r.status_code == 400
-    assert r.json()["error"]["type"] == "omna_refused"
-    assert len(up.calls) == before  # never reached the upstream, masked or not
-    assert receipts.tail(1)[0]["note"] == "mask-failed"
+    # Decision 20 (owner 2026-12-07): an Omna error lets it go, recorded.
+    assert len(up.calls) == before + 1
+    assert "could-not-read" in receipts.tail(1)[0]["note"]
 
 
 @pytest.mark.anyio
@@ -800,8 +804,10 @@ async def test_a_raw_text_file_body_is_masked_and_a_picture_passes(env):
 
 
 @pytest.mark.anyio
-async def test_an_upload_form_we_cannot_read_is_refused(env):
+async def test_an_upload_form_we_cannot_read_goes_as_it_is_and_is_recorded(env):
+    # Decision 20 (owner 2026-12-07): was refused.
     up, session, client = env
     before = len(up.calls)
     r = await client.post("/v1/files", content=b"garbage, not a form", headers={"content-type": "multipart/form-data; boundary=xyz"})
-    assert r.status_code == 400 and len(up.calls) == before
+    assert len(up.calls) == before + 1
+    assert "could-not-read" in receipts.tail(1)[0]["note"]

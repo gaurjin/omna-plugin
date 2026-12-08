@@ -20,8 +20,11 @@ from .stream import StreamRestorer, TextRestorer
 from .style import TOKENS
 
 
-@dataclass
+# Decision 1 (owner 2026-12-07): file names are labels, never masked.
+FILE_NAMES_MASKED = False
 
+
+@dataclass
 class MaskStats:
     counts: dict[str, int] = field(default_factory=dict)
     secrets: int = 0
@@ -300,7 +303,16 @@ class Pipeline:
     def mask_content_disposition(self, value: bytes, style: str = TOKENS) -> tuple[bytes, MaskStats]:
         """A ``Content-Disposition`` line (of a form part, or of a raw
         upload's own headers) with the file name in it masked. Anything that
-        is not readable as a name is left exactly as it was."""
+        is not readable as a name is left exactly as it was.
+
+        Rebuild 2026-12-07, owner decision 1: a file's NAME is one of the
+        labels packed around what the person sends ("never the site's own
+        labels: file IDs, file names, chat IDs, model") — the same name is in
+        the chat send's own fields, which go as they are, so the upload's copy
+        goes as it is too (a renamed upload no longer matches the name the
+        site announced). The file's CONTENT is still masked."""
+        if not FILE_NAMES_MASKED:
+            return value, MaskStats()
         total = MaskStats()
 
         def plain(m: re.Match) -> bytes:
@@ -689,7 +701,12 @@ class Pipeline:
 
     def receipt(self, *, door: str, route: str, host: str, status: int, stats: MaskStats,
                 nbytes: int, ms: int, stream: bool, app: str | None, note: str | None,
-                session_id: str | None, style: str = TOKENS) -> None:
+                session_id: str | None, style: str = TOKENS, checked: bool = True) -> None:
+        # Decision 15 (owner 2026-12-07): records ONLY for the chat messages and
+        # files Omna checked — nothing for background traffic. A refused app
+        # (tls-refused) is still written: it says why an app does not work.
+        if not checked and note != "tls-refused":
+            return
         # Keep Local Reports off suppresses ordinary usage receipts, but never a
         # refusal: that's "this app isn't working, here's why" diagnostic
         # information (surfaced by `omna status`'s refused line), not usage

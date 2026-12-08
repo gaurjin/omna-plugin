@@ -102,13 +102,14 @@ async def test_an_api_key_turn_still_goes_to_the_openai_api_and_may_be_compresse
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("enc,body", [("zstd", b"\x28\xb5\x2f\xfd not zstd"), ("zstd", None), ("snappy", b"whatever")])
-async def test_a_compressed_turn_omna_cannot_read_is_still_refused(env, enc, body):
+async def test_a_compressed_turn_omna_cannot_read_goes_as_it_is(env, enc, body):
+    # Decision 20 (owner 2026-12-07): let go + recorded (was: refused). Nothing
+    # readable in it, so no secret can be seen.
     up, client = env
     if body is None:
         body = encoding.encode(b"not json at all", "zstd")
-    r = await client.post("/v1/responses", content=body, headers={"content-type": "application/json", "content-encoding": enc, **CHATGPT})
-    assert r.status_code == 400 and r.json()["error"]["type"] == "omna_refused"
-    assert up.calls == []
+    await client.post("/v1/responses", content=body, headers={"content-type": "application/json", "content-encoding": enc, **CHATGPT})
+    assert len(up.calls) == 1
 
 
 @pytest.mark.anyio

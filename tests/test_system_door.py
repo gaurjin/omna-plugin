@@ -131,9 +131,10 @@ async def test_an_unreadable_chat_message_goes_as_it_is(door):
     assert up.last_body == b"{broken"
 
 
-async def test_a_crash_while_masking_refuses_the_request_never_forwards_it(door):
-    # Disk full while saving the registry (or any engine error): mitmproxy would
-    # log it and forward the ORIGINAL request with the real email in it.
+async def test_a_crash_while_masking_lets_it_go_unless_a_secret_is_in_it(door):
+    # Decision 20 (owner 2026-12-07): disk full while saving, or any Omna
+    # error, lets the message go as it is and records it — but a message with
+    # a SECRET Omna can read is refused, never sent.
     up, port, ctx, addon = door
     up.last_body = b"UNTOUCHED"
 
@@ -143,6 +144,11 @@ async def test_a_crash_while_masking_refuses_the_request_never_forwards_it(door)
     addon.pipeline.mask_bytes = boom
     async with httpx.AsyncClient(proxy=f"http://127.0.0.1:{port}", verify=ctx) as c:
         r = await c.post(f"https://127.0.0.1:{up.port}/api/chat", json={"prompt": f"for {EMAIL}"})
+        assert r.status_code == 200 and EMAIL.encode() in up.last_body
+        assert "could-not-read" in receipts.tail(1)[0]["note"]
+        up.last_body = b"UNTOUCHED"
+        gh = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5"
+        r = await c.post(f"https://127.0.0.1:{up.port}/api/chat", json={"prompt": f"token {gh}"})
     assert r.status_code == 400 and "omna_refused" in r.text
     assert up.last_body == b"UNTOUCHED"
     assert receipts.tail(1)[0]["note"] == "refused-error:OSError"
@@ -155,7 +161,7 @@ async def test_bypassed_app_is_tunnelled_untouched(door):
         r = await c.post(f"https://127.0.0.1:{up.port}/api/chat", json={"prompt": EMAIL})
     assert r.status_code == 200
     assert EMAIL.encode() in up.last_body                                        # bypass = really untouched
-    assert receipts.tail(1)[0]["note"] == "bypassed-by-policy"
+    assert receipts.tail(1) == []   # decision 15 (owner 2026-12-07): background traffic is not recorded (bypassed-by-policy)
 
 
 async def test_slow_resolver_does_not_serialize_concurrent_flows(tmp_path, monkeypatch):
@@ -604,7 +610,7 @@ async def test_requests_sent_while_typing_are_answered_locally_never_forwarded(t
     flow = _typing_flow(host, path, method, headers)
     await addon.request(flow)
     assert flow.response is not None and flow.response.status_code == 403
-    assert receipts.tail(1)[0]["note"] == "blocked-while-typing"
+    assert receipts.tail(1) == []   # decision 15 (owner 2026-12-07): background traffic is not recorded (blocked-while-typing)
 
 
 _MAKERSUITE = "/$rpc/google.internal.alkali.applications.makersuite.v1.MakerSuiteService/"
@@ -679,7 +685,7 @@ async def test_the_answer_to_a_security_check_is_left_alone_too(tmp_path, monkey
     addon.responseheaders(flow)
     addon.response(flow)
     assert flow.response.stream is True and flow.response.get_content() == b"<html>1.2.3.4</html>"
-    assert receipts.tail(1)[0]["note"] == "passthrough-security-check"
+    assert receipts.tail(1) == []   # decision 15 (owner 2026-12-07): background traffic is not recorded (passthrough-security-check)
 
 
 async def test_a_prompt_on_the_same_site_is_still_masked(tmp_path, monkeypatch):
@@ -978,7 +984,7 @@ async def test_claude_code_switched_off_is_not_masked_by_the_mac_wide_door(tmp_p
     off = _hello("api.anthropic.com", "claude", addon)
     await addon.tls_clienthello(off)
     assert off.ignore_connection
-    assert receipts.tail(1)[0]["note"] == "bypassed-tool-off:claude-code"
+    assert receipts.tail(1) == []   # decision 15 (owner 2026-12-07): background traffic is not recorded (bypassed-tool-off:claude-code)
     desktop = _hello("api.anthropic.com", "Claude", addon)   # the Claude desktop app is not Claude Code
     await addon.tls_clienthello(desktop)
     assert not desktop.ignore_connection

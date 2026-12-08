@@ -226,7 +226,7 @@ async def test_a_compressed_body_on_a_non_prompt_route_says_why_it_was_not_read(
     r = await client.post("/v1/things", content=gzip.compress(b'{"a": 1}'),
                           headers={"content-type": "application/json", "content-encoding": "gzip", "authorization": "Bearer k"})
     assert r.status_code == 200
-    assert receipts.tail(1)[0]["note"] == "passthrough:compressed"
+    assert receipts.tail(1) == []   # decision 15: not a message to the AI, so no record
 
 
 # ---------------------------------------------------------- the system door

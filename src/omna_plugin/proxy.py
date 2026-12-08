@@ -132,6 +132,18 @@ _BOOT_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Omna</ti
 </script></body></html>"""
 
 
+def _has_secret(pipeline, body: bytes) -> bool:
+    """Decision 20's exception: can Omna read a SECRET in this body?"""
+    from .adapters.generic import _let_go
+    from .adapters.base import RequestView
+    return _let_go(pipeline, RequestView("", "POST", "", "", body)).refused is not None
+
+
+def _checked(is_inference: bool, mstats: MaskStats, ctype: str) -> bool:
+    """Decision 15: a record only for a message to the AI or a file Omna checked."""
+    return bool(is_inference or mstats.counts or mstats.not_masked or "multipart/form-data" in (ctype or "").lower())
+
+
 def _note(passthrough: bool | str, mstats: MaskStats) -> str | None:
     """What the receipt says about a request that was not (fully) masked.
     ``passthrough``: True, or the reason as a word ("compressed",
@@ -735,19 +747,23 @@ def create_app(
                                 f.write(body)
                         except OSError:
                             pass
-                elif out.refused == "mask-failed":
-                    # The body parsed as JSON fine, but masking it blew up. Never
-                    # forward that unmasked, on ANY route (inference or not).
-                    _receipt(request, path, upstream_host, 400, MaskStats(), len(body), time.time(), stream=False, note=out.refused)
-                    return JSONResponse({"type": "error", "error": {"type": "omna_refused", "message": "omna could not mask this request; refused rather than sent unmasked"}}, status_code=400)
-                elif is_inference:
-                    _receipt(request, path, upstream_host, 400, MaskStats(), len(body), time.time(), stream=False, note=out.refused)
-                    return JSONResponse({"type": "error", "error": {"type": "omna_refused", "message": "omna could not parse this request as JSON; refused rather than sent unmasked"}}, status_code=400)
+                elif is_inference or out.refused == "mask-failed":
+                    # Decision 20 (owner 2026-12-07): a message Omna cannot read
+                    # (or an Omna error) goes as it is, recorded "could not
+                    # read" — unless Omna read a SECRET in it: then refused.
+                    if await run_in_threadpool(_has_secret, pipeline, body):
+                        _receipt(request, path, upstream_host, 400, MaskStats(), len(body), time.time(), stream=False, note="secret-not-hidden")
+                        return JSONResponse({"type": "error", "error": {"type": "omna_refused", "message": "omna found a secret in this request but could not hide it; refused rather than sent"}}, status_code=400)
+                    mstats = MaskStats(not_masked="could-not-read")
                 else:
                     passthrough = "unparseable"   # not a prompt route, not readable as JSON: sent as it is
             elif is_inference:
-                _receipt(request, path, upstream_host, 400, MaskStats(), len(body), time.time(), stream=False, note="unparseable")
-                return JSONResponse({"type": "error", "error": {"type": "omna_refused", "message": f"omna only forwards JSON to {path} (got content-type {ctype!r}, content-encoding {request.headers.get('content-encoding')!r}); refused rather than sent unmasked"}}, status_code=400)
+                # Decision 20: not JSON (or compressed in a way Omna cannot
+                # open) — let go, recorded, unless a secret is readable in it.
+                if await run_in_threadpool(_has_secret, pipeline, body):
+                    _receipt(request, path, upstream_host, 400, MaskStats(), len(body), time.time(), stream=False, note="secret-not-hidden")
+                    return JSONResponse({"type": "error", "error": {"type": "omna_refused", "message": "omna found a secret in this request but could not hide it; refused rather than sent"}}, status_code=400)
+                mstats = MaskStats(not_masked="could-not-read")
             elif request.headers.get("content-encoding"):
                 passthrough = "compressed"  # compressed and not a prompt route: forwarded as-is, marked in the receipt
             elif "multipart/form-data" in ctype.lower():
@@ -759,9 +775,14 @@ def create_app(
                 # (a transcription's "prompt") is yours too (finding 7).
                 out = await run_in_threadpool(pipeline.mask_bytes, body, ctype, api_style.style)
                 if out.body is None:
-                    _receipt(request, path, upstream_host, 400, MaskStats(), len(body), time.time(), stream=False, note=out.refused)
-                    return JSONResponse({"type": "error", "error": {"type": "omna_refused", "message": "omna could not read this upload form; refused rather than sent unmasked"}}, status_code=400)
-                body, mstats = out.body, out.stats
+                    # Decision 20: an upload form Omna cannot read goes as it is,
+                    # recorded — unless a secret is readable in it.
+                    if await run_in_threadpool(_has_secret, pipeline, body):
+                        _receipt(request, path, upstream_host, 400, MaskStats(), len(body), time.time(), stream=False, note="secret-not-hidden")
+                        return JSONResponse({"type": "error", "error": {"type": "omna_refused", "message": "omna found a secret in this upload but could not hide it; refused rather than sent"}}, status_code=400)
+                    mstats = MaskStats(not_masked="could-not-read")
+                else:
+                    body, mstats = out.body, out.stats
             else:
                 # A raw file (text, code, .env, Word, Excel) is masked; a
                 # picture, audio or PDF goes as it is and the receipt says so.
@@ -830,7 +851,7 @@ def create_app(
                         yield tail
                 finally:
                     await resp.aclose()
-                    _receipt(request, path, upstream_host, resp.status_code, mstats, len(body), t0, stream=True, note=_note(passthrough, mstats))
+                    _receipt(request, path, upstream_host, resp.status_code, mstats, len(body), t0, stream=True, note=_note(passthrough, mstats), checked=_checked(is_inference, mstats, ctype))
 
             return StreamingResponse(gen(), status_code=resp.status_code, headers=resp_headers)
 
@@ -841,10 +862,10 @@ def create_app(
                 data = json.dumps(pipeline.restore_json(json.loads(data), minted=mstats.tokens), ensure_ascii=False).encode("utf-8")
             except ValueError:
                 pass
-        _receipt(request, path, upstream_host, resp.status_code, mstats, len(body), t0, stream=False, note=_note(passthrough, mstats))
+        _receipt(request, path, upstream_host, resp.status_code, mstats, len(body), t0, stream=False, note=_note(passthrough, mstats), checked=_checked(is_inference, mstats, ctype))
         return Response(data, status_code=resp.status_code, headers=resp_headers)
 
-    def _receipt(request: Request, path: str, upstream_host: str, status: int, mstats: MaskStats, nbytes: int, t0: float, stream: bool, note: str | None = None):
+    def _receipt(request: Request, path: str, upstream_host: str, status: int, mstats: MaskStats, nbytes: int, t0: float, stream: bool, note: str | None = None, checked: bool = True):
         for tok in mstats.tokens:
             (stats["distinct_secrets"] if str(tok).startswith("SECRET_") else stats["distinct_pii"]).add(tok)
         if mstats.mask_ms > 0:  # masking actually ran (not a refusal/passthrough/no-body request)
@@ -863,6 +884,7 @@ def create_app(
             note=note,
             session_id=request.headers.get("x-claude-code-session-id"),
             style=api_style.style,
+            checked=checked,
         )
 
     async def on_error(request: Request, exc: Exception) -> Response:
