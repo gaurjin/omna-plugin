@@ -306,6 +306,11 @@ def append(record: dict) -> dict:
         stamp = _stamp(path)
         if stamp is not None:
             _HEAD[str(path)] = (stamp, rec["hash"])
+    try:
+        from . import totals
+        totals.add(rec)        # the menu bar's running totals (decisions 14, 19)
+    except Exception:  # noqa: BLE001 — a count must never lose a record
+        pass
     return rec
 
 

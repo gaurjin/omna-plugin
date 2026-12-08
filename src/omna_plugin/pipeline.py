@@ -47,6 +47,11 @@ class MaskStats:
     # The masking engine's (omna-pii-mask) L6 events, grouped
     # (receipts.finds_of): the record's totals are worked out from these (#184).
     finds: list[dict] = field(default_factory=list)
+    # Decision 19 (owner 2026-12-07): files and pictures in this request that
+    # Omna checked and masked ("Uploads protected"), and those it could not
+    # read at all ("Sent as-is").
+    files: int = 0
+    files_unread: int = 0
 
 
 def _dumps_like(original: bytes, obj, new) -> bytes:
@@ -124,6 +129,23 @@ def _merge(total: MaskStats, st: MaskStats) -> None:
     add_not_masked(total, *st.not_masked.split(","))
     if st.finds:
         total.finds = receipts.merge_finds(total.finds, st.finds)
+    total.files += st.files
+    total.files_unread += st.files_unread
+
+
+# A file Omna could not read AT ALL ("Sent as-is", decision 19) — as opposed to
+# one it read with a part left unchecked (office-hidden, pdf-scanned-pages …).
+WHOLE_UNREAD = frozenset({"pdf", "image", "old-office", "pptx", "zip", "compressed", "unknown", "docx", "xlsx",
+                          "odt", "ods", "audio", "video", "encoded-data", "engine-error", "too-large",
+                          "could-not-read"})
+
+
+def _count_file(stats: MaskStats) -> MaskStats:
+    if any(k in WHOLE_UNREAD for k in stats.not_masked.split(",") if k):
+        stats.files_unread += 1
+    else:
+        stats.files += 1
+    return stats
 
 
 # A file's NAME is text the AI reads ("Jane Doe SSN 402-99-1234.txt"); it
@@ -459,7 +481,7 @@ class Pipeline:
         old Office) go through as they are — masking those is MASTER #160.
         """
         out, stats = self._mask_file(data, content_type, style, same_size=False)
-        return (data if out is None else out), stats
+        return (data if out is None else out), _count_file(stats)
 
     def mask_file_same_size(self, data: bytes, content_type: str, style: str = TOKENS) -> tuple[bytes | None, MaskStats]:
         """``mask_file``, but the masked file is exactly as long as ``data``.
@@ -471,7 +493,8 @@ class Pipeline:
         longer and cannot be shrunk: the caller refuses the upload, never
         sends it unmasked.
         """
-        return self._mask_file(data, content_type, style, same_size=True)
+        out, stats = self._mask_file(data, content_type, style, same_size=True)
+        return out, _count_file(stats)
 
     def _mask_file(self, data: bytes, content_type: str, style: str, same_size: bool) -> tuple[bytes | None, MaskStats]:
         doc = office.kind(data)
@@ -589,6 +612,8 @@ class Pipeline:
                     head, st = self.mask_content_disposition(head, style)
                     _merge(total, st)
                 masked, st = self.mask_file(data, part_ct, style)
+                if not is_file:
+                    st.files = st.files_unread = 0   # a form's text field is not an upload (decision 19)
                 _merge(total, st)
                 out.append(head + sep + masked)
         except (TypeError, ValueError, UnicodeEncodeError, UnicodeDecodeError):
@@ -730,6 +755,9 @@ class Pipeline:
             # this request really got.
             "masking": smart_models.mode(self.session.smart),
         }
+        if stats.files or stats.files_unread:
+            rec["files"] = stats.files               # decision 19: uploads protected
+            rec["files_unread"] = stats.files_unread  # decision 19: sent as-is (could not read)
         if note:
             rec["note"] = note
         if session_id:

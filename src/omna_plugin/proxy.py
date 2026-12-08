@@ -34,7 +34,7 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from . import config, crashlog, pause, ext_l3, extension_auth, mappings, ocr, receipts
+from . import totals, config, crashlog, pause, ext_l3, extension_auth, mappings, ocr, receipts
 from .engine import MaskingSession, engine_version
 from .pipeline import MaskStats, Pipeline
 from .pipeline import _merge as _merge_ws_stats
@@ -308,7 +308,11 @@ def create_app(
             request.method, request.url.path, await request.body())
 
     async def health(request: Request) -> Response:
-        ok, n, _msg = receipts.verify()
+        # Decision 14 (idle = no work): this is asked every few seconds by the
+        # menu bar and Omna for Chrome. It used to check the whole record chain
+        # each time — re-reading and decrypting every record (50 MB on the
+        # owner's Mac). The chain is checked by `omna report` / `omna verify`;
+        # here only the small running totals are read.
         # Proof that THIS is the curl command (finding 6): only the holder of
         # the secret can answer the extension's nonce. A program squatting the
         # port cannot, so the extension sends it nothing.
@@ -344,8 +348,8 @@ def create_app(
                 "distinct_secrets_this_run": len(stats["distinct_secrets"]),
                 "distinct_pii_this_run": len(stats["distinct_pii"]),
                 "avg_mask_ms_this_run": int(stats["mask_ms_total"] / stats["mask_ms_count"]) if stats["mask_ms_count"] else 0,
-                "receipts": n,
-                "chain_intact": ok,
+                # Today's three counts + Recent (decision 19), from totals.json.
+                "today": totals.read(),
                 "registry_entries": session.registry_size,
                 "registry_at_rest": session.at_rest,  # encrypted | plaintext | locked (#131)
                 "doors": doors,
