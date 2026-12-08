@@ -24,6 +24,8 @@ dependencies = [
     "omna-pii-mask>=0.2.32,<0.3",
     # Reading text in pictures with Apple Vision (ocr.py) — macOS only; Linux skips it.
     "pyobjc-framework-Vision>=11; sys_platform == 'darwin'",
+    # The menu bar's popover shows its bundled page in a WKWebView (rebuild 2026-12-07, decision 22).
+    "pyobjc-framework-WebKit>=11; sys_platform == 'darwin'",
     "cryptography>=42",   # AES-256-GCM for registry.json at rest (vault.py)
     "httpx>=0.27",
     "starlette>=0.38",

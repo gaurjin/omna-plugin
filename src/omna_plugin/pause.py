@@ -66,7 +66,10 @@ def state() -> dict | None:
         return None
     if not isinstance(data, dict) or not isinstance(data.get("since"), (int, float)):
         return None
-    return {"since": float(data["since"]), "until": float(data.get("until") or 0), "by": str(data.get("by") or "")}
+    st = {"since": float(data["since"]), "until": float(data.get("until") or 0), "by": str(data.get("by") or "")}
+    if data.get("forever") is True:
+        st["forever"] = True
+    return st
 
 
 def _record(note: str, **extra) -> None:
@@ -97,9 +100,13 @@ def _claude_code(step: str) -> None:
         pass
 
 
-def begin(by: str = "menubar", now: float | None = None) -> dict:
+def begin(by: str = "menubar", now: float | None = None, seconds: int | None = PAUSE_SECONDS) -> dict:
     """Protection is going off on purpose. ``by="menubar"`` is a Pause (ends
-    by itself after PAUSE_SECONDS); anything else is a stop."""
+    by itself after ``seconds``: 15 min or 1 h); anything else is a stop.
+
+    ``seconds=None`` with ``by="menubar"``: "Until resumed" (owner decision 22,
+    2026-12-07) — only the menu bar's own button sets it, the note says so
+    (``forever``), and the menu bar shows it loudly until Resume."""
     have = state()
     if have and have["by"] == "menubar" and by != "menubar":
         return _pause_becomes_stop(have, by)
@@ -107,7 +114,10 @@ def begin(by: str = "menubar", now: float | None = None) -> dict:
         return have
     now = time.time() if now is None else now
     auto = by == "menubar"
-    st = {"since": now, "until": now + PAUSE_SECONDS if auto else 0, "by": by}
+    forever = auto and seconds is None
+    st = {"since": now, "until": now + int(seconds) if auto and not forever else 0, "by": by}
+    if forever:
+        st["forever"] = True
     config.ensure_home()
     _sweep_leftovers()
     # #40: a temp file of its own (a shared one crashed one of two stoppers),
@@ -237,7 +247,18 @@ def masking_off(now: float | None = None) -> bool:
     leftover note can never switch masking off for good: when in doubt, mask."""
     have = state()
     now = time.time() if now is None else now
+    if have and have["by"] == "menubar" and have.get("forever") is True:
+        return True                 # "Until resumed", set only by the menu bar's button
     return bool(have and have["by"] == "menubar" and have["until"] and now < have["until"])
+
+
+def seconds_left(now: float | None = None) -> int | None:
+    """None: not paused, or paused until resumed."""
+    have = state()
+    if not have or not have["until"]:
+        return None
+    now = time.time() if now is None else now
+    return max(0, int(have["until"] - now))
 
 
 def minutes_left(now: float | None = None) -> int | None:
@@ -254,6 +275,9 @@ def status_line() -> str | None:
     if not have:
         return None
     left = minutes_left()
+    if left is None and have.get("forever") is True and have["by"] == "menubar":
+        return ("proxy:        PAUSED until resumed — Omna is running but masks nothing: browsers, desktop apps, Claude Code "
+                "and other coding tools go to the AI UNMASKED  → Resume in the menu bar, or `omna start -d`")
     if left is None:
         return ("proxy:        STOPPED on purpose — browsers, desktop apps and Claude Code go to the AI UNMASKED; "
                 "other coding tools cannot connect  → `omna start -d`")

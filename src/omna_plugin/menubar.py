@@ -299,6 +299,20 @@ def _confirm_and_uninstall(icon, state: dict) -> None:
     icon.stop()
 
 
+def keep_alive(state: dict, port: int) -> dict | None:
+    """Crash recovery + the end of a timed Pause; the service's answer (or None).
+    Shared by both menu bars (the native popover, menubar_mac.py)."""
+    _end_pause_if_over(state)
+    h = _health(port)
+    st = pause.state()
+    if h and st and st["by"] != "menubar" and time.time() - st["since"] > 30:
+        pause.end("running")       # #43: a leftover "off on purpose" note (see _poll_once)
+    if h is None:
+        _ensure_daemon(state)
+        h = _health(port)
+    return h
+
+
 def _poll_once(icon, state: dict, port: int) -> None:
     _end_pause_if_over(state)
     h = _health(port)
@@ -570,6 +584,10 @@ def run(port: int = config.DEFAULT_PORT) -> int:
     from . import menuview
 
     stop_other_menu_bars()          # #35: the newest menu bar wins
+    if sys.platform == "darwin" and os.environ.get("OMNA_OLD_MENU") != "1":
+        # The new menu bar: a native popover (owner decision 22, 2026-12-07).
+        from . import menubar_mac
+        return menubar_mac.run(port)
 
     # A pause survives this process being quit and reopened: it is on disk.
     st = pause.state()

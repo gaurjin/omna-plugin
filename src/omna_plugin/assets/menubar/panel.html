@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<!-- The menu bar panel (owner decision 22, 2026-12-07), built from
+     omna-workspace/design/menu-bar-2026-12-07. Everything is in this one file:
+     no internet, no web fonts, no outside scripts (the page's own rule below
+     blocks any). menubar_mac.py shows it in a native popover and sends it
+     data through render(); buttons answer through window.webkit.messageHandlers.omna. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<style>
+:root{--violet:#5B4AE6;--violet-h:#4A3AD4;--violet-soft:#F1EFFE;--violet-line:#DCD7FB;--green:#15803D;--indigo:#4F46E5;
+--ink:#111827;--gray:#6B7280;--gray2:#9CA3AF;--line:#E5E7EB;--soft:#F8F9FB;--amber:#F59E0B;--amber-bg:#FEF9E7;--amber-line:#FBE7A1;
+--amber-ink:#92400E;--red:#DC2626;--red-bg:#FEF2F2;--red-line:#FBCACA;--dot:#22C55E}
+*{box-sizing:border-box;-webkit-font-smoothing:antialiased}
+html,body{margin:0;padding:0;background:#fff;color:var(--ink);font:14px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;
+-webkit-user-select:none;user-select:none;cursor:default;overflow:hidden}
+.panel{width:340px}
+.head{display:flex;justify-content:space-between;align-items:flex-start;padding:18px 20px 14px}
+.logo{font-size:22px;font-weight:800;letter-spacing:-.02em;line-height:1}
+.logo i{color:var(--violet);font-style:italic}
+.tag{margin-top:6px;font-size:13px}.tag .m{color:var(--green)}.tag .p{color:var(--indigo);margin-left:4px}
+.hctl{display:flex;gap:10px;align-items:center}
+.sw{width:44px;height:26px;border-radius:13px;background:#D1D5DB;position:relative;border:0;padding:0}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.sw.on{background:var(--violet)}.sw.on::after{left:21px}
+.sw.locked{opacity:.55}
+.circle{width:32px;height:32px;border-radius:50%;border:1px solid var(--line);background:var(--soft);display:flex;align-items:center;justify-content:center;color:#374151}
+.circle svg{width:16px;height:16px}
+.body{padding:0 20px 16px}
+.sep{border-top:1px solid var(--line)}
+.pausebox{background:var(--amber-bg);border:1px solid var(--amber-line);border-radius:12px;padding:12px;margin-bottom:12px}
+.pausebox .t{color:var(--amber-ink);font-weight:600;font-size:13px;display:flex;align-items:center;gap:8px}
+.pausebox .t::before{content:"";width:8px;height:8px;border-radius:50%;background:#FCD34D}
+.prow{display:flex;gap:6px;align-items:center;margin-top:10px}
+.chip{border:1px solid transparent;background:#FFFDF5;color:var(--amber-ink);border-radius:8px;padding:5px 9px;font-size:12px}
+.chip.sel{background:#FDF0C4;border-color:#F0B54A;font-weight:600}
+.resume{margin-left:auto;background:var(--violet);color:#fff;border:0;border-radius:8px;padding:6px 12px;font-weight:600;font-size:12px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.card{border:1px solid var(--line);background:var(--soft);border-radius:12px;padding:12px 6px;text-align:center}
+.card.on{background:var(--violet-soft);border-color:var(--violet-line)}
+.card b{display:block;font-size:26px;font-weight:700;line-height:1.1}.card.on b{color:#3F33C9}
+.card span{font-size:11.5px;color:var(--gray);line-height:1.25;display:block;margin-top:3px}
+.rhead{display:flex;justify-content:space-between;margin:16px 0 4px;font-size:12.5px;color:var(--gray)}
+.link{color:var(--gray2);background:none;border:0;padding:0;font-size:12.5px}
+.recent{list-style:none;margin:0;padding:0}
+.recent li{display:flex;justify-content:space-between;gap:8px;padding:6px 0 6px 4px;font-size:13px}
+.recent li .w{display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.recent li .w::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--violet)}
+.recent li .a{color:var(--gray);font-size:12px;white-space:nowrap}
+.empty{color:var(--gray2);font-size:12.5px;padding:8px 0}
+.big{width:100%;margin-top:12px;border:1px solid var(--line);background:var(--soft);border-radius:12px;padding:10px;font-weight:600;font-size:13.5px;display:flex;align-items:center;justify-content:center;gap:8px;color:var(--ink)}
+.big svg{width:16px;height:16px;color:var(--violet)}
+.big.primary{background:var(--violet);border-color:var(--violet);color:#fff}.big.primary svg{color:#fff}
+.foot{display:flex;justify-content:center;align-items:center;gap:8px;padding:10px 20px 12px;font-size:12px;color:var(--gray)}
+.foot .d{width:8px;height:8px;border-radius:50%;background:var(--dot)}
+.foot .d.paused{background:var(--amber)}.foot .d.off{background:var(--red)}
+.foot .link{color:var(--gray);font-size:12px}
+.sect{font-size:11px;letter-spacing:.08em;color:var(--gray);font-weight:600;margin:14px 0 4px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.row:last-of-type{border-bottom:0}
+.row .n{font-weight:600;font-size:13.5px}.row .s{font-size:12px;color:var(--gray);margin-top:2px}
+.badge{font-size:11px;background:var(--violet-soft);color:var(--violet);border-radius:10px;padding:1px 7px;margin-left:6px;font-weight:500}
+.right{color:var(--gray);font-size:13px;white-space:nowrap}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.btn{border:1px solid var(--line);background:var(--soft);border-radius:10px;padding:9px;font-weight:600;font-size:13px;color:var(--ink)}
+.btn.red{background:var(--red-bg);border-color:var(--red-line);color:var(--red)}
+.input{display:flex;gap:8px;margin-top:10px}
+.input input{flex:1;border:1px solid #D1D5DB;border-radius:10px;padding:9px 10px;font:inherit;font-size:13px;-webkit-user-select:text;user-select:text}
+.input button{background:var(--violet);color:#fff;border:0;border-radius:10px;padding:0 14px;font-weight:600}
+.list{margin-top:10px;border:1px solid var(--line);border-radius:12px;background:var(--soft);padding:6px 10px;min-height:52px}
+.list .item{display:flex;justify-content:space-between;align-items:center;padding:6px 0;font-size:13px}
+.list .none{color:var(--gray2);font-size:12.5px;text-align:center;padding:12px 0}
+.err{color:var(--red);font-size:12px;margin-top:6px;min-height:14px}
+.p{font-size:12.5px;color:var(--gray);margin:4px 0 0}
+.seg{display:inline-flex;background:#F3F4F6;border:1px solid var(--line);border-radius:10px;padding:2px}
+.seg button{border:0;background:none;border-radius:8px;padding:4px 9px;font-size:12.5px;color:var(--gray)}
+.seg button.sel{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.prooft{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
+.proof{background:var(--violet-soft);border:1px solid var(--violet-line);border-radius:12px;padding:12px;margin-top:12px}
+.proof .nums{display:grid;grid-template-columns:repeat(3,1fr);text-align:center}
+.proof .nums b{display:block;font-size:22px;color:#3F33C9}.proof .nums span{font-size:11.5px;color:var(--gray)}
+.proof .line{border-top:1px solid var(--violet-line);margin-top:10px;padding-top:8px;font-size:12px;color:var(--gray);display:flex;gap:6px}
+.proof .line::before{content:"✓";color:var(--green);font-weight:700}
+.fmt{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:13px}
+.hidden{display:none}
+button{cursor:default;font-family:inherit}
+</style>
+</head>
+<body>
+<div class="panel">
+  <div class="head">
+    <div><div class="logo"><i>O</i>mna</div><div class="tag"><span class="m">Mask it.</span><span class="p">Prove it.</span></div></div>
+    <div class="hctl">
+      <button id="sw" class="sw" aria-label="Protection on or off"></button>
+      <button id="nav" class="circle" aria-label="Settings"></button>
+    </div>
+  </div>
+
+  <!-- main -->
+  <div id="v-main">
+    <div class="body">
+      <div id="pausebox" class="pausebox hidden">
+        <div class="t" id="pausetext">Protection paused</div>
+        <div class="prow">
+          <button class="chip" data-pause="15m">15m</button>
+          <button class="chip" data-pause="1h">1h</button>
+          <button class="chip" data-pause="forever">Until resumed</button>
+          <button class="resume" id="resume">Resume</button>
+        </div>
+      </div>
+      <div class="cards" id="cards"></div>
+      <div class="rhead"><span>Recent</span><button class="link" id="clear">Clear</button></div>
+      <ul class="recent" id="recent"></ul>
+      <button class="big" id="export"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>Export Proof Report</button>
+    </div>
+  </div>
+
+  <!-- settings -->
+  <div id="v-settings" class="hidden">
+    <div class="sep"></div>
+    <div class="body">
+      <div class="sect">PROTECTION</div>
+      <div class="row"><div><div class="n">File uploads</div><div class="s">Always checked and masked before upload.</div></div><button id="s-uploads" class="sw on locked" aria-label="File uploads (always on)"></button></div>
+      <div class="row"><div><div class="n">Restore on reply<span class="badge">(shield mode)</span></div><div class="s">Replies come back with your real values.</div></div><button id="s-restore" class="sw"></button></div>
+      <div class="row" id="s-exc"><div><div class="n">Exceptions</div><div class="s">Words and values Omna never hides.</div></div><div class="right"><span id="exc-count">None</span> ›</div></div>
+      <div class="sect">SYSTEM</div>
+      <div class="row"><div><div class="n">Launch at login</div><div class="s">Start quietly when your Mac starts.</div></div><button id="s-login" class="sw"></button></div>
+      <div class="two"><button class="btn" id="logs">&gt;_ Open logs</button><button class="btn red" id="quit">⏻ Quit Omna</button></div>
+    </div>
+  </div>
+
+  <!-- exceptions -->
+  <div id="v-exc" class="hidden">
+    <div class="sep"></div>
+    <div class="body">
+      <div class="sect">EXCEPTIONS</div>
+      <p class="p">Omna hides private details by default. Add a word or value below and Omna will never hide it — for example your company's name.</p>
+      <div class="input"><input id="exc-in" placeholder="e.g. Acme Robotics" maxlength="200"><button id="exc-add">Add</button></div>
+      <div class="err" id="exc-err"></div>
+      <div class="list" id="exc-list"></div>
+    </div>
+  </div>
+
+  <!-- export -->
+  <div id="v-export" class="hidden">
+    <div class="sep"></div>
+    <div class="body">
+      <div class="prooft"><div class="sect" style="margin:0">PROOF REPORT</div>
+        <div class="seg" id="period"><button data-v="today" class="sel">Today</button><button data-v="7d">7 days</button><button data-v="30d">30 days</button></div></div>
+      <div class="proof"><div class="nums" id="pnums"></div><div class="line" id="pline"></div></div>
+      <div class="fmt"><span>Format</span><div class="seg" id="format"><button data-v="pdf" class="sel">PDF Report</button><button data-v="json">JSON Audit</button><button data-v="csv">CSV</button></div></div>
+      <button class="big primary" id="download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>Download Proof Report</button>
+      <div class="err" id="dl-msg" style="color:var(--gray)"></div>
+    </div>
+  </div>
+
+  <div class="sep"></div>
+  <div class="foot"><span class="d" id="fdot"></span><span id="ftext">…</span><span>·</span><span id="fver"></span><span>·</span><button class="link" id="feedback">Feedback</button></div>
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const send = (action, arg) => { try { window.webkit.messageHandlers.omna.postMessage({action, arg: arg ?? null}); } catch (e) {} };
+const GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+const BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 18l-6-6 6-6"/></svg>';
+let S = null, view = "main", period = "today", format = "pdf";
+
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+function show(v) {
+  view = v;
+  for (const k of ["main", "settings", "exc", "export"]) $("v-" + k).classList.toggle("hidden", k !== v);
+  $("nav").innerHTML = v === "main" ? GEAR : BACK;
+  $("nav").setAttribute("aria-label", v === "main" ? "Settings" : "Back");
+  if (v === "export") send("preview", period);
+  send("resize", document.querySelector(".panel").offsetHeight);
+}
+
+function mmss(s) { const m = Math.floor(s / 60), r = s % 60; return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`; }
+
+// Called by menubar_mac.py with menupanel.state().
+function render(s) {
+  S = s;
+  $("sw").classList.toggle("on", s.on);
+  $("pausebox").classList.toggle("hidden", !s.paused);
+  if (s.paused) {
+    $("pausetext").textContent = s.pause_left == null ? "Protection paused · until you resume" : `Protection paused · ${mmss(s.pause_left)} left`;
+    document.querySelectorAll("[data-pause]").forEach((b) => b.classList.toggle("sel", b.dataset.pause === s.pause_kind));
+  }
+  const cards = $("cards"); cards.textContent = "";
+  s.counts.forEach((n, i) => { const c = el("div", "card" + (n > 0 && i < 2 ? " on" : "")); c.append(el("b", null, String(n)), el("span", null, s.labels[i])); cards.append(c); });
+  const r = $("recent"); r.textContent = "";
+  if (!s.recent.length) r.append(el("li", "empty", "Nothing hidden yet today."));
+  for (const x of s.recent) { const li = el("li"); li.append(el("span", "w", x.what), el("span", "a", [x.app, x.ago].filter(Boolean).join(" · "))); r.append(li); }
+  $("s-restore").classList.toggle("on", s.settings.restore);
+  $("s-login").classList.toggle("on", s.settings.login);
+  $("exc-count").textContent = s.exceptions.length ? String(s.exceptions.length) : "None";
+  const l = $("exc-list"); l.textContent = "";
+  if (!s.exceptions.length) l.append(el("div", "none", "Omna hides every private detail it finds."));
+  for (const v of s.exceptions) { const it = el("div", "item"); const b = el("button", "link", "Remove"); b.onclick = () => send("exc_remove", v); it.append(el("span", null, v), b); l.append(it); }
+  $("fdot").className = "d " + s.status[0];
+  $("ftext").textContent = s.status[1];
+  $("fver").textContent = s.version ? "v" + s.version : "";
+  $("pline").textContent = s.proof_line;
+  send("resize", document.querySelector(".panel").offsetHeight);
+}
+
+// Called with the chosen period's numbers (menupanel.preview).
+function preview(p) {
+  const n = $("pnums"); n.textContent = "";
+  p.counts.forEach((v, i) => { const d = el("div"); d.append(el("b", null, String(v)), el("span", null, S ? S.labels[i] : "")); n.append(d); });
+}
+function excError(t) { $("exc-err").textContent = t || ""; if (!t) $("exc-in").value = ""; }
+function exported(t) { $("dl-msg").textContent = t || ""; }
+
+$("sw").onclick = () => send("toggle", !(S && S.on));
+$("nav").onclick = () => show(view === "main" ? "settings" : view === "exc" ? "settings" : "main");
+document.querySelectorAll("[data-pause]").forEach((b) => b.onclick = () => send("pause", b.dataset.pause));
+$("resume").onclick = () => send("resume");
+$("clear").onclick = () => send("clear_recent");
+$("export").onclick = () => show("export");
+$("s-restore").onclick = () => send("restore", !(S && S.settings.restore));
+$("s-login").onclick = () => send("login", !(S && S.settings.login));
+$("s-exc").onclick = () => show("exc");
+$("logs").onclick = () => send("logs");
+$("quit").onclick = () => send("quit");
+$("feedback").onclick = () => send("feedback");
+$("exc-add").onclick = () => send("exc_add", $("exc-in").value);
+$("exc-in").addEventListener("keydown", (e) => { if (e.key === "Enter") send("exc_add", $("exc-in").value); });
+for (const [id, set] of [["period", (v) => { period = v; send("preview", v); }], ["format", (v) => { format = v; }]]) {
+  $(id).querySelectorAll("button").forEach((b) => b.onclick = () => { $(id).querySelectorAll("button").forEach((x) => x.classList.toggle("sel", x === b)); set(b.dataset.v); });
+}
+$("download").onclick = () => { exported("Saving…"); send("export", {period, format}); };
+$("nav").innerHTML = GEAR;
+send("ready");
+</script>
+</body>
+</html>
