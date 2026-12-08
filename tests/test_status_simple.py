@@ -20,7 +20,7 @@ def _h(**kw):
 
 @pytest.fixture
 def mac(monkeypatch):
-    monkeypatch.setattr(cli, "_health", lambda port: _h())
+    monkeypatch.setattr(cli, "_health", lambda port, **k: _h())
     monkeypatch.setattr(cli, "_mac_apps_route", lambda: ("Wi-Fi", True))
     monkeypatch.setattr(cli.claude_code, "status", lambda f: {"wired": True, "hook": True, "file": "x"})
     monkeypatch.setattr(cli.sys, "platform", "darwin")
@@ -62,7 +62,7 @@ def test_the_headline_names_what_is_not_protected(mac, monkeypatch, capsys):
 
 
 def test_nothing_covered_is_not_called_on(mac, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "_health", lambda port: _h(extension_last_seen=None, doors={"api": True, "system": False}))
+    monkeypatch.setattr(cli, "_health", lambda port, **k: _h(extension_last_seen=None, doors={"api": True, "system": False}))
     monkeypatch.setattr(cli.claude_code, "status", lambda f: {"wired": False, "hook": False, "file": "x"})
     out = _out(capsys)
     assert out.splitlines()[0] == "Omna is running, but nothing is protected yet"
@@ -72,7 +72,7 @@ def test_nothing_covered_is_not_called_on(mac, monkeypatch, capsys):
 
 
 def test_chrome_not_connected_fits_and_says_both_cases(mac, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "_health", lambda port: _h(extension_last_seen=None))
+    monkeypatch.setattr(cli, "_health", lambda port, **k: _h(extension_last_seen=None))
     out = _out(capsys)
     assert "Chrome" in out and "Not connected yet" in out and "chromewebstore.google.com" in out
     assert "✓  Chrome" not in out
@@ -80,7 +80,7 @@ def test_chrome_not_connected_fits_and_says_both_cases(mac, monkeypatch, capsys)
 
 
 def test_off_says_so_and_claims_nothing(mac, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "_health", lambda port: None)
+    monkeypatch.setattr(cli, "_health", lambda port, **k: None)
     out = _out(capsys)
     assert out.splitlines()[0] == "Omna is OFF — nothing is masked"
     assert "exactly as you wrote it" in out and "Claude Code" in out and "omna start -d" in out
@@ -91,7 +91,7 @@ def test_off_says_so_and_claims_nothing(mac, monkeypatch, capsys):
 
 def test_stopped_proxy_says_off_and_points_to_start(mac, monkeypatch, capsys):
     # #45: `omna status` when the proxy is stopped — the not-running state.
-    monkeypatch.setattr(cli, "_health", lambda port: None)
+    monkeypatch.setattr(cli, "_health", lambda port, **k: None)
     monkeypatch.setattr(cli.claude_code, "status", lambda f: {"wired": False, "hook": False, "file": "x"})
     out = _out(capsys)
     assert out.splitlines()[0] == "Omna is OFF — nothing is masked"
@@ -103,7 +103,7 @@ def test_stopped_proxy_says_off_and_points_to_start(mac, monkeypatch, capsys):
 
 
 def test_a_pause_that_is_over_is_not_shown_as_0_minutes(mac, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "_health", lambda port: None)
+    monkeypatch.setattr(cli, "_health", lambda port, **k: None)
     pause.begin("menubar", now=time.time() - 3600)          # 15-minute pause, an hour ago
     out = _out(capsys)
     assert "0 more minutes" not in out
@@ -111,7 +111,7 @@ def test_a_pause_that_is_over_is_not_shown_as_0_minutes(mac, monkeypatch, capsys
 
 
 def test_a_pause_says_it_comes_back_by_itself(mac, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "_health", lambda port: None)
+    monkeypatch.setattr(cli, "_health", lambda port, **k: None)
     pause.begin("menubar")
     out = _out(capsys)
     assert out.splitlines()[0].startswith("Omna is paused for 15 more minutes")

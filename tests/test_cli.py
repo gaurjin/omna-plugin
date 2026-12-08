@@ -368,7 +368,7 @@ def test_status_shows_extension_connected_when_recently_seen(capsys, monkeypatch
     # above, applied to the one function cmd_status calls to reach the proxy.
     now = 1_000_000.0
     monkeypatch.setattr("omna_plugin.cli.time.time", lambda: now)
-    monkeypatch.setattr("omna_plugin.cli._health", lambda port: _fake_health(now - 5, "0.6.0"))
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: _fake_health(now - 5, "0.6.0"))
 
     assert main(["status", "--details"]) == 0
     out, _ = capsys.readouterr()
@@ -379,7 +379,7 @@ def test_status_shows_extension_not_connected_when_stale(capsys, monkeypatch):
     now = 1_000_000.0
     monkeypatch.setattr("omna_plugin.cli.time.time", lambda: now)
     # Older than the 120s freshness window used by cmd_status.
-    monkeypatch.setattr("omna_plugin.cli._health", lambda port: _fake_health(now - 121, "0.5.0"))
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: _fake_health(now - 121, "0.5.0"))
 
     assert main(["status", "--details"]) == 0
     out, _ = capsys.readouterr()
@@ -389,7 +389,7 @@ def test_status_shows_extension_not_connected_when_stale(capsys, monkeypatch):
 def test_status_shows_extension_not_connected_when_never_seen(capsys, monkeypatch):
     now = 1_000_000.0
     monkeypatch.setattr("omna_plugin.cli.time.time", lambda: now)
-    monkeypatch.setattr("omna_plugin.cli._health", lambda port: _fake_health(None))
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: _fake_health(None))
 
     assert main(["status", "--details"]) == 0
     out, _ = capsys.readouterr()
@@ -397,7 +397,7 @@ def test_status_shows_extension_not_connected_when_never_seen(capsys, monkeypatc
 
 
 def test_mappings_command_refuses_when_proxy_not_running(capsys, monkeypatch):
-    monkeypatch.setattr("omna_plugin.cli._health", lambda port: None)
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: None)
     assert main(["mappings"]) == 1
     _, err = capsys.readouterr()
     assert "isn't running" in err
@@ -406,7 +406,7 @@ def test_mappings_command_refuses_when_proxy_not_running(capsys, monkeypatch):
 def test_mappings_command_opens_the_browser_with_the_dashboard_token(monkeypatch):
     from omna_plugin import config
 
-    monkeypatch.setattr("omna_plugin.cli._health", lambda port: {"ok": True})
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: {"ok": True})
     opened = []
     monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url) or True)
     assert main(["mappings"]) == 0
@@ -439,7 +439,7 @@ def test_restart_daemon_respawns_with_the_same_smart_and_secrets_mode(monkeypatc
     pidfile = tmp_path / "omna.pid"
     pidfile.write_text("4242")
     monkeypatch.setattr("omna_plugin.config.pid_path", lambda: pidfile)
-    monkeypatch.setattr("omna_plugin.cli._health", lambda port: {"smart": True, "restore_secrets": False})
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: {"smart": True, "restore_secrets": False})
     pol = Policy.load()
     pol.restore_secrets = False       # the SAVED setting decides (lead L1), not the daemon's answer
     pol.save()
@@ -460,7 +460,7 @@ def test_restart_daemon_does_not_double_spawn_a_foreground_instance(monkeypatch,
     # anyway; it must instead do nothing but say so.
     monkeypatch.setattr("omna_plugin.mac.launchd.plist_path", lambda: tmp_path / "missing.plist")
     monkeypatch.setattr("omna_plugin.config.pid_path", lambda: tmp_path / "no-such-pidfile")
-    monkeypatch.setattr("omna_plugin.cli._health", lambda port: {"smart": False, "restore_secrets": True})
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: {"smart": False, "restore_secrets": True})
     monkeypatch.setattr("omna_plugin.cli._spawn", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not spawn a second instance")))
 
     _real_restart_daemon()
@@ -476,7 +476,7 @@ def test_restart_daemon_warns_when_the_respawned_proxy_never_comes_up(monkeypatc
     pidfile = tmp_path / "omna.pid"
     pidfile.write_text("4242")
     monkeypatch.setattr("omna_plugin.config.pid_path", lambda: pidfile)
-    monkeypatch.setattr("omna_plugin.cli._health", lambda port: {"smart": False, "restore_secrets": True})
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: {"smart": False, "restore_secrets": True})
     monkeypatch.setattr("os.kill", lambda pid, sig: (_ for _ in ()).throw(ProcessLookupError()) if sig == 0 else None)  # closes at once
     monkeypatch.setattr("omna_plugin.cli._spawn", lambda port, smart, no_restore_secrets=False: 4243)
     monkeypatch.setattr("omna_plugin.cli._wait_healthy", lambda port, seconds: None)
@@ -538,7 +538,7 @@ def test_restart_daemon_force_stops_an_old_copy_that_never_closes(monkeypatch, t
             raise ProcessLookupError
 
     monkeypatch.setattr("os.kill", fake_kill)
-    monkeypatch.setattr("omna_plugin.cli._health", lambda port: None)
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: None)
     clock = {"t": 0.0}
     monkeypatch.setattr("time.monotonic", lambda: clock["t"])
     monkeypatch.setattr("time.sleep", lambda s: clock.__setitem__("t", clock["t"] + s))
@@ -586,7 +586,7 @@ def test_enroll_with_no_args_reports_not_enrolled(capsys):
 
 
 def test_status_shows_enrolment_when_tagged(monkeypatch, capsys):
-    monkeypatch.setattr("omna_plugin.cli._health", lambda port: None)
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: None)
     main(["enroll", "--org", "Acme Inc", "--dept", "engineering"])
     capsys.readouterr()
     main(["status", "--details"])
@@ -842,7 +842,7 @@ def test_log_says_when_a_file_was_not_masked(capsys):
 def test_status_says_what_files_are_masked_and_how_to_turn_on_smart(capsys, monkeypatch):
     now = 1_000_000.0
     monkeypatch.setattr("omna_plugin.cli.time.time", lambda: now)
-    monkeypatch.setattr("omna_plugin.cli._health", lambda port: {**_fake_health(None, None), "ocr": True})
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: {**_fake_health(None, None), "ocr": True})
     monkeypatch.setattr("omna_plugin.pdf.available", lambda: True)
     assert main(["status", "--details"]) == 0
     out, _ = capsys.readouterr()
@@ -854,7 +854,7 @@ def test_status_says_what_files_are_masked_and_how_to_turn_on_smart(capsys, monk
 def test_status_is_honest_where_pictures_cannot_be_read(capsys, monkeypatch):
     now = 1_000_000.0
     monkeypatch.setattr("omna_plugin.cli.time.time", lambda: now)
-    monkeypatch.setattr("omna_plugin.cli._health", lambda port: {**_fake_health(None, None), "smart": True, "ocr": False,
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: {**_fake_health(None, None), "smart": True, "ocr": False,
                                                                  "smart_models": ["compact"]})
     monkeypatch.setattr("omna_plugin.pdf.available", lambda: False)
     assert main(["status", "--details"]) == 0
@@ -950,7 +950,7 @@ def test_status_tells_the_truth_about_codex(monkeypatch, tmp_path, capsys, cfg, 
     """Security review 2026-11-11, finding 8."""
     p = tmp_path / "config.toml"
     p.write_text(cfg)
-    monkeypatch.setattr("omna_plugin.cli._health", lambda port: None)
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: None)
     monkeypatch.setattr("omna_plugin.cli.shutil.which", lambda name: "/usr/local/bin/codex" if name == "codex" else None)
     monkeypatch.setattr("omna_plugin.codex.settings_file", lambda: p)
     main(["status", "--details"])
@@ -987,7 +987,7 @@ def test_restart_after_a_policy_save_reads_the_saved_setting_not_the_dying_daemo
     pidfile = tmp_path / "omna.pid"
     pidfile.write_text("4242")
     monkeypatch.setattr("omna_plugin.config.pid_path", lambda: pidfile)
-    monkeypatch.setattr("omna_plugin.cli._health", lambda port: None)       # the daemon is not answering
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: None)       # the daemon is not answering
     monkeypatch.setattr("os.kill", lambda pid, sig: None)
     spawned = _spawn_recorder(monkeypatch)
     pol = Policy.load()
@@ -1194,7 +1194,7 @@ def _restart_with_old_copy_closing(monkeypatch, tmp_path, during_close=None, dur
 
     monkeypatch.setattr("os.kill", fake_kill)
     monkeypatch.setattr("time.sleep", lambda s: None)
-    monkeypatch.setattr("omna_plugin.cli._health", lambda port: {"smart": False})
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: {"smart": False})
     monkeypatch.setattr("omna_plugin.cli._wait_healthy", fake_wait_healthy)
     spawned = []
     monkeypatch.setattr("omna_plugin.cli._spawn",
@@ -1262,7 +1262,7 @@ def test_stop_does_not_claim_success_when_the_named_copy_is_gone_but_one_still_a
     config.ensure_home()
     config.pid_path().write_text("999999")
     monkeypatch.setattr("os.kill", lambda pid, sig: (_ for _ in ()).throw(ProcessLookupError()))
-    monkeypatch.setattr("omna_plugin.cli._health", lambda port: {"smart": False})
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: {"smart": False})
     monkeypatch.setattr("time.sleep", lambda s: None)
     assert main(["stop"]) == 1
     out = capsys.readouterr().out
@@ -1276,7 +1276,7 @@ def test_stop_with_an_empty_omna_pid_never_signals_process_zero(monkeypatch, cap
     config.pid_path().write_text("")
     sent = []
     monkeypatch.setattr("os.kill", lambda pid, sig: sent.append(pid))
-    monkeypatch.setattr("omna_plugin.cli._health", lambda port: None)
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: None)
     main(["stop"])
     assert 0 not in sent
 
@@ -1313,7 +1313,7 @@ def _hand_off_setup(monkeypatch, tmp_path, helper):
     config.ensure_home()
     config.pid_path().write_text("4242")
     monkeypatch.setattr("omna_plugin.cli._hand_off_restart", _real_hand_off_restart)
-    monkeypatch.setattr("omna_plugin.cli._health", lambda port: {"smart": True})
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: {"smart": True})
     monkeypatch.setattr("omna_plugin.cli._wait_healthy", lambda port, seconds: {"engine": "x"})
     stopped = []
     monkeypatch.setattr("os.kill", lambda pid, sig: stopped.append((pid, sig)))
@@ -1428,3 +1428,75 @@ def test_a_restart_swaps_copies_under_the_start_lock(monkeypatch):
     monkeypatch.setattr(c, "_replace_running_copy", lambda *a, **k: seen.append("swap"))
     c._restart_here(18793, False, False)
     assert seen == ["lock", "swap", "unlock"], seen
+
+
+
+def _record_spawns_keep_real_who_answers(monkeypatch):
+    spawned = []
+    monkeypatch.setattr("omna_plugin.cli._spawn", lambda port, smart, no_restore_secrets=False: spawned.append(port) or 4243)
+    monkeypatch.setattr("omna_plugin.cli._wait_healthy", lambda port, seconds: {"engine": "x"})
+    monkeypatch.setattr("omna_plugin.cli._pair_chrome", lambda quiet=False: None)
+    return spawned
+
+
+@pytest.mark.parametrize("err", ["ReadTimeout", "ConnectTimeout"])
+@pytest.mark.parametrize("cmd", [["ensure"], ["start", "-d"], ["start"]])
+def test_a_busy_omna_that_answers_slowly_is_not_started_twice(monkeypatch, cmd, err):
+    # G14 (2026-12-07): busy with big pastes, Omna took over 1 s to answer its
+    # health check; `omna ensure` read that as "nobody", started a second copy
+    # (which could not get the port and died) and wrote it into omna.pid, so the
+    # next settings change stopped the dead copy and never restarted the live one.
+    import httpx
+    spawned = _record_spawns_keep_real_who_answers(monkeypatch)
+    monkeypatch.setattr("omna_plugin.daemon.run", lambda **k: spawned.append("foreground"))
+    monkeypatch.setattr("omna_plugin.cli.httpx.get", lambda *a, **k: (_ for _ in ()).throw(getattr(httpx, err)("busy")))
+    assert main(cmd) == 0
+    assert spawned == [], "a second copy was started while Omna was busy"
+
+
+def test_nothing_listening_still_starts_a_copy(monkeypatch):
+    import httpx
+    spawned = _record_spawns_keep_real_who_answers(monkeypatch)
+    monkeypatch.setattr("omna_plugin.cli.httpx.get", lambda *a, **k: (_ for _ in ()).throw(httpx.ConnectError("refused")))
+    assert main(["ensure"]) == 0
+    assert spawned == [7788]
+
+
+def test_a_broken_answer_is_not_read_as_busy(monkeypatch):
+    # Reviewer 2026-12-07: only a SLOW answer means "busy"; a dropped
+    # connection must not make `omna ensure` say all is well.
+    import httpx
+    spawned = _record_spawns_keep_real_who_answers(monkeypatch)
+    monkeypatch.setattr("omna_plugin.cli.httpx.get", lambda *a, **k: (_ for _ in ()).throw(httpx.RemoteProtocolError("dropped")))
+    assert main(["ensure"]) == 0
+    assert spawned == [7788]
+
+
+def test_a_restart_keeps_smart_masking_when_the_busy_copy_does_not_answer(monkeypatch):
+    from omna_plugin import config
+    config.ensure_home()
+    config.pid_path().write_text("4242")
+    pol = Policy.load(); pol.smart = "on"; pol.save()
+    got = []
+    monkeypatch.setattr("omna_plugin.mac.launchd.plist_path", lambda: config.home() / "no-such.plist")
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: None)
+    monkeypatch.setattr("omna_plugin.cli._hand_off_restart", lambda port, smart, nrs: got.append(smart))
+    _real_restart_daemon()
+    assert got == [True]
+
+
+def test_status_waits_for_a_busy_copy_before_saying_not_running(monkeypatch):
+    # G14 run 3 (2026-12-07): a fresh copy loading its smart models took over
+    # 1 s to answer, and `omna status` said "NOT running — nothing is masked".
+    import httpx
+    seen = []
+
+    def get(url, timeout=None, **k):
+        seen.append(timeout)
+        if timeout is None or timeout < 3:
+            raise httpx.ReadTimeout("busy")
+        return httpx.Response(200, json={"smart": True, "requests_this_run": 0})
+    monkeypatch.setattr("omna_plugin.cli.httpx.get", get)
+    from omna_plugin import cli
+    assert cli._health(7788, timeout=5.0)["smart"] is True
+    assert cli._health(7788) is None

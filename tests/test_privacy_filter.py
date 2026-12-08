@@ -107,7 +107,7 @@ def test_its_model_files_are_still_checked_when_off(monkeypatch):
     assert [r["model"] for r in smart.verify_models()] == ["openai-privacy-filter", "compact"]
 
 
-def _health(port):
+def _health(port, **k):
     return {"ok": True, "smart": True, "smart_models": ["compact"], "requests_this_run": 0,
             "restore_secrets": True, "ocr": True}
 

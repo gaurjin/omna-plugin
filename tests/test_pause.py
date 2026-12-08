@@ -118,7 +118,7 @@ def test_omna_stop_is_written_down_and_start_closes_it(monkeypatch, capsys, home
 
 def test_status_names_the_pause_and_the_minutes_left(cli_calls, monkeypatch, capsys):
     menubar._toggle_masking({"ok": True}, {"paused": False})
-    monkeypatch.setattr("omna_plugin.cli._health", lambda port: None)
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: None)
     main(["status", "--details"])
     out = capsys.readouterr()[0]
     assert "PAUSED" in out and "UNMASKED" in out and "Resumes by itself in 15 min" in out

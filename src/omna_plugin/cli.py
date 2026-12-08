@@ -56,9 +56,9 @@ from .policy import Policy
 from .style import STYLES
 
 
-def _health(port: int) -> dict | None:
+def _health(port: int, timeout: float = 1.0) -> dict | None:
     try:
-        r = httpx.get(f"{config.base_url(port)}/omna/health", timeout=1.0, trust_env=False)
+        r = httpx.get(f"{config.base_url(port)}/omna/health", timeout=timeout, trust_env=False)
         if r.status_code == 200:
             return r.json()
     except httpx.HTTPError:
@@ -69,12 +69,18 @@ def _health(port: int) -> dict | None:
 def _who_answers(port: int) -> str:
     """"omna" when the curl command answers on ``port`` and proves it holds
     this machine's secret, "stranger" when something else answers there,
+    "busy" when something holds the port but answers too slowly (G14),
     "nobody" when nothing does (finding 6: `omna ensure` used to accept any
     program that answered /omna/health as Omna)."""
     token = extension_auth.ensure_token()   # no secret yet = nothing could prove it: make one first
     nonce = secrets.token_hex(16)
     try:
         r = httpx.get(f"{config.base_url(port)}/omna/health", params={"nonce": nonce}, timeout=1.0, trust_env=False)
+    except httpx.TimeoutException:
+        # G14 (2026-12-07): something holds the port but is slow — Omna busy
+        # with big pastes took over 1 s. Read as "nobody", a second copy was
+        # started; it could not get the port, died, and left omna.pid naming it.
+        return "busy"
     except httpx.HTTPError:
         return "nobody"
     if r.status_code != 200:
@@ -226,9 +232,10 @@ def _restart_daemon(a=None, smart: bool | None = None) -> None:
         if _health(port):
             print(f"omna: a proxy is running in the foreground on {config.base_url(port)}; restart it yourself to apply the new policy")
         return
-    h = _health(port) or {}
+    h = _health(port)
     if smart is None:
-        smart = bool(h.get("smart", False))
+        # A busy copy may not answer within 1 s (G14): then the saved setting.
+        smart = bool(h.get("smart", False)) if h else Policy.load().smart == "on"
     # The saved setting, never the dying daemon's answer: when it does not
     # answer, "restore" used to be assumed (lead L1).
     no_restore_secrets = not Policy.load().restore_secrets
@@ -360,7 +367,7 @@ def cmd_start(a) -> int:
     if a.daemon:
         with _start_lock():
             who = _who_answers(a.port)
-            if who == "omna":
+            if who in ("omna", "busy"):
                 pause.end("start")      # a menu-bar Pause keeps Omna running (issue 16): start = resume
                 print(f"omna: already running on {config.base_url(a.port)}")
                 return 0
@@ -377,7 +384,7 @@ def cmd_start(a) -> int:
         print(f"omna: failed to start; see {config.log_path()}", file=sys.stderr)
         return 1
     who = _who_answers(a.port)
-    if who == "omna":
+    if who in ("omna", "busy"):
         pause.end("start")
         print(f"omna: already running on {config.base_url(a.port)}")
         return 0
@@ -424,7 +431,7 @@ def cmd_ensure(a) -> int:
         return 0
     with _start_lock():
         who = _who_answers(a.port)
-        if who == "omna":
+        if who in ("omna", "busy"):
             if pause.expired():
                 pause.end("auto")   # a Pause whose 15 minutes are over, with no menu bar to end it
             return 0
@@ -758,7 +765,7 @@ def _status_details(a) -> int:
     from .engine import engine_version
     from .proxy import __version__
 
-    h = _health(a.port)
+    h = _health(a.port, timeout=5.0)
     print(f"omna plugin {__version__}  engine {engine_version()}")
     if h:
         speed = f", {h['avg_mask_ms_this_run']} ms average to mask" if h.get("avg_mask_ms_this_run") else ""
