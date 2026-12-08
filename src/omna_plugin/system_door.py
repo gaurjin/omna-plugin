@@ -23,7 +23,7 @@ from mitmproxy.certs import CertStore
 from mitmproxy.options import Options
 from mitmproxy.tools.dump import DumpMaster
 
-from . import clippy, config, hands_off, pause, protobuf, sites, while_typing
+from . import clippy, config, hands_off, onemasker, pause, protobuf, sites, while_typing
 from .adapters import for_host
 from .adapters.base import RequestView
 from .engine import from_extension
@@ -437,6 +437,14 @@ class OmnaAddon:
         # Strip it before forwarding — the AI provider has no business seeing it.
         if flow.request.headers.pop(EXT_HEADER, None) is not None:
             flow.metadata["omna_ext"] = True
+            onemasker.saw(app)
+        if (app and onemasker.has_extension(app) and sites.website(flow.request.pretty_host)
+                and not sites.is_agent_api(flow.request.pretty_host, flow.request.path)):
+            # Decision 18 (owner 2026-12-07): this browser has Omna's extension,
+            # which masks its chat box and files. One masker per message: the
+            # curl command lets it pass untouched, both ways, with no record.
+            flow.metadata.update(omna_app=app, omna_note="extension-masks-this-browser", omna_hands_off=True)
+            return
         if pause.masking_off():
             # Paused from the menu bar (issue 16): Omna stays up so open Claude
             # Code chats keep working, and forwards everything as it is. The

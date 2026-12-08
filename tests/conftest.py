@@ -102,3 +102,15 @@ def _never_touch_the_real_network_settings(monkeypatch):
 
     monkeypatch.setattr(netproxy, "subprocess", type("OnlyReads", (), {
         "run": staticmethod(guarded), "SubprocessError": real.SubprocessError})())
+
+
+@pytest.fixture(autouse=True)
+def _no_browser_has_the_extension_yet():
+    """Decision 18 keeps "which browser has Omna's extension" in memory; every
+    test starts with none known, and the extension check-in never runs lsof."""
+    from omna_plugin import onemasker, proxy
+    onemasker.forget()
+    proxy._RESOLVER[:] = [type("NoApp", (), {"resolve": staticmethod(lambda peer: None)})()]
+    yield
+    onemasker.forget()
+    proxy._RESOLVER[:] = []

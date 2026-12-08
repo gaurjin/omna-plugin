@@ -34,7 +34,7 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from . import totals, config, crashlog, pause, ext_l3, extension_auth, mappings, ocr, receipts
+from . import totals, onemasker, config, crashlog, pause, ext_l3, extension_auth, mappings, ocr, receipts
 from .engine import MaskingSession, engine_version
 from .pipeline import MaskStats, Pipeline
 from .pipeline import _merge as _merge_ws_stats
@@ -53,6 +53,17 @@ from .ws_upstream import UpstreamRefused, UpstreamSocket
 # door at that moment (cli.today_counts), so a send never counts twice.
 CHROME_RECORD_KINDS = ("typed", "file", "file_name", "picture", "not_read", "sent")
 _SITE_RE = re.compile(r"[a-z0-9][a-z0-9.-]{0,252}")
+
+
+_RESOLVER: list = []
+
+
+def _checkin_resolver():
+    """Finds the app behind a connection to the API door (decision 18)."""
+    if not _RESOLVER:
+        from .procs import ProcessResolver
+        _RESOLVER.append(ProcessResolver(door_port=config.DEFAULT_PORT))
+    return _RESOLVER[0]
 
 
 def _engine_detect(text: str, model: bool = False, ruleset: str | None = None) -> list[dict]:
@@ -382,6 +393,14 @@ def create_app(
         if not isinstance(body, dict):
             body = {}
         stats["extension_last_seen"] = time.time()
+        # Decision 18: which browser this extension lives in (the app that sent
+        # this check-in) — the Mac-wide door then lets that browser pass.
+        try:
+            got = await run_in_threadpool(_checkin_resolver().resolve,
+                                          (request.client.host, request.client.port) if request.client else None)
+            onemasker.saw(got[1] if got else None)
+        except Exception:  # noqa: BLE001 — not knowing only means the curl command keeps masking it
+            pass
         # The extension owns this counter (it is the only door with a UI that
         # can offer the choice), so it reports it here rather than the plugin
         # trying to infer it. Counts only, like everything else in a receipt.
