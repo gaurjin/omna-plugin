@@ -236,9 +236,11 @@ SITES: tuple[Site, ...] = (
         # lists without field names (application/json+protobuf), so the whole
         # body there is the person's. GenerateContent = the message to the
         # model, CreatePrompt = the chat saved with it, GenerateTitle = its
-        # title made from it.
+        # title made from it. UpdatePrompt = the chat saved again with the
+        # NEXT message in it (client gate G33; rebuild 2026-12-07 caught that
+        # "only the chat send" had left it out).
         sends=tuple(("alkalimakersuite-pa.clients6.google.com", rf"\.MakerSuiteService/{m}$")
-                    for m in ("GenerateContent", "CreatePrompt", "GenerateTitle"))),
+                    for m in ("GenerateContent", "CreatePrompt", "GenerateTitle", "UpdatePrompt"))),
     Site("Copilot", (
         "copilot.microsoft.com",
         "copilot.com",                       # Copilot moved here from copilot.microsoft.com

@@ -165,13 +165,16 @@ def test_copilot_message_websocket_masks_only_the_persons_text(tmp_path, monkeyp
 
 def test_text_at_another_address_of_a_recorded_site_goes_as_it_is(tmp_path, monkeypatch):
     # Rebuild 2026-12-07, owner decisions 1 + 8: only the chat send is opened.
-    # These two used to get fast masking (AI Studio's UpdatePrompt, Gemini's
-    # saveDraft); they are not the chat send, so they go byte for byte. (AI
-    # Studio is Omna for Chrome only anyway; Gemini's draft is the site's.)
-    body = compact([["prompts/abc", None, [[[[None, f"Ask Cosima Varghese, mail {EMAIL}"]], "user"]]]])
-    assert _send(tmp_path, monkeypatch, AISTUDIO, MAKERSUITE + "UpdatePrompt", body, JSPB) == body
+    # Gemini's saveDraft is not the chat send, so it goes byte for byte.
     body = compact({"draft": f"mail {EMAIL}"})
     assert _send(tmp_path, monkeypatch, CHANNEL, "/v1/saveDraft", body) == body
+
+
+def test_ai_studio_saving_the_next_message_is_a_chat_send(tmp_path, monkeypatch):
+    # Client gate G33: AI Studio saves the chat again with the NEXT typed
+    # message in it (UpdatePrompt). That is the person's text: hidden.
+    body = compact([["prompts/abc", None, [[[[None, f"Ask Cosima Varghese, mail {EMAIL}"]], "user"]]]])
+    assert EMAIL.encode() not in _send(tmp_path, monkeypatch, AISTUDIO, MAKERSUITE + "UpdatePrompt", body, JSPB)
 
 
 def test_the_recorded_message_addresses_are_the_ones_tested():
