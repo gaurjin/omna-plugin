@@ -18,7 +18,7 @@ model sees:   "fix the config, SUPPORT_EMAIL=[EMAIL_1] AWS_ACCESS_KEY_ID=[SECRET
 you get back: "…set SUPPORT_EMAIL to jane.doe@example.com…"   ← restored, streaming; secrets stay hidden in tool calls
 ```
 
-- **Secrets** (240 rules: AWS, GitHub, Stripe, OpenAI, Anthropic, database URLs, JWTs, private keys, …) never
+- **Secrets** (257 rules: AWS, GitHub, Stripe, OpenAI, Anthropic, database URLs, JWTs, private keys, …) never
   reach the provider. They become numbered tokens like `[SECRET_AWS_KEY_1]` that live only in the proxy's memory,
   never on disk, and are put back only in what comes *back* from the model — in text you read, but **not** in
   the agent's tool calls (the commands it runs, the files it writes). A poisoned web page or file can talk the
@@ -137,7 +137,7 @@ export OPENAI_BASE_URL=http://127.0.0.1:7788/v1   # OpenAI SDK, Cursor BYOK
 | Desktop apps that ignore the system proxy | `omna capture app NAME` (Stage 3, per app, its own signed network extension) | `omna bypass app NAME` (stops masking; there's no command yet to release the app from capture itself) |
 | Any specific app, at any layer | `omna bypass app NAME` — tunnelled through untouched, still receipted | `omna mask app NAME` |
 
-**What fast masking finds, on every message:** 240 kinds of secrets (API keys, tokens, passwords),
+**What fast masking finds, on every message:** 257 kinds of secrets (API keys, tokens, passwords),
 emails, phone numbers, card and bank numbers (checksums checked), government IDs from many countries
 — including India: Aadhaar, PAN, GSTIN, Voter ID, passport, driving licence, UPI IDs, vehicle
 numbers, ABHA, UAN and PIN codes — and a first name with a surname written together, from public
@@ -247,7 +247,7 @@ The proxy relays the stream as it arrives (pings included), forwards `anthropic-
 
 | File (`~/.omna/`) | Contents | Permissions |
 |---|---|---|
-| `registry.json` | token → real value for reversible PII (needed to restore replies). Secrets are never in it; they live in the running proxy's memory only. For each secret it keeps only its stand-in **number** against a keyed fingerprint (never the secret), so the same secret gets the same stand-in after a restart. | 0600 + **encrypted** |
+| `registry.json` | token → real value for reversible PII (needed to restore replies), for this session only: it is deleted when you quit Omna, uninstall or reinstall it, or restart your Mac. Secrets are never in it; they live in the running proxy's memory only. For each secret it keeps only its stand-in **number** against a keyed fingerprint (never the secret), so the same secret gets the same stand-in after a restart. | 0600 + **encrypted** |
 | `receipts.jsonl` | one hash-chained record per request: route, status, ms, and what was found (kind, layer, what was done, a keyed fingerprint of each value). No values. Omna for Chrome's records join the same chain while the curl command runs, so `omna report` covers both. | 0600 + **encrypted** |
 | `fingerprint.key` | only on a machine without a Keychain: the secret that keys the value fingerprints (on a Mac it comes from the Keychain). | 0600 |
 | `ruleset.json` | your allowlist and custom patterns (`{"allowlist": [...], "custom_rules": [{"label": "CUSTOMER_ID", "pattern": "ACME-\\d{6}"}]}`). Created with loopback addresses (`127.0.0.1`, `0.0.0.0`, `::1`, `localhost`) allowlisted. An allowlist **pattern** never spares a secret (only an entry naming one exact value does, e.g. via `omna allow`), and a pattern that matches everything (`.+`) is refused and named in `omna status`. The file's fingerprint is on every receipt, so a change to what is not masked shows in `omna report`. | 0600 |
