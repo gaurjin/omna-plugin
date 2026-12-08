@@ -37,11 +37,11 @@ PAGE = Path(__file__).parent / "assets" / "menubar" / "panel.html"
 
 
 def _icon(look: str) -> NSImage:
-    """"on" = the plain logo (a template image: macOS colours it); "paused" /
-    "off" = the logo with the old menu bar's dot (menubar._icon_image)."""
+    """"on" = the plain logo; "paused" / "off" = the logo with the old menu
+    bar's dot (menubar._icon_image). Always in omna.dev's own colours: never a
+    template image — macOS would paint it grey (owner 2026-12-08)."""
     if look == "on":
         img = NSImage.alloc().initWithContentsOfFile_(str(menubar.LOGO_PATH))
-        img.setTemplate_(True)
     else:
         pil = menubar._icon_image(False)
         buf = io.BytesIO()
