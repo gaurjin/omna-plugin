@@ -32,3 +32,27 @@ Omna listens on `127.0.0.1:7788` by default. If something else already holds tha
    ```
 
    It should report the proxy as running on the port you chose.
+
+## `omna: command not found` after install
+
+1. **Check the install finished without an error.** Re-run your install command (`uv tool install ...` or `brew install ...`) and confirm there were no errors at the end.
+
+2. **Open a new terminal window and try again.** Your current shell session may not have picked up the updated `PATH` yet.
+
+3. **Check that the `omna` bin folder is on your `PATH`.**
+   - For a `uv` install, `omna` lives in `~/.local/bin`.
+   - For Homebrew, `omna` lives in the Homebrew bin folder (`/opt/homebrew/bin` on Apple Silicon Macs, `/usr/local/bin` on Intel Macs).
+
+   Check your current `PATH`:
+
+   ```sh
+   echo "$PATH"
+   ```
+
+   If the folder is missing, add it to your shell profile (for example `~/.zshrc`):
+
+   ```sh
+   export PATH="$HOME/.local/bin:$PATH"
+   ```
+
+   Then open a new terminal window and run `omna --version`.
