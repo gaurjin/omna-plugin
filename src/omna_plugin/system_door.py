@@ -171,6 +171,7 @@ class OmnaAddon:
         # Issue 17: connections let through untouched during a Pause, closed the
         # moment it ends so nothing keeps going out unmasked (client id -> Client).
         self.paused_conns: dict[str, object] = {}
+        self._conn_app: dict[str, str | None] = {}   # connection id -> app (issue 20)
         self._pause_watch: asyncio.Task | None = None
 
     # ------------------------------------------------------------ live policy
@@ -206,9 +207,23 @@ class OmnaAddon:
         # asyncio Task (proxy/server.py's StartHook handling), so awaiting an executor
         # future here only delays THIS flow — it does not stall other connections or the
         # rest of the event loop, unlike calling self.resolver(...) directly would.
+        # Issue 20 (idle CPU): a connection belongs to one app for its whole life,
+        # so it is looked up once. Before, a long-lived connection (an app's
+        # background pings) ran `lsof` again whenever the 30 s cache ran out.
+        cid = getattr(client, "id", None)
+        if cid is not None and cid in self._conn_app:
+            return self._conn_app[cid]
         loop = asyncio.get_running_loop()
         got = await loop.run_in_executor(None, self.resolver, getattr(client, "peername", None))
-        return got[1] if got else None
+        app = got[1] if got else None
+        if cid is not None and got:
+            if len(self._conn_app) > 4096:
+                self._conn_app.clear()          # a safety cap; the hook below normally empties it
+            self._conn_app[cid] = app
+        return app
+
+    def client_disconnected(self, client) -> None:
+        self._conn_app.pop(getattr(client, "id", None), None)
 
     def _door_for_client(self, client) -> str:
         """Deep vs system, from a raw ``connection.Client`` (works at both TLS-clienthello
@@ -342,25 +357,18 @@ class OmnaAddon:
     def _skip_restore(self, flow: http.HTTPFlow) -> bool:
         """Leave real values OUT of this response.
 
-        Two reasons, both about the browser only — the API and deep doors
-        always restore, because there a token reaching the tool literally
-        breaks it (Claude Code would write `[SECRET_AWS_KEY_1]` into your file
-        instead of editing the real line).
-
         1. The extension tagged this request, so it owns the tab. Restoring
            here would swap in the wrong person's value (see `request`).
-        2. A web browser, while restore is off ("Restore on reply (shield
-           mode)" in the menu bar — off by default, owner decision H).
+        2. "Restore on reply" is off — ONE switch for every app: browsers,
+           desktop apps and agents alike (owner 2026-12-08, issue 14; before,
+           desktop apps and agents were always restored). Off by default.
         """
         if flow.metadata.get("omna_ext"):
             return True
-        if flow.request.pretty_host.lower() in _AGENT_API_HOSTS:
-            # Claude Code / Codex through the Mac-wide door (claude_code.py):
-            # an agent, not a browser — always restored, like the API door.
-            return False
-        if not _is_browser(flow.metadata.get("omna_app")):
-            return False   # agents and desktop apps: always restored (see _BROWSER_APPS)
-        return not self._fresh().restore_browser
+        return not self._restore_switch()
+
+    def _restore_switch(self) -> bool:
+        return bool(self._fresh().restore_browser)
 
     @staticmethod
     def _packed_reply(flow: http.HTTPFlow) -> bool:

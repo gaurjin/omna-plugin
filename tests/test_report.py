@@ -25,7 +25,7 @@ def test_report_aggregates_receipts():
     text = report.render_text(d)
     assert "3 AI requests enabled" in text and "1 distinct secrets kept off the wire" in text and "INTACT" in text
     page = report.render_html(d)
-    assert "<html" in page and "AWS_KEY" in page and "@" not in page
+    assert "<html" in page and "AWS key" in page and "@" not in page   # plain kind words (issue 10)
 
 
 def test_report_on_empty_receipts():
@@ -99,9 +99,9 @@ def test_render_html_shows_apps_and_door_and_stays_safe():
     receipts.append({"route": "/v1/messages", "upstream": "api.anthropic.com", "host": "api.anthropic.com", "status": 0, "door": "deep", "app": "Claude Desktop", "masked": {}, "secrets": 0, "pii": 0, "note": "tls-refused"})
     d = report.build(days=7)
     page = report.render_html(d)
-    assert "Google Chrome" in page
-    assert "Claude Desktop" in page
-    assert "system" in page and "door" in page.lower()
+    assert "Chrome → Anthropic" in page
+    assert "Claude Desktop 1" in page                       # a closed connection: named in Good to know
+    assert "door" not in page.lower() and "(system)" not in page   # issue 10: no inside words
     assert "@" not in page
 
 
@@ -110,8 +110,7 @@ def test_render_html_escapes_a_hostile_app_or_host_name():
     receipts.append({"route": "/v1/messages", "upstream": "api.anthropic.com", "status": 200, "door": "system",
                      "app": "<script>evil</script>", "masked": {}, "secrets": 0, "pii": 0})
     receipts.append({"route": "/v1/messages", "upstream": "api.anthropic.com", "host": "<img src=x onerror=evil()>",
-                     "status": 0, "door": "deep", "app": "Claude Desktop", "masked": {}, "secrets": 0, "pii": 0,
-                     "note": "tls-refused"})
+                     "status": 200, "door": "deep", "app": "Claude Desktop", "masked": {}, "secrets": 0, "pii": 0})
     d = report.build(days=7)
     page = report.render_html(d)
     assert "<script>evil</script>" not in page
@@ -258,7 +257,8 @@ def test_report_explains_speed_doors_and_provider_errors():
     assert "coding tools (api)" in text and "browsers and desktop apps (system)" in text
     assert "sign-in refused by the provider ×1" in text and "provider rate limit ×1" in text
     html_out = report.render_html(d)
-    assert "round trip" not in html_out and "sign-in refused by the provider" in html_out
+    assert "round trip" not in html_out and "sign-in refused by the AI service" in html_out
+    assert "provider" not in html_out
 
 
 def test_report_says_medical_facts_stay_visible_when_health_data_was_caught():
@@ -268,7 +268,8 @@ def test_report_says_medical_facts_stay_visible_when_health_data_was_caught():
     d = report.build(days=7)
     line = "health: Omna hid who the patient is; illnesses, medicines, lab results and visit dates were left visible on purpose"
     assert line in report.render_text(d)
-    assert line in report.render_html(d)
+    assert line in report.render_text(d)
+    assert "Health data: Omna hid who the patient is." in report.render_html(d)
 
 
 def test_no_health_line_without_health_data():

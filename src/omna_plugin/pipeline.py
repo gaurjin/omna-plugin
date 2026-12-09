@@ -135,9 +135,7 @@ def _merge(total: MaskStats, st: MaskStats) -> None:
 
 # A file Omna could not read AT ALL ("Sent as-is", decision 19) — as opposed to
 # one it read with a part left unchecked (office-hidden, pdf-scanned-pages …).
-WHOLE_UNREAD = frozenset({"pdf", "image", "old-office", "pptx", "zip", "compressed", "unknown", "docx", "xlsx",
-                          "odt", "ods", "audio", "video", "encoded-data", "engine-error", "too-large",
-                          "could-not-read"})
+WHOLE_UNREAD = receipts.WHOLE_UNREAD
 
 
 def _count_file(stats: MaskStats) -> MaskStats:
@@ -497,6 +495,11 @@ class Pipeline:
         return out, _count_file(stats)
 
     def _mask_file(self, data: bytes, content_type: str, style: str, same_size: bool) -> tuple[bytes | None, MaskStats]:
+        from .policy import file_uploads_on
+        if not file_uploads_on():
+            # The person switched File uploads off (issue 13): the file goes as
+            # it is, and the record says so ("Sent as-is").
+            return data, MaskStats(not_masked="uploads-off")
         doc = office.kind(data)
         if doc is not None:
             total = MaskStats()

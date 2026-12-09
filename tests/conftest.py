@@ -114,3 +114,17 @@ def _no_browser_has_the_extension_yet():
     yield
     onemasker.forget()
     proxy._RESOLVER[:] = []
+
+
+@pytest.fixture(autouse=True)
+def _restore_on_reply_is_on(request, monkeypatch):
+    """Most tests check HOW values are put back, so they run as a person who
+    turned "Restore on reply" on. The switch itself (one switch for every app,
+    off by default — issue 14) is tested in test_restore_switch.py, which marks
+    itself ``restore_default``."""
+    if request.node.get_closest_marker("restore_default"):
+        return
+    from omna_plugin import policy, proxy, system_door
+    monkeypatch.setattr(policy, "restore_on", lambda: True)
+    monkeypatch.setattr(proxy, "restore_on", lambda: True)
+    monkeypatch.setattr(system_door.OmnaAddon, "_restore_switch", lambda self: True)

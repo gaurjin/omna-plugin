@@ -26,10 +26,9 @@ html,body{margin:0;padding:0;background:#fff;color:var(--ink);font:14px/1.4 -app
 .logo-o{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:1.3em;line-height:1;letter-spacing:0;display:inline-block;background:linear-gradient(162deg,#2F5BFF 0%,#4A45FF 46%,#8636EF 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
 .tag{margin-top:6px;font-size:13px}.tag .m{color:var(--green)}.tag .p{color:var(--indigo);margin-left:4px}
 .hctl{display:flex;gap:10px;align-items:center}
-.sw{width:44px;height:26px;border-radius:13px;background:#D1D5DB;position:relative;border:0;padding:0}
+.sw{flex:none;width:44px;height:26px;border-radius:13px;background:#D1D5DB;position:relative;border:0;padding:0}
 .sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25)}
 .sw.on{background:var(--violet)}.sw.on::after{left:21px}
-.sw.locked{opacity:.55}
 .circle{width:32px;height:32px;border-radius:50%;border:1px solid var(--line);background:var(--soft);display:flex;align-items:center;justify-content:center;color:#374151}
 .circle svg{width:16px;height:16px}
 .body{padding:0 20px 16px}
@@ -126,8 +125,8 @@ button{cursor:default;font-family:inherit}
     <div class="sep"></div>
     <div class="body">
       <div class="sect">PROTECTION</div>
-      <div class="row"><div><div class="n">File uploads</div><div class="s">Always checked and masked before upload.</div></div><button id="s-uploads" class="sw on locked" aria-label="File uploads (always on)"></button></div>
-      <div class="row"><div><div class="n">Restore on reply<span class="badge">(shield mode)</span></div><div class="s">Replies come back with your real values.</div></div><button id="s-restore" class="sw"></button></div>
+      <div class="row"><div><div class="n">File uploads</div><div class="s">On: files are checked and masked before upload. Off: files go as they are.</div></div><button id="s-uploads" class="sw" aria-label="File uploads"></button></div>
+      <div class="row"><div><div class="n">Restore on reply<span class="badge">(shield mode)</span></div><div class="s">On: replies show your real values, in every app. Off: they show stand-ins like [PERSON_1].</div></div><button id="s-restore" class="sw"></button></div>
       <div class="row" id="s-exc"><div><div class="n">Exceptions</div><div class="s">Words and values Omna never hides.</div></div><div class="right"><span id="exc-count">None</span> ›</div></div>
       <div class="sect">SYSTEM</div>
       <div class="row"><div><div class="n">Launch at login</div><div class="s">Start quietly when your Mac starts.</div></div><button id="s-login" class="sw"></button></div>
@@ -156,7 +155,6 @@ button{cursor:default;font-family:inherit}
       <div class="proof"><div class="nums" id="pnums"></div><div class="line" id="pline"></div></div>
       <div class="fmt"><span>Format</span><div class="seg" id="format"><button data-v="pdf" class="sel">PDF Report</button><button data-v="json">JSON Audit</button><button data-v="csv">CSV</button></div></div>
       <button class="big primary" id="download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>Download Proof Report</button>
-      <div class="err" id="dl-msg" style="color:var(--gray)"></div>
     </div>
   </div>
 
@@ -199,6 +197,7 @@ function render(s) {
   if (!s.recent.length) r.append(el("li", "empty", "Nothing hidden yet today."));
   for (const x of s.recent) { const li = el("li"); li.append(el("span", "w", x.what), el("span", "a", [x.app, x.ago].filter(Boolean).join(" · "))); r.append(li); }
   $("s-restore").classList.toggle("on", s.settings.restore);
+  $("s-uploads").classList.toggle("on", s.settings.uploads);
   $("s-login").classList.toggle("on", s.settings.login);
   $("exc-count").textContent = s.exceptions.length ? String(s.exceptions.length) : "None";
   const l = $("exc-list"); l.textContent = "";
@@ -217,7 +216,6 @@ function preview(p) {
   p.counts.forEach((v, i) => { const d = el("div"); d.append(el("b", null, String(v)), el("span", null, S ? S.labels[i] : "")); n.append(d); });
 }
 function excError(t) { $("exc-err").textContent = t || ""; if (!t) $("exc-in").value = ""; }
-function exported(t) { $("dl-msg").textContent = t || ""; }
 
 $("sw").onclick = () => send("toggle", !(S && S.on));
 $("nav").onclick = () => show(view === "main" ? "settings" : view === "exc" ? "settings" : "main");
@@ -226,6 +224,7 @@ $("resume").onclick = () => send("resume");
 $("clear").onclick = () => send("clear_recent");
 $("export").onclick = () => show("export");
 $("s-restore").onclick = () => send("restore", !(S && S.settings.restore));
+$("s-uploads").onclick = () => send("uploads", !(S && S.settings.uploads));
 $("s-login").onclick = () => send("login", !(S && S.settings.login));
 $("s-exc").onclick = () => show("exc");
 $("logs").onclick = () => send("logs");
@@ -236,7 +235,7 @@ $("exc-in").addEventListener("keydown", (e) => { if (e.key === "Enter") send("ex
 for (const [id, set] of [["period", (v) => { period = v; send("preview", v); }], ["format", (v) => { format = v; }]]) {
   $(id).querySelectorAll("button").forEach((b) => b.onclick = () => { $(id).querySelectorAll("button").forEach((x) => x.classList.toggle("sel", x === b)); set(b.dataset.v); });
 }
-$("download").onclick = () => { exported("Saving…"); send("export", {period, format}); };
+$("download").onclick = () => send("export", {period, format});
 $("nav").innerHTML = GEAR;
 send("ready");
 </script>

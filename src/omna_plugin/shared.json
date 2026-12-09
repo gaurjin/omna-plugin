@@ -1,0 +1,88 @@
+{
+  "_about": "ONE home for what the curl command and Omna for Chrome must agree on (issue 21, 2026-12-08). The curl command reads it at run time (sites.py, proxy.py, menupanel.py, receipts.py); Omna for Chrome reads it at build time (omna-workspace/extension). omna-workspace CI checks both sides against this file and FAILS when it is missing or different.",
+  "extension_sites": {
+    "Claude": [
+      "claude.ai"
+    ],
+    "ChatGPT": [
+      "chatgpt.com",
+      "chat.openai.com"
+    ],
+    "Gemini": [
+      "gemini.google.com"
+    ],
+    "AI Studio": [
+      "aistudio.google.com"
+    ],
+    "Copilot": [
+      "copilot.com",
+      "copilot.microsoft.com"
+    ],
+    "Perplexity": [
+      "perplexity.ai",
+      "www.perplexity.ai"
+    ],
+    "DeepSeek": [
+      "chat.deepseek.com"
+    ],
+    "Grok": [
+      "grok.com"
+    ],
+    "Meta AI": [
+      "meta.ai",
+      "www.meta.ai"
+    ],
+    "Muse": [
+      "muse.ai",
+      "www.muse.ai"
+    ]
+  },
+  "extension_pages_without_masking": [
+    "x.com"
+  ],
+  "chrome_record_kinds": [
+    "typed",
+    "file",
+    "file_name",
+    "picture",
+    "not_read",
+    "sent",
+    "sent_as_is"
+  ],
+  "count_words": [
+    "Fields masked",
+    "Uploads protected",
+    "Sent as-is"
+  ],
+  "not_read_reasons": [
+    "pdf",
+    "image",
+    "old-office",
+    "pptx",
+    "zip",
+    "compressed",
+    "unknown",
+    "docx",
+    "xlsx",
+    "odt",
+    "ods",
+    "office-hidden",
+    "office-pictures",
+    "office-embedded",
+    "office-unchecked",
+    "pdf-scanned-pages",
+    "pdf-hidden",
+    "pdf-unchecked",
+    "audio",
+    "video",
+    "encoded-data",
+    "engine-error",
+    "too-large",
+    "uploads-off",
+    "same-size"
+  ],
+  "settings_defaults": {
+    "file_uploads": true,
+    "restore_on_reply": false
+  }
+}

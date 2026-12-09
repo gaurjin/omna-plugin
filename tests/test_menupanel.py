@@ -26,7 +26,7 @@ def test_the_three_counts_come_from_the_running_totals_never_the_records(monkeyp
     monkeypatch.setattr(receipts, "_iter", lambda p: (_ for _ in ()).throw(AssertionError("read the records")))
     s = _state()
     assert s["counts"] == [1, 1, 0]
-    assert s["labels"] == ["Details hidden", "Uploads protected", "Sent as-is"]   # flagged: not "Secrets hidden"
+    assert s["labels"] == ["Fields masked", "Uploads protected", "Sent as-is"]   # same words as Omna for Chrome (issue 9)
     assert s["recent"][0]["app"] == "Google Chrome"
     assert "Zero-knowledge" not in s["proof_line"]                               # flagged: not true
 
@@ -61,9 +61,9 @@ def test_restore_on_reply_is_off_by_default_and_switches():
     assert _state()["settings"]["restore"] is True
 
 
-def test_file_uploads_are_always_on():
+def test_file_uploads_is_a_working_switch_on_by_default():
     s = _state()["settings"]
-    assert s["uploads"] is True and s["uploads_locked"] is True
+    assert s["uploads"] is True and "uploads_locked" not in s    # issue 13 (owner 2026-12-08)
 
 
 def test_exceptions_are_the_existing_allowlist():

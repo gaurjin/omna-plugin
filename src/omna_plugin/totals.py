@@ -27,7 +27,7 @@ import os
 import threading
 import time
 
-from . import config
+from . import config, receipts
 
 RECENT_MAX = 10
 _LOCK = threading.Lock()
@@ -70,6 +70,10 @@ def _save(data: dict) -> None:
 def _what(rec: dict) -> str | None:
     """One plain line for Recent: what was hidden. No file names (fast-masking
     question flagged for the owner, decision 22)."""
+    if rec.get("kind") == "sent_as_is":
+        return "Sent as-is (your choice)"
+    if "uploads-off" in str(rec.get("note") or ""):
+        return "File sent as-is (File uploads off)"
     if rec.get("files_unread") or (rec.get("kind") == "not_read") or "could-not-read" in str(rec.get("note") or ""):
         return "Sent as-is (could not read)"
     if rec.get("files") or rec.get("kind") in ("file", "picture"):
@@ -98,6 +102,7 @@ def add(rec: dict) -> None:
             data = _empty(day)
             data["recent"] = keep
         fps = set(data["fps"])
+        before, loose_before = len(fps), data["loose"]
         for f in rec.get("finds") or []:
             if not isinstance(f, dict):
                 continue
@@ -112,15 +117,18 @@ def add(rec: dict) -> None:
         if rec.get("product") == "chrome":
             if rec.get("kind") in ("file", "picture"):
                 data["uploads"] += 1
-            elif rec.get("kind") == "not_read":
-                data["as_is"] += 1
         else:
             data["uploads"] += int(rec.get("files") or 0)
-            unread = int(rec.get("files_unread") or 0)
-            if not unread and "could-not-read" in str(rec.get("note") or ""):
-                unread = 1                       # a chat message Omna could not read (decision 20)
-            data["as_is"] += unread
+        # One rule with the report (issue 10); a Chrome Send as-is click counts (issue 16).
+        data["as_is"] += receipts.as_is_count(rec)
         what = _what(rec)
+        # Issue 8 (2026-12-08): a chat resends its whole history every turn, so a
+        # name hidden an hour ago came back into Recent seconds after Clear.
+        # A line is added only when this message brought something NEW today:
+        # a new detail, a file, or something sent as-is.
+        brought_new = len(fps) > before or data["loose"] > loose_before
+        if what and not brought_new and what.endswith(" hidden"):
+            what = None
         if what:
             app = rec.get("app") or _APP_WORDS.get(str(rec.get("door")), "") or str(rec.get("host") or "")
             if rec.get("product") == "chrome":
@@ -142,17 +150,30 @@ def read() -> dict:
         _CACHE.update(stamp=stamp, data=_load())
     data = _CACHE["data"] or _empty(today)
     fresh = data.get("day") == today
+    now = _counts(data) if fresh else (0, 0, 0)
+    base = data.get("cleared") if fresh and isinstance(data.get("cleared"), list) else [0, 0, 0]
+    shown = [max(0, n - int(b or 0)) for n, b in zip(now, base)]
     return {
-        "fields_masked": (len(data.get("fps") or []) + int(data.get("loose") or 0)) if fresh else 0,
-        "uploads_protected": int(data.get("uploads") or 0) if fresh else 0,
-        "sent_as_is": int(data.get("as_is") or 0) if fresh else 0,
+        "fields_masked": shown[0],
+        "uploads_protected": shown[1],
+        "sent_as_is": shown[2],
         "recent": list(data.get("recent") or []),
     }
 
 
+def _counts(data: dict) -> tuple[int, int, int]:
+    return (len(data.get("fps") or []) + int(data.get("loose") or 0),
+            int(data.get("uploads") or 0), int(data.get("as_is") or 0))
+
+
 def clear_recent() -> None:
+    """The menu bar's Clear (owner 2026-12-09): empties Recent and starts the
+    three numbers again from 0. Only the panel's view: the records and the
+    proof report keep everything, and a detail already seen today (a chat
+    resends its history) still does not count twice."""
     with _LOCK:
         data = _load()
         if data is not None:
             data["recent"] = []
+            data["cleared"] = list(_counts(data))
             _save(data)

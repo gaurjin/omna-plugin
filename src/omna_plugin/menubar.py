@@ -39,9 +39,14 @@ OFF_DOT_AT = (0.84, 0.16, 0.12)   # centre x, centre y, radius, as parts of the 
 
 
 
+_CLIENT: list = []   # one kept-open local connection for the 10-second check (issue 20)
+
+
 def _health(port: int) -> dict | None:
     try:
-        r = httpx.get(f"{config.base_url(port)}/omna/health", timeout=1.0, trust_env=False)
+        if not _CLIENT:
+            _CLIENT.append(httpx.Client(timeout=1.0, trust_env=False))
+        r = _CLIENT[0].get(f"{config.base_url(port)}/omna/health")
         if r.status_code == 200:
             return r.json()
     except httpx.HTTPError:
@@ -109,7 +114,7 @@ def _plural(n: int, word: str) -> str:
     return f"{n:,} {word}{'' if n == 1 else 's'}"
 
 
-def _icon_image(on: bool):
+def _icon_image(on: bool, logo_color=OFF_LOGO_COLOR):
     from PIL import Image, ImageDraw
 
     global _last_logo
@@ -124,7 +129,7 @@ def _icon_image(on: bool):
         if _last_logo is None:
             ImageDraw.Draw(img).ellipse((8, 8, 36, 36), fill=(30, 30, 30, 255))
     if not on:
-        grey = Image.new("RGBA", img.size, OFF_LOGO_COLOR)
+        grey = Image.new("RGBA", img.size, logo_color)
         grey.putalpha(img.getchannel("A"))
         img = grey
         w = img.width

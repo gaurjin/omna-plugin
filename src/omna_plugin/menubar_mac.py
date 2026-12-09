@@ -16,15 +16,17 @@ from __future__ import annotations
 
 import io
 import json
+import shutil
 import threading
 import time
 from pathlib import Path
 
 import objc
-from AppKit import (NSAlert, NSAlertFirstButtonReturn, NSApplication, NSApplicationActivationPolicyAccessory, NSImage,
-                    NSPopover, NSPopoverBehaviorTransient, NSStatusBar, NSVariableStatusItemLength, NSViewController,
+from AppKit import (NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSAlert, NSAlertFirstButtonReturn, NSApplication, NSApplicationActivationPolicyAccessory, NSImage,
+                    NSModalResponseOK, NSPopover, NSPopoverBehaviorTransient, NSSavePanel, NSStatusBar, NSVariableStatusItemLength, NSViewController,
                     NSWorkspace)
 from Foundation import NSURL, NSData, NSMakeRect, NSMakeSize, NSObject, NSTimer
+from PIL import Image
 from PyObjCTools import AppHelper
 from WebKit import WKUserContentController, WKWebView, WKWebViewConfiguration
 
@@ -36,18 +38,25 @@ WIDTH = 340
 PAGE = Path(__file__).parent / "assets" / "menubar" / "panel.html"
 
 
-def _icon(look: str) -> NSImage:
-    """"on" = the plain logo; "paused" / "off" = the logo with the old menu
-    bar's dot (menubar._icon_image). Always in omna.dev's own colours: never a
-    template image — macOS would paint it grey (owner 2026-12-08)."""
+def _icon(look: str, dark: bool = True) -> NSImage:
+    """Issue 7 (owner 2026-12-08): white like the other menu bar icons.
+
+    "on" = the O as a TEMPLATE image: macOS paints it itself — white on a dark
+    or grey menu bar, black on a light one, exactly like its neighbours.
+    "paused" / "off" = the same O in the bar's own text colour (``dark``) with
+    the red dot (security review finding 16: not masking must be loud) — a
+    template image would lose the red."""
     if look == "on":
-        img = NSImage.alloc().initWithContentsOfFile_(str(menubar.LOGO_PATH))
+        alpha = menubar._icon_image(True).getchannel("A")
+        pil = Image.new("RGBA", alpha.size, (0, 0, 0, 255))   # a template uses only the shape
+        pil.putalpha(alpha)
     else:
-        pil = menubar._icon_image(False)
-        buf = io.BytesIO()
-        pil.save(buf, format="PNG")
-        img = NSImage.alloc().initWithData_(NSData.dataWithBytes_length_(buf.getvalue(), len(buf.getvalue())))
+        pil = menubar._icon_image(False, logo_color=(255, 255, 255, 255) if dark else (0, 0, 0, 255))
+    buf = io.BytesIO()
+    pil.save(buf, format="PNG")
+    img = NSImage.alloc().initWithData_(NSData.dataWithBytes_length_(buf.getvalue(), len(buf.getvalue())))
     img.setSize_(NSMakeSize(18, 18))
+    img.setTemplate_(look == "on")
     return img
 
 
@@ -63,6 +72,7 @@ class Controller(NSObject, protocols=_PROTOCOLS):
         self.state = {"paused": False}
         self.running = False
         self.look = None
+        self.dark = True
         self.open_timer = None
         self.pdf_view = None
         return self
@@ -111,13 +121,23 @@ class Controller(NSObject, protocols=_PROTOCOLS):
     @objc.python_method
     def _apply(self, running, look):
         self.running = running
-        if look != self.look:
+        if look != self.look or (look != "on" and self._dark() != self.dark):
             self._set_look(look)
+
+    @objc.python_method
+    def _dark(self) -> bool:
+        try:
+            name = self.item.button().effectiveAppearance().bestMatchFromAppearancesWithNames_(
+                [NSAppearanceNameAqua, NSAppearanceNameDarkAqua])
+            return name == NSAppearanceNameDarkAqua
+        except Exception:  # noqa: BLE001
+            return True
 
     @objc.python_method
     def _set_look(self, look):
         self.look = look
-        self.item.button().setImage_(_icon(look))
+        self.dark = self._dark()
+        self.item.button().setImage_(_icon(look, self.dark))
 
     # ------------------------------------------------------------ the popover
     def clicked_(self, _sender):
@@ -178,6 +198,9 @@ class Controller(NSObject, protocols=_PROTOCOLS):
         elif action == "restore":
             menupanel.set_restore(bool(arg))
             self.push()
+        elif action == "uploads":
+            menupanel.set_uploads(bool(arg))
+            self.push()
         elif action == "login":
             self._background(lambda: menupanel.set_login(bool(arg)))
         elif action == "clear_recent":
@@ -218,24 +241,47 @@ class Controller(NSObject, protocols=_PROTOCOLS):
     # ------------------------------------------------------------ export
     @objc.python_method
     def _export(self, arg):
+        """Issue 11 (owner 2026-12-08): a macOS Save box asks where — a place the
+        person picks needs no folder permission (saving straight into Downloads
+        made macOS ask for it)."""
         period, fmt = str(arg.get("period", "today")), str(arg.get("format", "pdf"))
+        if period not in menupanel.PERIOD_WORDS or fmt not in ("pdf", "json", "csv"):
+            return
+        self.pop.performClose_(None)
+        panel = NSSavePanel.savePanel()
+        panel.setNameFieldStringValue_(menupanel.export_name(period, fmt))
+        panel.setCanCreateDirectories_(True)
+        panel.setExtensionHidden_(False)
+        NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+        if panel.runModal() != NSModalResponseOK or panel.URL() is None:
+            return
+        dest = Path(str(panel.URL().path()))
+        if dest.suffix.lower() != "." + fmt:
+            dest = dest.with_name(dest.name + "." + fmt)
 
         def run():
             try:
                 path = menupanel.export(period, fmt)
             except Exception as e:  # noqa: BLE001
-                AppHelper.callAfter(self._js, f"exported({json.dumps('Could not save: ' + type(e).__name__)})")
+                AppHelper.callAfter(self._failed, e)
                 return
-            AppHelper.callAfter(self._saved, path, fmt)
+            AppHelper.callAfter(self._saved, path, fmt, dest)
         threading.Thread(target=run, daemon=True).start()
 
     @objc.python_method
-    def _saved(self, path, fmt):
+    def _failed(self, e):
+        alert = NSAlert.alloc().init()
+        alert.setMessageText_("Omna could not save the report")
+        alert.setInformativeText_(f"{type(e).__name__}: {e}")
+        alert.runModal()
+
+    @objc.python_method
+    def _saved(self, path, fmt, dest):
         if fmt != "pdf":
-            self._done(path)
+            self._place(path, dest)
             return
         # PDF: the report page, printed by WebKit on this Mac (no internet).
-        self.pdf_path = path
+        self.pdf_path, self.pdf_dest = path, dest
         self.pdf_view = WKWebView.alloc().initWithFrame_(NSMakeRect(0, 0, 1100, 1400))
         self.pdf_view.setNavigationDelegate_(self)
         self.pdf_view.loadFileURL_allowingReadAccessToURL_(NSURL.fileURLWithPath_(str(path)),
@@ -248,7 +294,7 @@ class Controller(NSObject, protocols=_PROTOCOLS):
         def made(data, error):
             html_path = self.pdf_path
             if data is None:
-                AppHelper.callAfter(self._done, html_path)
+                AppHelper.callAfter(self._failed, RuntimeError(f"PDF not made: {error}"))
                 return
             pdf = html_path.with_suffix(".pdf")
             pdf.write_bytes(bytes(data))
@@ -256,13 +302,19 @@ class Controller(NSObject, protocols=_PROTOCOLS):
                 html_path.unlink()
             except OSError:
                 pass
-            AppHelper.callAfter(self._done, pdf)
+            AppHelper.callAfter(self._place, pdf, self.pdf_dest)
         view.createPDFWithConfiguration_completionHandler_(None, made)
 
     @objc.python_method
-    def _done(self, path):
-        self._js(f"exported({json.dumps('Saved to Downloads: ' + Path(path).name)})")
-        NSWorkspace.sharedWorkspace().activateFileViewerSelectingURLs_([NSURL.fileURLWithPath_(str(path))])
+    def _place(self, path, dest):
+        try:
+            if dest.exists():
+                dest.unlink()                      # the Save box already asked "Replace?"
+            shutil.move(str(path), str(dest))
+        except OSError as e:
+            self._failed(e)
+            return
+        NSWorkspace.sharedWorkspace().activateFileViewerSelectingURLs_([NSURL.fileURLWithPath_(str(dest))])
 
     # ------------------------------------------------------------ quit
     @objc.python_method

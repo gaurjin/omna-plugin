@@ -928,7 +928,10 @@ def _system_door_on() -> None:
 def _private_details_today(todays: list[dict]) -> int:
     """Each private detail once (#41) — the same count as the dashboard and the
     daily count: receipts.details_once."""
-    return sum(receipts.details_once(todays).values())
+    # The same count as the menu bar and the exported report (issue 10): each
+    # different detail once, across kinds — report.plain.
+    from . import report
+    return report.plain(todays, (True, 0))["fields_masked"]
 
 
 def today_counts() -> tuple[int, int, int]:
@@ -948,6 +951,10 @@ CHROME_SEND_WINDOW_S = 20
 
 
 def _chrome_sends_not_seen(todays: list[dict]) -> int:
+    return len(chrome_sends_not_seen(todays))
+
+
+def chrome_sends_not_seen(todays: list[dict]) -> list[dict]:
     """Issue 18: messages sent with Omna for Chrome that never reached this
     computer's door — a Pause (issue 17: Chrome goes straight to the AI),
     Chrome not routed on this network, the door off. Each "sent" record counts
@@ -969,7 +976,7 @@ def _chrome_sends_not_seen(todays: list[dict]) -> int:
     seen = sorted(t - (r.get("ms") or 0) / 1000 for r in todays
                   if r.get("door") in ("system", "deep") and _is_browser(r.get("app"))
                   and _is_message(r) and (t := at(r)) is not None)
-    n = 0
+    out = []
     for r in todays:
         if r.get("door") != "chrome" or r.get("kind") != "sent":
             continue
@@ -978,8 +985,8 @@ def _chrome_sends_not_seen(todays: list[dict]) -> int:
             continue
         i = bisect.bisect_left(seen, t - 2)
         if i == len(seen) or seen[i] > t + CHROME_SEND_WINDOW_S:
-            n += 1
-    return n
+            out.append(r)
+    return out
 
 
 # Background requests apps send on their own — never a message (#53).
@@ -1120,7 +1127,7 @@ def cmd_status(a) -> int:
     line = f"{_n(msgs)} message{'' if msgs == 1 else 's'} to AI · {_n(details)} private detail{'' if details == 1 else 's'} hidden"
     out.append(f"  {'Today':<17}{line}")
     if refused:
-        out.append(f"{IND}{_n(refused)} blocked by an app that refuses Omna (see --details)")
+        out.append(f"{IND}{_n(refused)} connection{'' if refused == 1 else 's'} closed by an app before sending (see --details)")
     total, bad = receipts.bad_receipts()
     if not total:
         out.append(f"  {'Proof':<17}Nothing yet — a receipt is written for every message")
@@ -1291,9 +1298,9 @@ def cmd_style(a) -> int:
     print("      Secrets are never faked, under any style — a fake API key that")
     print("      looked real would be the worst thing Omna could hand you.")
     if not pol.restore_browser:
-        print("\nomna: restore in the browser is OFF, so YOU will read the fake values")
-        print("      too, and they will look real to you. Turn on \"Show real values")
-        print("      in AI replies (browsers)\" in the menu bar (Settings) if that is not what you want.")
+        print("\nomna: Restore on reply is OFF, so YOU will read the fake values")
+        print("      too, and they will look real to you. Turn on \"Restore on reply\"")
+        print("      in the menu bar (Settings) if that is not what you want.")
     return 0
 
 
@@ -2098,6 +2105,20 @@ def maybe_ask_about_crashes(cmd: str) -> None:
         return  # consent plumbing must never break a command
 
 
+PLAIN_HELP = """Omna hides secrets and personal data before any AI sees them.
+
+  omna status              Is Omna on, and what is protected?
+  omna report              Your proof report: what was hidden
+  omna log                 The latest records
+  omna allow "WORD"        Never hide this word or value
+  omna smart on|off        Smart masking (on by default)
+  omna stop                Turn Omna off
+  omna start -d            Turn Omna back on
+  omna uninstall           Remove Omna from this Mac
+
+Every command: omna --help"""
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     config.tidy_no_proxy()  # a "[::1]" in NO_PROXY used to crash every httpx call (Muse B1)
@@ -2106,6 +2127,9 @@ def main(argv: list[str] | None = None) -> int:
         # its own (the caller's origin; a window handle on Windows), so it is
         # handled before argparse, which would refuse them.
         return extension_auth.native_host_main(args[1:])
+    if args[:1] == ["help"] and len(args) == 1:
+        print(PLAIN_HELP)                  # issue 19: `omna help` said "unknown command"
+        return 0
     parser = build_parser()
     if args and not args[0].startswith("-"):
         # A typo gets one helpful line, not the whole usage wall (client test 2026-11-21, #21).

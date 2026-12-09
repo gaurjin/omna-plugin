@@ -42,6 +42,10 @@ class Policy:
     # CALL (a command, a file the agent writes) is decided by `tool_calls`
     # below — secrets stay stand-ins there by default (finding 2).
     # Masking is NOT affected by this and never optional.
+    # File uploads (owner 2026-12-08, issue 13): a working switch, like Restore on
+    # reply — each client chooses. On (default) = every attached file is checked
+    # like the chat box; off = files go as they are, and the record says so.
+    file_uploads: bool = True
     restore_browser: bool = False  # like Omna for Chrome's "Restore on reply (shield mode)": off unless turned on (owner 2026-11-22)
     # How a masked value is WRITTEN: numbered tokens (the default) or a
     # realistic fake value. This is a safety choice, not a preference — a
@@ -125,6 +129,7 @@ class Policy:
             pol.reports_enabled = bool(data.get("reports_enabled", True))
             # Counts only when the PERSON turned it on after 2026-11-22: older
             # installs saved true without anyone choosing it (owner: off everywhere).
+            pol.file_uploads = bool(data.get("file_uploads", True))
             pol.restore_browser = bool(data.get("restore_browser", False)) and bool(data.get("restore_chosen", False))
             st = str(data.get("style", TOKENS))
             pol.style = st if st in STYLES else TOKENS
@@ -162,6 +167,7 @@ class Policy:
             "deep_apps": self.deep_apps,
             "doors": self.doors,
             "reports_enabled": self.reports_enabled,
+            "file_uploads": self.file_uploads,
             "restore_browser": self.restore_browser,
             "restore_chosen": self.restore_browser,   # a saved true is the person's own choice
             "style": self.style,
@@ -261,19 +267,22 @@ class Policy:
         self.apps[app] = action
 
 
-_live_cache: tuple[float, "Policy"] | None = None
+_live_cache: tuple[tuple, "Policy"] | None = None
 
 
 def live_policy() -> "Policy":
-    """The policy as it is on disk NOW (mtime-cached): another process — the
-    CLI, the menu bar — may have changed it since the proxy started."""
+    """The policy as it is on disk NOW: another process — the CLI, the menu
+    bar — may have changed it since the proxy started. Re-read only when the
+    file changed (one ``stat`` per call otherwise)."""
     global _live_cache
+    path = config.policy_path()
     try:
-        mtime = config.policy_path().stat().st_mtime
+        st = path.stat()
     except OSError:
         return Policy()
-    if _live_cache is None or _live_cache[0] != mtime:
-        _live_cache = (mtime, Policy.load())
+    stamp = (str(path), st.st_mtime_ns, st.st_size)
+    if _live_cache is None or _live_cache[0] != stamp:
+        _live_cache = (stamp, Policy.load())
     return _live_cache[1]
 
 
@@ -282,3 +291,17 @@ def live_tool_rule():
     from .engine import ToolRule
     tc = live_policy().tool_calls
     return ToolRule(secrets=bool(tc.get("secrets", False)), personal=bool(tc.get("personal", True)))
+
+
+def restore_on() -> bool:
+    """Restore on reply — ONE switch for every app (owner 2026-12-08, issue 14).
+
+    On = real values come back in every browser, desktop app and agent; off
+    (the default) = the stand-ins stay everywhere. Secrets in an agent's tool
+    calls still follow ``tool_calls`` when it is on."""
+    return live_policy().restore_browser
+
+
+def file_uploads_on() -> bool:
+    """File uploads (issue 13): on by default; off = files go as they are."""
+    return live_policy().file_uploads

@@ -21,6 +21,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from . import shared as _shared
+
 
 @dataclass(frozen=True)
 class Site:
@@ -415,9 +417,7 @@ OTHER_HOSTS: tuple[str, ...] = (
 # The sites Omna for Chrome runs on (its manifest.json content scripts —
 # tests/test_one_masker.py compares the two). Decision 18: only on these does
 # the curl command step aside for a browser that has the extension.
-EXTENSION_SITES: frozenset[str] = frozenset({
-    "Claude", "ChatGPT", "Gemini", "AI Studio", "Copilot", "Perplexity", "DeepSeek", "Grok", "Meta AI", "Muse",
-})
+EXTENSION_SITES: frozenset[str] = frozenset(_shared.EXTENSION_SITES)  # shared.json (issue 21)
 
 
 def all_hosts() -> list[str]:

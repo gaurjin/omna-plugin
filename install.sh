@@ -17,7 +17,7 @@
 #   every release; a test fails if it does not match pyproject.toml) and a
 #   fixed version of uv's own installer.
 set -eu
-OMNA_VERSION="1.9"
+OMNA_VERSION="1.10"
 UV_VERSION="0.11.7"
 
 main() {
@@ -37,32 +37,45 @@ main() {
   # which is how we test an unreleased commit.
   SOURCE="${OMNA_SOURCE:-omna-plugin==$OMNA_VERSION}"
 
+  # Issue 19 (2026-12-08): the install printed ~40 technical lines. They now go
+  # to ~/.omna/install.log (shown only if something fails); the screen gets a
+  # short plain welcome.
+  mkdir -p "$HOME/.omna"
+  LOG="$HOME/.omna/install.log"
+  : > "$LOG"
+  echo "Installing Omna..."
+
   if ! command -v uv >/dev/null 2>&1; then
-    echo "omna: installing uv $UV_VERSION (Python tool manager)..."
-    curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" | sh
+    curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" | sh >>"$LOG" 2>&1 || fail "could not install uv"
     export PATH="$HOME/.local/bin:$PATH"
   fi
 
-  echo "omna: installing the omna command from $SOURCE ..."
-  uv tool install --force --python 3.12 "$SOURCE"
+  uv tool install --force --python 3.12 "$SOURCE" >>"$LOG" 2>&1 || fail "could not install the omna command"
   export PATH="$HOME/.local/bin:$PATH"
 
   if [ -n "$ORG" ] || [ -n "$DEPT" ]; then
-    omna enroll ${ORG:+--org "$ORG"} ${DEPT:+--dept "$DEPT"}
+    omna enroll ${ORG:+--org "$ORG"} ${DEPT:+--dept "$DEPT"} >>"$LOG" 2>&1 || fail "could not save the company tags"
   fi
 
   if [ "${OMNA_NO_INIT:-}" = "" ]; then
-    omna init
-    omna ensure || true
+    echo "Your Mac will ask for your password once, so Omna can check what this Mac sends to AI apps."
+    echo "(The exact steps are written to $LOG.)"
+    omna init >>"$LOG" 2>&1 || fail "setup did not finish (the Mac password step may have been cancelled)"
+    omna ensure >>"$LOG" 2>&1 || true
   fi
-  omna status
   echo
-  echo "omna: $(omna smart)"
-  echo
-  echo "omna: done. Open a new terminal (so PATH includes ~/.local/bin) and run Claude Code as usual."
-  echo "      Using AI chat websites too? Add Omna for Chrome — it masks inside the chat box, before you press Send,"
-  echo "      and with Omna running it masks screenshots and catches names too:"
-  echo "      https://chromewebstore.google.com/detail/omna/nnkjconloimokalfdghmhifcangdbmnc"
+  echo "Omna is ON."
+  echo "Protected now: Claude Code, desktop AI apps (Claude, ChatGPT) and browsers."
+  echo "Next step: add Omna for Chrome, to mask inside the chat box before you press Send:"
+  echo "  https://chromewebstore.google.com/detail/omna/nnkjconloimokalfdghmhifcangdbmnc"
+  echo "All commands: omna help   (open a new Terminal window first)"
+}
+
+fail() {
+  echo "omna: $1. What happened, from $LOG:" >&2
+  tail -n 15 "$LOG" >&2
+  echo "Run the install line again, or write to us at omna.dev/feedback." >&2
+  exit 1
 }
 
 main "$@"

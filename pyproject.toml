@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omna-plugin"
-version = "1.9"
+version = "1.10"
 description = "Omna — Mask it. Prove it. Hides secrets and personal data on your device before any AI or AI agent sees them, and gives you the report that proves it."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -53,6 +53,7 @@ packages = ["src/omna_plugin"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+markers = ["restore_default: run with the real Restore on reply switch (off by default), not the test-wide on"]
 pythonpath = ["."]   # so a test can import its own helpers as ``tests.<helper>``
 
 [tool.uv]

@@ -441,7 +441,41 @@ NOT_MASKED_WORDS = {
     "encoded-data": "encoded data",
     "engine-error": "a request the masking engine failed on",
     "too-large": "a file too large to read",
+    "uploads-off": "a file sent while File uploads was switched off",
+    "same-size": "a file ChatGPT would only take at its first size (personal data only, so it went as it was)",
 }
+
+
+# A file or message Omna could not read AT ALL ("Sent as-is", decision 19) — as
+# opposed to one it read with a part left unchecked (office-hidden, pdf-scanned-pages …).
+WHOLE_UNREAD = frozenset({"pdf", "image", "old-office", "pptx", "zip", "compressed", "unknown", "docx", "xlsx",
+                          "odt", "ods", "audio", "video", "encoded-data", "engine-error", "too-large",
+                          "could-not-read", "uploads-off", "same-size"})
+
+
+# The notes of a send Omna refused (answered 403 itself) instead of letting it go.
+BLOCK_NOTES = frozenset({"mask-failed", "unparseable", "secret-not-hidden", "unmaskable-chunk",
+                         "unmaskable-size", "refused-error", "blocked-while-typing"})
+
+
+def was_blocked(rec: dict) -> bool:
+    """Did Omna refuse this send (the report's "blocked" count)?"""
+    return str(rec.get("note") or "").split(":", 1)[0] in BLOCK_NOTES
+
+
+def as_is_count(rec: dict) -> int:
+    """How many things in one record went as they were ("Sent as-is") — the ONE
+    rule for the menu bar, the report and its exports (issue 10, lesson 95).
+    Omna for Chrome: a not-read file or a Send as-is click. The curl command:
+    its unread files, else 1 when the message held something Omna could not
+    read at all (a picture in an agent's request, a message it could not open)."""
+    if rec.get("door") == "chrome" or rec.get("product") == "chrome":
+        return int(rec.get("count") or 1) if rec.get("kind") in ("not_read", "sent_as_is") else 0
+    n = int(rec.get("files_unread") or 0)
+    note = str(rec.get("note") or "")
+    if not n and ("could-not-read" in note or any(k in WHOLE_UNREAD for k in not_masked_kinds(note))):
+        n = 1
+    return n
 
 
 def not_masked_kinds(note: str | None) -> list[str]:

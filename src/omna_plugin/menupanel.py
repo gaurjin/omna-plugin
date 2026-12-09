@@ -16,15 +16,13 @@ import sys
 import time
 from pathlib import Path
 
-from . import config, pause, totals
+from . import config, pause, shared, totals
 
 PAUSES = {"15m": 15 * 60, "1h": 60 * 60, "forever": None}
-FEEDBACK_URL = "https://github.com/gaurjin/omna-plugin/issues"
+FEEDBACK_URL = "https://omna.dev/feedback"   # same page as Omna for Chrome (owner 2026-12-08, issue 12)
 
-# Flagged words (decision 22 — "flag, don't silently change"): the design said
-# "Secrets hidden", but the number counts personal details too; and
-# "Zero-knowledge proof", which is not what the report is. The true words:
-COUNT_LABELS = ("Details hidden", "Uploads protected", "Sent as-is")
+# The same three words as Omna for Chrome (owner 2026-12-08, issue 9), from shared.json.
+COUNT_LABELS = shared.COUNT_WORDS
 PROOF_LINE = ("Counts and fingerprints only · no hidden value is stored in or exported with this report. "
               "Each record is chained to the one before, so a change shows.")
 
@@ -94,8 +92,8 @@ def state(running: bool, now: float | None = None, login=_login_on) -> dict:
         "recent": [{"what": r.get("what", ""), "app": r.get("app", ""), "ago": _ago(float(r.get("at") or now), now)}
                    for r in t["recent"][:5]],
         "settings": {
-            # Decision 10: files are always checked and masked — shown on, not switchable (flagged).
-            "uploads": True, "uploads_locked": True,
+            # Issue 13 (owner 2026-12-08): a working switch, on by default.
+            "uploads": bool(pol.file_uploads),
             "restore": bool(pol.restore_browser),
             "login": bool(login()),
         },
@@ -135,6 +133,15 @@ def set_restore(on: bool) -> None:
     from .policy import Policy
     pol = Policy.load()
     pol.restore_browser = bool(on)
+    pol.save()
+
+
+def set_uploads(on: bool) -> None:
+    """File uploads (issue 13): on = files are checked like the chat box; off =
+    they go as they are, and the record says so."""
+    from .policy import Policy
+    pol = Policy.load()
+    pol.file_uploads = bool(on)
     pol.save()
 
 
@@ -186,30 +193,41 @@ def preview(period: str) -> dict:
     records — only when the person opens Export or picks a period."""
     from . import report
 
-    d = report.build(days={"today": 1, "7d": 7, "30d": 30}[period])
-    details = sum((d.get("by_kind_once") or d["by_kind"]).values())
-    return {"counts": [details, d["uploads_protected"], d["sent_as_is"]]}
+    p = report.build(days=PERIOD_DAYS[period])["plain"]
+    return {"counts": [p["fields_masked"], p["uploads_protected"], p["sent_as_is"]]}
+
+
+PERIOD_DAYS = {"today": 1, "7d": 7, "30d": 30}
+PERIOD_WORDS = {"today": "today", "7d": "7 days", "30d": "30 days"}
+FORMATS = ("pdf", "json", "csv")
+
+
+def export_name(period: str, fmt: str, now: float | None = None) -> str:
+    """The file name the Save box suggests, e.g. "Omna Proof Report 2026-12-08 (7 days).pdf"."""
+    if fmt not in FORMATS:
+        raise KeyError(fmt)
+    stamp = time.strftime("%Y-%m-%d", time.localtime(now))
+    return f"Omna Proof Report {stamp} ({PERIOD_WORDS[period]}).{fmt}"
 
 
 def export(period: str, fmt: str, out_dir: Path | None = None, now: float | None = None) -> Path:
-    """The Proof Report for Today / 7 days / 30 days as PDF, JSON or CSV, saved
-    in Downloads. PDF: an HTML file here; menubar_mac.py prints it to PDF."""
+    """The Proof Report for Today / 7 days / 30 days as PDF, JSON or CSV, written
+    into ``out_dir`` (default: Omna's own folder). The menu bar asks WHERE with a
+    macOS Save box first (issue 11: saving straight into Downloads made macOS
+    ask for Downloads permission) and moves the file there. PDF: an HTML file
+    here; menubar_mac.py prints it to PDF."""
     from . import report
 
-    days = {"today": 1, "7d": 7, "30d": 30}[period]
-    fmt = {"pdf": "pdf", "json": "json", "csv": "csv"}[fmt]
-    d = report.build(days=days)
-    out_dir = out_dir or Path.home() / "Downloads"
-    stamp = time.strftime("%Y-%m-%d", time.localtime(now))
-    base = out_dir / f"Omna Proof Report {stamp} ({ {'today': 'today', '7d': '7 days', '30d': '30 days'}[period] })"
+    d = report.build(days=PERIOD_DAYS[period])
+    out_dir = out_dir or config.home() / "export"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / export_name(period, fmt, now)
     if fmt == "json":
-        path = base.with_suffix(".json")
-        path.write_text(report.to_json(d))
+        path.write_text(report.to_export_json(d))
     elif fmt == "csv":
-        path = base.with_suffix(".csv")
         path.write_text(report.to_csv(d))
     else:
-        path = base.with_suffix(".html")
+        path = path.with_suffix(".html")
         path.write_text(report.render_html(d))
     return path
 

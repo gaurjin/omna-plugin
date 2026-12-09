@@ -316,11 +316,17 @@ def test_chatgpt_storage_refuses_a_masked_file_that_would_grow(tmp_path, monkeyp
     assert out.refused == "unmaskable-size" and out.body is None
 
 
-def test_a_file_that_grows_is_refused_never_sent_unmasked(tmp_path, monkeypatch):
+def test_a_file_that_grows_is_refused_only_for_a_secret(tmp_path, monkeypatch):
+    """Issue 23 (2026-12-08): the only block is a secret Omna cannot hide.
+    Personal data only: the file goes as it is and the record says so."""
     monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    MS = __import__("omna_plugin.pipeline", fromlist=["MaskStats"]).MaskStats
     p = Pipeline(MaskingSession())
-    monkeypatch.setattr(p, "mask_text", lambda t, style="tokens": (t.replace("jane.doe@example.com", "X" * 200), __import__("omna_plugin.pipeline", fromlist=["MaskStats"]).MaskStats(pii=1)))
+    monkeypatch.setattr(p, "mask_text", lambda t, style="tokens": (t.replace("jane.doe@example.com", "X" * 200), MS(pii=1, counts={"EMAIL": 1})))
     body = b"Email: jane.doe@example.com\n"
+    out = for_host("x.oaiusercontent.com").mask(p, _chatgpt_put(body, "text/plain"))
+    assert out.refused is None and out.body is None and out.stats.not_masked == "same-size"
+    monkeypatch.setattr(p, "mask_text", lambda t, style="tokens": (t.replace("jane.doe@example.com", "X" * 200), MS(secrets=1, counts={"API_KEY": 1})))
     out = for_host("x.oaiusercontent.com").mask(p, _chatgpt_put(body, "text/plain"))
     assert out.refused == "unmaskable-size" and out.body is None
 

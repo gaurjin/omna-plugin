@@ -287,6 +287,7 @@ async def test_untagged_request_still_restores(door):
     assert r.json()["reply"] == "hi " + EMAIL    # restored on the way back
 
 
+@pytest.mark.restore_default
 async def test_restore_browser_off_masks_but_shows_tokens(door):
     """The menu-bar toggle. Masking is unaffected; only the reply changes."""
     up, port, ctx, addon = door
@@ -483,6 +484,7 @@ def _menu_bar_writes(**fields) -> None:
     pol.save()
 
 
+@pytest.mark.restore_default
 async def test_turning_off_restore_in_the_menu_bar_reaches_the_running_door(tmp_path, monkeypatch):
     addon = an_addon(tmp_path, monkeypatch, "system", TOKENS)
     addon.resolver = lambda peer: (1, "Google Chrome")   # the switch is about the browser
@@ -771,6 +773,7 @@ async def test_a_websocket_reply_from_another_site_does_not_get_your_value(tmp_p
     assert other.websocket.messages[-1].content.decode() == f"echo {token}"
 
 
+@pytest.mark.restore_default
 async def test_a_websocket_reply_obeys_the_restore_switch_and_the_extension_tag(tmp_path, monkeypatch):
     """Architecture review (MASTER #178): WebSocket replies ignored both."""
     addon = an_addon(tmp_path, monkeypatch, "system", TOKENS)
@@ -911,12 +914,16 @@ def _agent_flow(host="api.anthropic.com"):
     return f
 
 
-def test_an_agent_api_always_gets_real_values_back_at_the_system_door(tmp_path, monkeypatch):
+@pytest.mark.restore_default
+def test_an_agent_api_follows_the_one_restore_switch_at_the_system_door(tmp_path, monkeypatch):
+    """Issue 14 (owner 2026-12-08): one switch for every app — agents too."""
     addon = an_addon(tmp_path, monkeypatch, "system", TOKENS)
-    addon.policy.restore_browser = False                # the BROWSER restore switch is off
-    assert addon._skip_restore(_agent_flow()) is False   # Claude Code still gets them back
+    addon.policy.restore_browser = False
+    assert addon._skip_restore(_agent_flow()) is True    # off: Claude Code keeps the stand-ins
+    addon.policy.restore_browser = True
+    assert addon._skip_restore(_agent_flow()) is False   # on: real values back
     browser = tflow.tflow(); browser.request.host = "claude.ai"; browser.metadata["omna_app"] = "Google Chrome"
-    assert addon._skip_restore(browser) is True
+    assert addon._skip_restore(browser) is False
 
 
 def test_an_agent_api_never_gets_realistic_fakes_at_the_system_door(tmp_path, monkeypatch):
@@ -924,18 +931,17 @@ def test_an_agent_api_never_gets_realistic_fakes_at_the_system_door(tmp_path, mo
     assert addon._style_for(_agent_flow()) == TOKENS
 
 
-@pytest.mark.parametrize("app,restored", [
-    ("Google Chrome", False), ("Safari", False), ("Arc", False), ("Firefox", False),
-    ("Codex", True), ("node", True), ("Claude", True), (None, True),
-])
-async def test_restore_off_by_default_only_in_a_browser(tmp_path, monkeypatch, app, restored):
-    """Owner decision H (2026-11-22): restore is OFF by default like Omna for
-    Chrome's "Restore on reply (shield mode)" — but that is about the BROWSER.
-    An agent on another AI address (Codex signed in with ChatGPT, Gemini CLI,
-    OpenRouter tools) or a desktop app must keep getting real values back, or
-    it writes stand-ins into the person's files. Unknown app = restored."""
+@pytest.mark.restore_default
+@pytest.mark.parametrize("on", [False, True])
+@pytest.mark.parametrize("app", ["Google Chrome", "Safari", "Arc", "Firefox", "Codex", "node", "Claude", None])
+async def test_restore_is_one_switch_for_every_app(tmp_path, monkeypatch, app, on):
+    """Issue 14 (owner 2026-12-08, "yes, 100 times"): Restore on reply is ONE
+    switch — browsers, desktop apps and agents alike. Off by default: the
+    stand-ins stay; on: real values come back. Before, agents and desktop apps
+    were always restored whatever the switch said (owner: "seems like a bug")."""
+    restored = on
     monkeypatch.setenv("OMNA_HOME", str(tmp_path))
-    addon = OmnaAddon(Pipeline(MaskingSession()), Policy(), door="system",
+    addon = OmnaAddon(Pipeline(MaskingSession()), Policy(restore_browser=on), door="system",
                       resolver=lambda peer: (1, app) if app else None)
     flow = a_prompt_flow()
     await addon.request(flow)
@@ -1070,6 +1076,7 @@ async def test_a_pause_lets_ai_connections_through_untouched_and_closes_them_aft
     assert not again.ignore_connection
 
 
+@pytest.mark.restore_default
 async def test_a_browser_reply_omna_does_not_restore_is_passed_on_at_once_and_compressed(door):
     """Issue 17: with "Restore on reply" off (the default), Omna never reads a
     browser's reply — so it must not hold the reply back until the end, and

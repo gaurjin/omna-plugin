@@ -34,11 +34,11 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from . import totals, onemasker, config, crashlog, pause, ext_l3, extension_auth, mappings, ocr, receipts
+from . import pdf, picture, shared, totals, onemasker, config, crashlog, pause, ext_l3, extension_auth, mappings, ocr, receipts
 from .engine import MaskingSession, engine_version
 from .pipeline import MaskStats, Pipeline
 from .pipeline import _merge as _merge_ws_stats
-from .policy import Policy, live_policy
+from .policy import restore_on, Policy, live_policy
 from . import ruleset as ruleset_file
 from .smart import mode as smart_mode
 from .style import style_for_door, style_for_extension
@@ -51,7 +51,8 @@ from .ws_upstream import UpstreamRefused, UpstreamSocket
 # "sent" (issue 18): one message sent with Omna for Chrome on — no finds; counted
 # as a message only when Chrome's own request did not reach this computer's
 # door at that moment (cli.today_counts), so a send never counts twice.
-CHROME_RECORD_KINDS = ("typed", "file", "file_name", "picture", "not_read", "sent")
+PDF_MAX_B64 = 60 * 1024 * 1024        # ~45 MB of PDF (issue 15): larger goes as it is, recorded
+CHROME_RECORD_KINDS = shared.CHROME_RECORD_KINDS   # shared.json (issue 21); "sent_as_is" = issue 16
 _SITE_RE = re.compile(r"[a-z0-9][a-z0-9.-]{0,252}")
 
 
@@ -470,6 +471,8 @@ def create_app(
             return JSONResponse({"error": "not a valid record"}, status_code=400)
         if not Policy.load().reports_enabled:
             return JSONResponse({"ok": True, "kept": False})
+        if kind == "sent_as_is":
+            finds = []      # issue 16: nothing was hidden — counts as Sent as-is, never as a detail
         rec = {
             "v": receipts.FORMAT, "product": "chrome", "engine": engine, "kind": kind,
             "door": "chrome", "route": kind, "host": site, "upstream": site, "status": 200,
@@ -490,11 +493,9 @@ def create_app(
             return JSONResponse({"error": "could not write"}, status_code=500)
         return JSONResponse({"ok": True, "kept": True})
 
-    async def read_picture(request: Request) -> Response:
-        """Read the text in a picture for Omna for Chrome (ocr.py): lines and
-        their boxes, NOT masked — the extension masks with its own stand-ins so
-        one conversation never has two lists. Extension only (EXT_HEADER),
-        untrusted body handled softly, like detect_l3."""
+    async def _ext_b64(request: Request, max_len: int | None = None) -> "str | Response":
+        """The extension's untrusted ``{"content_b64": ...}`` body, or the
+        error answer. Extension only (EXT_HEADER)."""
         if not await _extension_ok(request):
             return JSONResponse({"error": "extension only"}, status_code=403)
         try:
@@ -504,14 +505,70 @@ def create_app(
         b64 = body.get("content_b64") if isinstance(body, dict) else None
         if not isinstance(b64, str):
             return JSONResponse({"error": "expected {\"content_b64\": string}"}, status_code=400)
+        if max_len is not None and len(b64) > max_len:
+            return JSONResponse({"error": "too large"}, status_code=413)
+        return b64
+
+    def _b64_bytes(b64: str) -> bytes | None:
+        import base64
+        import binascii
+        try:
+            return base64.b64decode(b64, validate=True)
+        except (binascii.Error, ValueError):
+            return None
+
+    def _black_out(b64: str) -> tuple[int, dict]:
+        """Decode, paint over, encode — all off the event loop (a PDF can be 45 MB)."""
+        import base64
+        data = _b64_bytes(b64)
+        if data is None:
+            return 400, {"error": "content_b64 is not base64"}
+        if not data.startswith(b"%PDF"):
+            return 400, {"error": "not a PDF"}
+        try:
+            done = pdf.redact(data, pipeline._detect)
+        except Exception as e:  # noqa: BLE001 — the extension then sends it as it is, and records that
+            return 500, {"error": type(e).__name__}
+        if done is None:
+            return 200, {"available": False}    # locked, damaged or too many pages
+        out, spans = done
+        # What Omna could NOT read (scanned pages, values in the properties or
+        # comments), like the curl command's own PDF uploads: never "checked".
+        unread = pdf.not_read(data, out, pipeline._detect)
+        if not spans:
+            return 200, {"available": True, "changed": False, "finds": [], "not_read": unread}
+        st = picture.stats_of(spans)
+        return 200, {"available": True, "changed": True, "content_b64": base64.b64encode(out).decode("ascii"),
+                     "finds": st["finds"], "counts": st["counts"], "not_read": unread}
+
+    async def black_out_pdf(request: Request) -> Response:
+        """Black out the values inside a PDF for Omna for Chrome (issue 15,
+        owner 2026-12-08): the PDF reaches the AI as a PDF — never as a .txt —
+        with each value painted over (pdf.py, the same masking the curl command
+        uses for its own uploads). Answers the painted PDF and the finds for
+        the extension's record. Extension only, untrusted body; anything it
+        cannot do, it says, and the extension sends the PDF as it is and
+        records "Sent as-is"."""
+        b64 = await _ext_b64(request, PDF_MAX_B64)
+        if isinstance(b64, Response):
+            return b64
+        if not pdf.available():
+            return JSONResponse({"available": False})
+        code, answer = await run_in_threadpool(_black_out, b64)
+        return JSONResponse(answer, status_code=code)
+
+    async def read_picture(request: Request) -> Response:
+        """Read the text in a picture for Omna for Chrome (ocr.py): lines and
+        their boxes, NOT masked — the extension masks with its own stand-ins so
+        one conversation never has two lists. Extension only (EXT_HEADER),
+        untrusted body handled softly, like detect_l3."""
+        b64 = await _ext_b64(request)
+        if isinstance(b64, Response):
+            return b64
         if not ocr.available():
             return JSONResponse({"available": False})
-        import base64 as _b64
-        import binascii
-
-        try:
-            data = _b64.b64decode(b64, validate=True)
-        except (binascii.Error, ValueError):
+        data = _b64_bytes(b64)
+        if data is None:
             return JSONResponse({"error": "content_b64 is not base64"}, status_code=400)
         try:
             result = await run_in_threadpool(ocr.recognize, data)
@@ -693,7 +750,8 @@ def create_app(
                 if isinstance(m, bytes):
                     await websocket.send_bytes(m)
                 else:
-                    await websocket.send_text(pipeline.restore_text(m, json_escape=_is_json(m), tools_only=True))
+                    await websocket.send_text(pipeline.restore_text(m, json_escape=_is_json(m), tools_only=True)
+                                              if restore_on() else m)
 
         tasks = [asyncio.create_task(outbound()), asyncio.create_task(inbound())]
         try:
@@ -865,15 +923,18 @@ def create_app(
             # it reached Codex with the stand-ins still in it.
             is_sse = True
 
+        # Issue 14 (owner 2026-12-08): "Restore on reply" is ONE switch for every
+        # app — off (the default) = Claude Code and other agents keep the stand-ins.
+        restoring = restore_on()
         if is_sse:
             async def gen():
-                restorer = pipeline.sse_restorer(minted=mstats.tokens)
+                restorer = pipeline.sse_restorer(minted=mstats.tokens) if restoring else None
                 try:
                     async for chunk in resp.aiter_bytes():
-                        out = restorer.feed(chunk)
+                        out = restorer.feed(chunk) if restorer else chunk
                         if out:
                             yield out
-                    tail = restorer.flush()
+                    tail = restorer.flush() if restorer else b""
                     if tail:
                         yield tail
                 finally:
@@ -884,7 +945,7 @@ def create_app(
 
         data = await resp.aread()
         await resp.aclose()
-        if resp.status_code < 400 and "json" in resp.headers.get("content-type", ""):
+        if restoring and resp.status_code < 400 and "json" in resp.headers.get("content-type", ""):
             try:
                 data = json.dumps(pipeline.restore_json(json.loads(data), minted=mstats.tokens), ensure_ascii=False).encode("utf-8")
             except ValueError:
@@ -933,6 +994,7 @@ def create_app(
             Route("/omna/extension-checkin", extension_checkin, methods=["POST"]),
             Route("/omna/detect-l3", detect_l3, methods=["POST"]),
             Route("/omna/ocr", read_picture, methods=["POST"]),
+            Route("/omna/pdf", black_out_pdf, methods=["POST"]),
             Route("/omna/record", chrome_record, methods=["POST"]),
             Route("/omna/dashboard", dashboard, methods=["GET"]),
             Route("/omna/dashboard.json", dashboard_json, methods=["GET"]),

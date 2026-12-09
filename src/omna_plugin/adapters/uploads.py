@@ -107,7 +107,15 @@ class ChatGptStorageAdapter:
             return MaskOutcome(None, MaskStats(), passthrough=True)
         masked, stats = pipeline.mask_file_same_size(req.body, req.content_type, style)
         if masked is None:
-            return MaskOutcome(None, stats, refused="unmaskable-size")
+            from ..report import _is_secret_kind
+            if stats.secrets or any(_is_secret_kind(str(k).upper()) for k in stats.counts):
+                # The only block (constitution §10): Omna read the file, found a
+                # SECRET, and cannot hide it at the size ChatGPT announced.
+                return MaskOutcome(None, stats, refused="unmaskable-size")
+            # Personal data only (issue 23, 2026-12-08: a blacked-out PDF grows,
+            # so every such upload was refused): the file goes as it is, and
+            # the record says "Sent as-is" — never a block for personal data.
+            return MaskOutcome(None, MaskStats(not_masked="same-size", files_unread=1))
         if masked == req.body:
             return MaskOutcome(None, stats)
         return MaskOutcome(masked, stats)
