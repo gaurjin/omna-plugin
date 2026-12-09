@@ -1,0 +1,25 @@
+{
+  "_comment": "Relaxed starter ruleset for a solo developer on personal/local projects. Copy to ~/.omna/ruleset.json. Masks high-risk items (built-in secrets/API keys/tokens/passwords, bare sk- keys, FINANCIAL cards/bank numbers, GOV_ID, HEALTH) while keeping ordinary code, names, dates, local IPs, and contact details readable. DOES NOT PROTECT: PERSON, EMAIL, PHONE, ADDRESS, DIGITAL (IPs/links), BIRTH, or loopback/example hosts (127.0.0.1, ::1, localhost, *.example). DO NOT USE this in a team, client, or production setup where customer PII or internal hostnames must be masked — use examples/ruleset-fintech-strict.json instead. All example values in this file are invented.",
+  "allowlist": [
+    "127\\.0\\.0\\.1",
+    "::1",
+    "localhost",
+    "[A-Za-z0-9._%+-]+@example\\.com"
+  ],
+  "custom_rules": [
+    {
+      "label": "API_KEY",
+      "pattern": "\\bsk-[A-Za-z0-9_-]{20,}\\b",
+      "note": "Bare OpenAI- or Stripe-style secret keys (sk-...) pasted without a variable name, e.g. the invented sk-9aBcDeFgHiJkLmNoPqRsTuVwXy.",
+      "why": "Secrets must still be masked even in a relaxed solo setup, and bare sk- keys lack a KEY= prefix."
+    }
+  ],
+  "mask_off": [
+    "ADDRESS",
+    "BIRTH",
+    "DIGITAL",
+    "EMAIL",
+    "PERSON",
+    "PHONE"
+  ]
+}
