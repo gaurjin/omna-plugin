@@ -1,0 +1,27 @@
+{
+  "_comment": "Strict starter ruleset for a fintech team. Copy to ~/.omna/ruleset.json. Policy: mask rather than allow anything doubtful through, so the allowlist is empty on purpose - even loopback addresses (127.0.0.1, ::1) are masked. If that gets noisy in local development, add exact entries back: \"allowlist\": [\"127\\\\.0\\\\.0\\\\.1\"]. The built-in detectors already cover keys and tokens named in config (AWS, GitHub, OPENAI_API_KEY=...), passwords, cards, Aadhaar, PAN, GSTIN, emails, phones and IPv4 addresses, with checksum validation where the format has one; the custom rules below add what has no built-in detector (bank account numbers, IFSC codes, IPv6) plus bare sk- keys pasted without their variable name. An allowlist pattern never spares a secret, and a pattern that matches everything is refused by the engine. All example values named in this file are invented.",
+  "allowlist": [],
+  "custom_rules": [
+    {
+      "label": "API_KEY",
+      "pattern": "\\bsk-[A-Za-z0-9_-]{20,}\\b",
+      "note": "Bare OpenAI- or Stripe-style secret keys (sk-...) pasted without their variable name, e.g. the invented sk-4f8Kd2mQ9pLwX3vB7nR1tY6uJ. Keys pasted as OPENAI_API_KEY=... are caught by the built-in secret rules."
+    },
+    {
+      "label": "BANK_ACCOUNT",
+      "pattern": "(?i)(?:bank\\s+)?(?:account|acct|a/c)\\s*(?:number|no|num|#)?\\s*[:#-]?\\s*\\d{9,18}\\b",
+      "note": "Bank account numbers given with their context words, e.g. the invented 'account number 50100123456789'. Bare digit runs are left to the built-in detectors so order ids and reference numbers stay readable."
+    },
+    {
+      "label": "IFSC",
+      "pattern": "\\b[A-Z]{4}0[A-Z0-9]{6}\\b",
+      "note": "Indian bank IFSC codes: 4 letters, a 0, then 6 letters or digits, e.g. the invented HDFC0001234."
+    },
+    {
+      "label": "IP_ADDRESS",
+      "pattern": "\\b(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}:){1,6}:(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,5})?)\\b",
+      "note": "IPv6 addresses, full or ::-compressed, e.g. the documentation-range 2001:db8::1. IPv4 is covered by the built-in detector. Times like 12:30:45 do not match."
+    }
+  ],
+  "mask_off": []
+}
