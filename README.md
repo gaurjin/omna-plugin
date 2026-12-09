@@ -83,6 +83,7 @@ baked in — signed with our Developer ID and notarized by Apple. Two commands r
 because the recipe lives in this repo instead of a separate tap; see
 [docs/homebrew.md](docs/homebrew.md) for why, and [docs/signing.md](docs/signing.md) for how to
 verify the signature yourself.
+For a step-by-step check of a Homebrew install, see [docs/homebrew-verify.md](docs/homebrew-verify.md).
 
 Run `omna uninstall` **before** `brew uninstall` — Homebrew cannot remove the encryption keys
 Omna stores in your Keychain, and `omna uninstall` does.
