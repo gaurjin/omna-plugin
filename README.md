@@ -264,6 +264,13 @@ The proxy relays the stream as it arrives (pings included), forwards `anthropic-
 
 - **Allowlist:** A list of exact values that are never masked. An allowlist pattern never spares a secret — only an entry naming one exact value does (for example via `omna allow`) — and an allowed value is still written to the receipts.
 
+### Sample rulesets
+
+| Sample | Best for | Masked | Passed through (`mask_off` / `allowlist`) |
+|---|---|---|---|
+| [`examples/ruleset-fintech-strict.json`](examples/ruleset-fintech-strict.json) | Fintech teams, client data, production setups | Secrets, bare `sk-` keys, all PII (`PERSON`, `EMAIL`, `PHONE`, `ADDRESS`, `GOV_ID`, `FINANCIAL`, `HEALTH`, `EMPLOYMENT`, `DIGITAL`, `BIRTH`), bank accounts, IFSC, IPv6, loopback | None (empty `allowlist` and `mask_off`) |
+| [`examples/ruleset-solo-relaxed.json`](examples/ruleset-solo-relaxed.json) | Solo developers on personal/local projects (**do not copy into team or production setups**) | Secrets (API keys, tokens, passwords), bare `sk-` keys, `FINANCIAL` (cards/bank/IBAN/UPI), `GOV_ID`, `HEALTH`, `EMPLOYMENT` | `PERSON`, `EMAIL`, `PHONE`, `ADDRESS`, `DIGITAL`, `BIRTH`, plus `127.0.0.1`, `::1`, `localhost`, `*@example.com` |
+
 ### What Omna sends, and to whom
 
 Your requests go to one place: the AI provider you were already using, with your own key.
