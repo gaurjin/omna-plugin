@@ -11,6 +11,8 @@ Verified end to end: `brew audit --cask --strict` exits 0, the install works on 
 the binary is signed with our Developer ID and notarized by Apple (submission
 52da3f18-108a-4272-b642-20eaafc5e0d8, Accepted), and a quarantined download runs and masks.
 
+To check an install yourself, follow [homebrew-verify.md](homebrew-verify.md) step by step.
+
 The rest of this page is the reasoning, kept because the next person will otherwise re-derive it.
 
 ## Why we want it
