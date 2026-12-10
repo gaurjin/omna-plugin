@@ -319,7 +319,8 @@ instead of quietly handing back changed mappings.
 ## Company reports, without a server
 
 A company with 100 laptops does not want 100 separate reports, and Omna does not
-want their prompts. So the rollup is done with files, not a backend:
+want their prompts. So the rollup is done with files, not a backend. Step by step, with
+example output: [Read your first Omna report](docs/report.md).
 
 1. IT tags each machine at install time (or later with `omna enroll`):
    `curl -fsSL https://omna.dev/cli/install.sh | sh -s -- --org "Acme Inc" --dept engineering`
