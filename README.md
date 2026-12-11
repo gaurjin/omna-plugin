@@ -196,6 +196,9 @@ omna log --verify
 | `omna mask [TEXT or -]` | Mask a string or stdin. |
 | `omna style [tokens\|realistic]` | How a masked value is written: a numbered token (the default, every door) or a realistic fake value (your browser only — refused for anything that writes files). Prints what changed and which doors it affects. |
 | `omna allow VALUE` | Never mask this exact value again (false positive). Worked example: [docs/allow-false-positive.md](docs/allow-false-positive.md). |
+| `omna mask-always VALUE [--label NAME]` | Always mask this value (a client or project name). The stand-in uses the label: `--label CLIENT` gives `[CLIENT_1]` (default `CLIENT`; capital letters and `_` only). `VALUE` needs at least 2 characters. |
+| `omna tls [strict\|default\|pin HOST\|unpin HOST]` | How Omna verifies the AI provider on the way out. With no argument it shows the current mode and pinned hosts. `strict` checks providers against the certifi bundle instead of this machine's trust store. `pin HOST` shows the live keys; add `--save` to store them (a pinned host stops working if its certificate rotates). |
+| `omna version` | Print the plugin and engine versions. |
 | `omna forget` | Wipe the token registry and its encryption key (personal-data tokens renumber; a secret's stand-in number is never reused, even after this). |
 | `omna crash [--show N] [--send] [--clear]` | What broke on this machine. Masked by Omna's own engine before it is written to disk, and **never sent anywhere** — `--send` opens a GitHub issue pre-filled with the report you just read, and you submit it or close the tab. |
 | `omna verify-model` | Re-hash both on-device smart models and compare every file to the hash this engine was built against. Does the full check every time, never a cached answer. |
