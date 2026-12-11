@@ -1,0 +1,20 @@
+# Contributors
+
+Thank you to everyone who has contributed to Omna. Every merged pull request below was reviewed and merged during Omna Open Source Week (Dec 6-13, 2026) unless noted.
+
+| Contributor | Merged pull requests |
+|---|---|
+| @somdipto | #58, #59, #72, #74, #88, #91 |
+| @s1reyash | #55, #66, #67, #68, #69, #70 |
+| @Rishet11 | #94, #102, #103, #104, #122 |
+| @joaoalexbm-prog | #47, #54, #95 |
+| @manishoutr | #107, #108 |
+| @tony88pisa | #92, #93 |
+| @chatertea-prog | #101 |
+| @hamids-ai-automations | #96 |
+| @kartikbhai23 | #110 |
+| @mir-ashiq | #53 |
+| @rohit-h11 | #87 |
+| @TheNinoDev | #125 |
+
+Mission Weekend runs Dec 11-13, 2026. Want your name here? Pick an open issue: https://github.com/gaurjin/omna-plugin/issues/46
