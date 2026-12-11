@@ -32,3 +32,11 @@ Omna listens on `127.0.0.1:7788` by default. If something else already holds tha
    ```
 
    It should report the proxy as running on the port you chose.
+
+## Port 7788 is taken by another Omna process
+
+If a second `omna start` fails because port 7788 is already in use, another Omna instance (or a stale background process after a crash) may already be holding it.
+
+1. **Check if Omna is already running.** Run `omna status`, or inspect `~/.omna/omna.pid` and `~/.omna/proxy.log` to see if an Omna process owns the port.
+2. **Stop the existing Omna process and restart.** Run `omna stop`, then `omna start`.
+3. **Remove a stale PID file if needed.** Only remove `~/.omna/omna.pid` manually if you have confirmed no Omna process is actually running.
