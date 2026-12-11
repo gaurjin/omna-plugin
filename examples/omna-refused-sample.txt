@@ -1,0 +1,53 @@
+Omna refused a request: what that looks like
+============================================
+
+Every value below is invented: ghp_ExAmPlE0000notARealToken000000000000 is
+not a token, and example-model is not a model. The refusal and the receipt
+are real output, from a local run of the plugin.
+
+1. The request
+
+A tool sends a prompt to the API door. The body is not valid JSON (the object
+is cut off), and the prompt happens to contain a token-shaped value:
+
+    curl -sS http://127.0.0.1:7788/v1/messages \
+      -H 'content-type: application/json' \
+      --data-binary '{"model": "example-model", "messages": [{"role": "user", "content": "deploy with ghp_ExAmPlE0000notARealToken000000000000"}'
+
+2. The refusal
+
+Omna cannot parse the body, finds a secret in it, and refuses rather than
+forward it. The tool gets this answer, and the request never reaches
+api.anthropic.com:
+
+    {"type":"error","error":{"type":"omna_refused","message":"omna found a secret in this request but could not hide it; refused rather than sent"}}
+
+3. The receipt
+
+`omna log` adds one line for the refused request:
+
+    time                 route                         st     ms  masked
+    2026-12-11 10:45:07  /v1/messages                 400      0  -
+
+`omna log --json` prints the record behind that line (one line in a terminal):
+
+    {"app": null, "by_layer": {}, "bytes_in": 123, "door": "api", "engine": "0.2.32+b209af409e97", "finds": [], "hash": "dd31eaa4176255170b2a4e6d0918932bac71daf69d4ec3def471c3de1ee04411", "host": "api.anthropic.com", "mask_ms": 0, "masked": {}, "masking": "fast", "ms": 0, "note": "secret-not-hidden", "prev": "0000000000000000000000000000000000000000000000000000000000000000", "product": "curl", "pii": 0, "ruleset": "a85542c9aaa5a92d", "route": "/v1/messages", "secrets": 0, "status": 400, "stream": false, "style": "tokens", "tokens": [], "ts": "2026-12-11T10:45:07+0530", "upstream": "api.anthropic.com", "v": 1, "validated": 0}
+
+What each part says, in one sentence:
+
+- `error.type: "omna_refused"` - the request was stopped, not masked.
+- `message` - why: Omna found a secret it could not hide, so it refused rather
+  than send the request.
+- `status: 400` - the tool is told the request was refused, and nothing was
+  forwarded.
+- `note: "secret-not-hidden"` - the one-line reason kept on the record.
+- `finds: []` and `masked: {}` - no value was kept and nothing was masked,
+  because nothing was sent.
+- `bytes_in: 123` - the size of the refused body.
+- `route` and `host` - the path the tool called and the provider it would have
+  gone to.
+- `hash` and `prev` - the links in the local hash chain that make the record
+  tamper-evident.
+
+A refusal is not a leak: the request never left the machine, and
+`omna log --verify` still reports `OK: 1 receipts, chain intact`.
