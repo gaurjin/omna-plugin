@@ -501,6 +501,8 @@ two pieces); pictures and PDFs, which are never masked anyway, go as a whole one
 The API door answers only requests addressed to `127.0.0.1` or `localhost` (a page that re-points its
 own domain at your machine is refused), and puts back only the real values that request itself carried:
 a caller who types `[EMAIL_1]` gets `[EMAIL_1]` back, never your email.
+A short sample of a refused request, its `omna_refused` answer and the receipt it leaves is in
+[`examples/omna-refused-sample.txt`](examples/omna-refused-sample.txt).
 
 ## Smart masking: on by default, models chosen for you
 
