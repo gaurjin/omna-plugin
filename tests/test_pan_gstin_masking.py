@@ -135,3 +135,11 @@ def test_gstin_lookalikes_are_left_alone(home, lookalike):
     result = session.mask_text(f"Reference {lookalike} is internal only.")
     assert lookalike in result.masked
     assert "TAX_ID" not in result.counts
+
+
+def test_pan_and_gstin_together_are_both_masked(home):
+    session = MaskingSession()
+    result = session.mask_text(f"Vendor PAN {PAN} and GSTIN {GSTIN} on invoice.")
+    assert PAN not in result.masked
+    assert GSTIN not in result.masked
+    assert result.counts.get("TAX_ID", 0) >= 2
