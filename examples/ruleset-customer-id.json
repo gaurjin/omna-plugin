@@ -1,0 +1,12 @@
+{
+  "_comment": "Sample ruleset.json with a custom CUSTOMER_ID pattern (e.g. ACME-123456). Note: a custom or allowlist pattern never spares a secret \u2014 built-in secret detectors always take precedence. All example values are invented.",
+  "allowlist": [],
+  "custom_rules": [
+    {
+      "label": "CUSTOMER_ID",
+      "pattern": "ACME-\\d{6}",
+      "note": "Matches internal customer IDs such as the invented ACME-123456."
+    }
+  ],
+  "mask_off": []
+}
