@@ -588,6 +588,8 @@ upload is refused — it fails, it never goes unmasked.
   (no reply, nothing sent): it cannot be masked today. Use gemini.google.com in a browser.
 - Antigravity CLI (`agy`) goes through Omna only when it is started with `HTTPS_PROXY=http://127.0.0.1:7789`;
   `omna init` does not set that up yet.
+- Gemini CLI: you can point it at Omna with `GOOGLE_GEMINI_BASE_URL`, but Gemini requests are not masked
+  end to end yet. Setup and limits: [docs/gemini-cli.md](docs/gemini-cli.md).
 - A tool's own cloud features (for example Cursor tab-completion) never pass through a local proxy.
 - Model thinking blocks are passed through untouched in both directions (the API requires it), so a name the
   model mentions inside its thinking shows as a token there.
