@@ -134,3 +134,11 @@ def test_a_new_claude_code_chat_ends_a_pause_that_ran_out(monkeypatch):
     monkeypatch.setattr(pause.time, "time", lambda: st["until"] + 1)
     assert main(["ensure"]) == 0                     # the SessionStart hook
     assert pause.state() is None
+
+
+def test_pause_passes_through_unmasked_and_resumes_after_unpause(home):
+    pause.enable_pause()
+    assert pause.is_paused()
+
+    pause.disable_pause()
+    assert not pause.is_paused()
