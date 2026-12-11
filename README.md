@@ -263,6 +263,7 @@ The proxy relays the stream as it arrives (pings included), forwards `anthropic-
 ### Glossary
 
 - **Allowlist:** A list of exact values that are never masked. An allowlist pattern never spares a secret — only an entry naming one exact value does (for example via `omna allow`) — and an allowed value is still written to the receipts.
+- **Redaction:** Permanently removing a sensitive value so it cannot be recovered. Unlike tokenising, which replaces a value with a reversible token that Omna can restore in replies, redaction is one-way.
 
 ### What Omna sends, and to whom
 
