@@ -1,6 +1,10 @@
-> **Omna Open Source Week is live (Dec 6-13, 2026): 40 good first issues, Rs 9,000 in prizes for merged PRs. Start here: https://github.com/gaurjin/omna-plugin/issues/46**
+> **Omna Open Source Week (Dec 6-13, 2026) ends with Mission Weekend, Dec 11-13: good first issues are open, and merged PRs are in the running for Rs 9,000 in prizes. New here? Read [CONTRIBUTING.md](CONTRIBUTING.md), then pick an issue from https://github.com/gaurjin/omna-plugin/issues/46**
 
 # Omna — Mask it. Prove it.
+
+[![Tests](https://github.com/gaurjin/omna-plugin/actions/workflows/tests.yml/badge.svg)](https://github.com/gaurjin/omna-plugin/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/omna-plugin)](https://pypi.org/project/omna-plugin/)
 
 **The privacy and proof layer for AI — for people and agents.**
 
@@ -34,12 +38,13 @@ you get back: "…set SUPPORT_EMAIL to jane.doe@example.com…"   ← restored, 
   came. Covered and tested live: claude.ai, the Claude desktop app, Claude Code, chatgpt.com, the ChatGPT
   desktop app, Codex, gemini.google.com, Antigravity CLI and grok.com.
 - **Nothing you type is sent to Omna.** Your requests go only to the provider you were already using.
-  Omna counts installs and uninstalls (a random id + version, nothing else — [details](#what-omna-sends-and-to-whom)).
+  Omna counts installs and uninstalls, and sends a daily count of how many of each kind were masked, with a
+  random id. Never your text or the values themselves ([details](#what-omna-sends-and-to-whom); off with `OMNA_NO_TELEMETRY=1`).
   A local receipt log (no values, hash-chained) shows what was caught — Omna for Chrome's too.
 - **16 ms** to mask a 68 KB request — measured, not estimated, on an M5 MacBook Air, and it is on top of a
   call that already takes seconds. You will not feel it. ([How it was measured](#speed).)
 
-Same compiled engine as the Omna Mac app, browser extension and the `omna` Python library.
+Same compiled engine as Omna for Chrome and the `omna` Python library.
 
 ## Install (macOS Apple Silicon, Linux x86_64/aarch64)
 
@@ -615,9 +620,10 @@ built from these receipts, per-machine coverage, and org-wide rulesets. See a sa
 ## Development
 
 ```sh
-uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev]'
-.venv/bin/pytest -q          # 793 tests, ~15 s (fake upstream, no network)
+uv venv -p 3.12 .venv && uv pip install -p .venv/bin/python -e '.[dev]'
+.venv/bin/pytest -q          # about 1,700 tests, under 2 minutes (fake upstream, no network)
 .venv/bin/omna start          # foreground, then: ANTHROPIC_BASE_URL=http://127.0.0.1:7788 claude
 ```
 
 MIT for this shell. The engine wheel (`omna-pii-mask`) is binary-only.
+Want to help? [CONTRIBUTING.md](CONTRIBUTING.md) has the full setup and what you can change.

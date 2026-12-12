@@ -5,6 +5,7 @@ with ``od -c``, and the real email and password went to the AI. The fixtures
 are the real dumps of that file (od -c, xxd, hexdump -C, od -x).
 """
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -149,6 +150,7 @@ def test_memory_does_not_grow_with_every_known_value():
     assert used == ['[EMAIL' + '_42]'] and v[::-1] not in out
 
 
+@pytest.mark.skipif(shutil.which("xxd") is None, reason="needs the xxd tool (comes with vim; apt install xxd)")
 def test_many_known_values_stay_fast_on_tables_and_dumps():
     # Checker 2026-11-22 (#24 try 1): with more than 1,024 known values, a text
     # that looks spread-out (a markdown table) or a hex dump rebuilt every
@@ -177,6 +179,7 @@ def test_many_known_values_stay_fast_on_tables_and_dumps():
     assert f.find(xxd)[1] == [vals[one]]
 
 
+@pytest.mark.skipif(shutil.which("xxd") is None, reason="needs the xxd tool (comes with vim; apt install xxd)")
 def test_checker_leak_cases_stay_masked():
     # Checker 2026-11-22 on #24 try 2: three realistic dumps where try 2 let a
     # private value through. Permanent: any future memory fix must pass these.
