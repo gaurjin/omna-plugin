@@ -120,6 +120,8 @@ _ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_.\- ]{0,63}?\s*[:=]\s*)(\S.*)$",
 DEFAULT_ALLOWLIST = [r"127\.0\.0\.1", r"0\.0\.0\.0", r"::1", r"localhost"]
 
 
+_ANSI_CODE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+
 # Kinds where capitals never make a different value: an email address, an "Always mask" word.
 _ANY_CASE = frozenset({"EMAIL", "CUSTOM"})
 
@@ -1023,7 +1025,12 @@ class MaskingSession:
                 if self._note_site(hit.labels):
                     self._save_registry()
                 return hit
-        raw = smart_models.mask(text, self.smart, self._ruleset_arg())
+        # A terminal colour code glued to a value ("\x1b[32m" + a key) hid the value
+        # from the rules: the code's last letter ran into it. The rules read a copy with
+        # each code turned into spaces of the same length, so every place in the text
+        # stays where it was (owner item 8 test found it, 2026-12).
+        seen = _ANSI_CODE.sub(lambda m: " " * len(m.group()), text) if "\x1b" in text else text
+        raw = smart_models.mask(seen, self.smart, self._ruleset_arg())
         audit = raw.get("audit") or []
         if raw["spans"]:
             # Catches that are provably not the person's data (client test
