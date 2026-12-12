@@ -1475,6 +1475,8 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
                 continue
             if sp.get("entity") == "PERSON" and text[a:b].strip().lower() in NOT_NAMES:
                 continue
+            if sp.get("entity") == "PERSON" and len(text[a:b].split()) >= 2 and text[a:b].split()[0].lower() in shape._AI_PRODUCTS:
+                continue       # "[PERSON_594]", "Gemini Diagnose": product and folder names, any layer
             if _only_our_name(text[a:b], sp.get("entity")):
                 continue
             if sp.get("layer") == "L3" and (_work_code(text, a, b) or _known_not_value(text, a, b, sp.get("entity"))
