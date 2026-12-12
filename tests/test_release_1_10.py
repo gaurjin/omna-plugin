@@ -181,9 +181,13 @@ async def test_chrome_pdf_comes_back_a_pdf_with_the_values_blacked_out(home):
     assert clean.json() == {"available": True, "changed": False, "finds": [], "not_read": []}
 
 
-async def test_only_the_extension_may_ask_and_bad_input_is_refused(home):
-    import base64
+async def test_only_the_extension_may_ask(home):
     assert (await _pdf_call(home, {"content_b64": "JVBERi0="}, signed=False)).status_code == 403
+
+
+@pytest.mark.skipif(not __import__("omna_plugin.pdf").pdf.available(), reason="needs macOS PDFKit (without it the route answers 'not available' before it reads the input)")
+async def test_bad_pdf_input_is_refused(home):
+    import base64
     assert (await _pdf_call(home, {"content_b64": "not base64!!"})).status_code == 400
     assert (await _pdf_call(home, {"content_b64": base64.b64encode(b"hello").decode()})).status_code == 400
 

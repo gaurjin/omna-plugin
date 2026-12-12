@@ -278,7 +278,7 @@ def test_the_report_counts_what_was_sent_unread(tmp_path, monkeypatch):
     assert d["requests_not_masked"] == 3
     assert d["not_masked"] == {"zip": 1, "image": 1, "pdf": 1, "not-a-prompt": 1}
     text = report.render_text(d)
-    assert "SENT UNREAD: 3 request(s)" in text and "a zip file ×1" in text and "a picture ×1" in text
+    assert "SENT UNREAD: 3 requests" in text and "a zip file ×1" in text and "a picture ×1" in text
     page = report.render_html(d)
     assert "A zip file" in page and "A picture" in page and "SENT AS-IS" in page
 

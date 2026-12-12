@@ -62,8 +62,23 @@ def _lists() -> dict[str, list[str]]:
     return ruleset.lists()
 
 
-def state(running: bool, now: float | None = None, login=_login_on) -> dict:
-    """Everything the panel shows. ``running``: did the service answer?"""
+def warnings(health: dict | None) -> list[str]:
+    """Plain sentences for what is only PARTLY protected, from the service's own answer. The old
+    menu said these; the rebuilt panel lost them and stayed green (reviewer F03). The "not covered
+    on this Wi-Fi" check needs a live Mac network and is not here."""
+    if not health:
+        return []
+    out = []
+    if health.get("smart") and health.get("smart_failed") and not (health.get("smart_models") or []):
+        out.append("Names and addresses written in sentences are not being hidden: the smart masking "
+                   "model did not download. Fast masking still works.")
+    if "doors" in health and not (health.get("doors") or {}).get("system"):
+        out.append("Browsers and Mac apps are not covered: Omna's Mac-wide setting is turned off.")
+    return out
+
+
+def state(running: bool, now: float | None = None, login=_login_on, health: dict | None = None) -> dict:
+    """Everything the panel shows. ``running``: did the service answer? ``health``: its answer."""
     from .policy import Policy
 
     now = time.time() if now is None else now
@@ -78,6 +93,9 @@ def state(running: bool, now: float | None = None, login=_login_on) -> dict:
         status = ("paused", "Protection paused")
     else:
         status = ("on", "Protected on this Mac")
+    warn = warnings(health) if running and not paused else []
+    if warn:
+        status = ("warn", "Partly protected")
     return {
         "on": running and not paused,
         "running": running,
@@ -98,6 +116,7 @@ def state(running: bool, now: float | None = None, login=_login_on) -> dict:
         # The two lists (owner item 50, 2026-12-09): "Never hide" and "Always mask".
         **_lists(),
         "status": list(status),
+        "warnings": warn,
         "version": _version(),
         "proof_line": PROOF_LINE,
     }

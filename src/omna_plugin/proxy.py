@@ -151,9 +151,11 @@ def _has_secret(pipeline, body: bytes) -> bool:
     return _let_go(pipeline, RequestView("", "POST", "", "", body)).refused is not None
 
 
-def _checked(is_inference: bool, mstats: MaskStats, ctype: str) -> bool:
-    """Decision 15: a record only for a message to the AI or a file Omna checked."""
-    return bool(is_inference or mstats.counts or mstats.not_masked or "multipart/form-data" in (ctype or "").lower())
+def _checked(is_inference: bool, mstats: MaskStats, ctype: str, paused: bool = False) -> bool:
+    """Decision 15: a record only for a message to the AI or a file Omna checked.
+    Paused (Constitution 9): nothing was checked, so nothing is written — the
+    pause's own start and end lines say protection was off."""
+    return not paused and bool(is_inference or mstats.counts or mstats.not_masked or "multipart/form-data" in (ctype or "").lower())
 
 
 def _note(passthrough: bool | str, mstats: MaskStats) -> str | None:
@@ -845,7 +847,7 @@ def create_app(
         # Any method: a GET or DELETE can carry a body too, and it used to go
         # out unread with nothing in the receipt (security review, finding 7).
         if body and pause.masking_off():
-            passthrough = "paused"    # paused from the menu bar (issue 16): sent as it is, written down
+            passthrough = "paused"    # paused from the menu bar (issue 16): sent as it is, nothing written (Constitution 9)
         elif body:
             if "json" in ctype and (opened or not request.headers.get("content-encoding")):
                 out = await run_in_threadpool(pipeline.mask_bytes, body, ctype, api_style.style)
@@ -966,7 +968,7 @@ def create_app(
                         yield tail
                 finally:
                     await resp.aclose()
-                    _receipt(request, path, upstream_host, resp.status_code, mstats, len(body), t0, stream=True, note=_note(passthrough, mstats), checked=_checked(is_inference, mstats, ctype))
+                    _receipt(request, path, upstream_host, resp.status_code, mstats, len(body), t0, stream=True, note=_note(passthrough, mstats), checked=_checked(is_inference, mstats, ctype, passthrough == "paused"))
 
             return StreamingResponse(gen(), status_code=resp.status_code, headers=resp_headers)
 
@@ -977,7 +979,7 @@ def create_app(
                 data = json.dumps(pipeline.restore_json(json.loads(data), minted=mstats.tokens), ensure_ascii=False).encode("utf-8")
             except ValueError:
                 pass
-        _receipt(request, path, upstream_host, resp.status_code, mstats, len(body), t0, stream=False, note=_note(passthrough, mstats), checked=_checked(is_inference, mstats, ctype))
+        _receipt(request, path, upstream_host, resp.status_code, mstats, len(body), t0, stream=False, note=_note(passthrough, mstats), checked=_checked(is_inference, mstats, ctype, passthrough == "paused"))
         return Response(data, status_code=resp.status_code, headers=resp_headers)
 
     def _receipt(request: Request, path: str, upstream_host: str, status: int, mstats: MaskStats, nbytes: int, t0: float, stream: bool, note: str | None = None, checked: bool = True):

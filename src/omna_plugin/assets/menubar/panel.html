@@ -58,7 +58,7 @@ html,body{margin:0;padding:0;background:#fff;color:var(--ink);font:14px/1.4 -app
 .big.primary{background:var(--violet);border-color:var(--violet);color:#fff}.big.primary svg{color:#fff}
 .foot{display:flex;justify-content:center;align-items:center;gap:8px;padding:10px 20px 12px;font-size:12px;color:var(--gray)}
 .foot .d{width:8px;height:8px;border-radius:50%;background:var(--dot)}
-.foot .d.paused{background:var(--amber)}.foot .d.off{background:var(--red)}
+.foot .d.paused,.foot .d.warn{background:var(--amber)}.foot .d.off{background:var(--red)}
 .foot .link{color:var(--gray);font-size:12px}
 .sect{font-size:11px;letter-spacing:.08em;color:var(--gray);font-weight:600;margin:14px 0 4px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
@@ -113,6 +113,7 @@ button{cursor:default;font-family:inherit}
           <button class="resume" id="resume">Resume</button>
         </div>
       </div>
+      <div id="warnbox" class="pausebox hidden"></div>
       <div class="cards" id="cards"></div>
       <div class="rhead"><span>Recent</span><button class="link" id="clear">Clear</button></div>
       <ul class="recent" id="recent"></ul>
@@ -202,6 +203,9 @@ function render(s) {
     $("pausetext").textContent = s.pause_left == null ? "Protection paused · until you resume" : `Protection paused · ${mmss(s.pause_left)} left`;
     document.querySelectorAll("[data-pause]").forEach((b) => b.classList.toggle("sel", b.dataset.pause === s.pause_kind));
   }
+  const wb = $("warnbox"); wb.textContent = "";
+  wb.classList.toggle("hidden", !(s.warnings && s.warnings.length));
+  for (const w of s.warnings || []) wb.append(el("div", "t", w));
   const cards = $("cards"); cards.textContent = "";
   s.counts.forEach((n, i) => { const c = el("div", "card" + (n > 0 && i < 2 ? " on" : "")); c.append(el("b", null, String(n)), el("span", null, s.labels[i])); cards.append(c); });
   const r = $("recent"); r.textContent = "";

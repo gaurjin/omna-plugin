@@ -31,7 +31,7 @@ def test_menu_words_are_plain():
     assert menubar.REPORTS_LABEL == "Keep receipts on this Mac"
     assert menubar.STYLE_LABEL == "Lifelike stand-ins (browsers)"
     assert menubar.QUIT_LABEL == "Quit Omna (masking keeps running)"
-    assert menubar.RESTORE_LABEL == "Show real details in AI replies (browsers)"
+    assert menubar.RESTORE_LABEL == "Restore on reply"
 
 
 def test_icon_image_size_and_mode():
@@ -567,3 +567,19 @@ def test_today_counts_one_message_per_send_with_omna_for_chrome_and_the_mac_wide
     assert counts([send()]) == (1, 0)                                                   # nothing hidden
     assert counts([chrome("f6eb6eef67ee8435"), chrome("1fa40ec3ebc4a7c4"), send()]) == (1, 2)   # 2 hides, 1 send
     assert counts([send([find("0123456789abcdef")])]) == (1, 1)                         # no extension
+
+
+def test_the_tray_without_a_screen_says_so_in_plain_words_instead_of_a_stack_trace(monkeypatch, capsys):
+    """Reviewer F19 (2026-12-12): `omna menubar` on a Linux box with no screen crashed with a full error."""
+    from omna_plugin import menuview
+
+    monkeypatch.setattr(menubar.sys, "platform", "linux")
+    monkeypatch.setattr(menubar, "stop_other_menu_bars", lambda: None)
+
+    def no_screen():
+        raise ValueError("this platform has no display")
+
+    monkeypatch.setattr(menuview, "icon_class", no_screen)
+    assert menubar.run(7788) == 1
+    err = capsys.readouterr().err
+    assert "needs a desktop screen" in err and "omna status" in err and "Traceback" not in err

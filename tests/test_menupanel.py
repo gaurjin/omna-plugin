@@ -105,3 +105,36 @@ def test_the_page_is_shipped_in_the_package():
 
     pyproject = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
     assert pyproject["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"] == ["src/omna_plugin"]
+
+
+def test_the_panel_never_stays_green_when_smart_masking_is_not_working():
+    """Reviewer F03 (2026-12-12): the new panel showed a green dot and "Protected on this Mac"
+    while names in sentences were NOT hidden (the old menu said so). Fast masking still works."""
+    failed = {"smart": True, "smart_models": [], "smart_failed": {"compact": "Dns Failed"}, "doors": {"system": True}}
+    s = menupanel.state(running=True, login=lambda: False, health=failed)
+    assert s["status"][0] == "warn" and s["status"][1] == "Partly protected"
+    assert any("Names and addresses written in sentences are not being hidden" in w for w in s["warnings"])
+    fine = {"smart": True, "smart_models": ["compact"], "smart_failed": {}, "doors": {"system": True}}
+    s = menupanel.state(running=True, login=lambda: False, health=fine)
+    assert s["status"] == ["on", "Protected on this Mac"] and s["warnings"] == []
+    off = {"smart": True, "smart_models": ["compact"], "doors": {"system": False}}
+    assert any("Browsers and Mac apps are not covered" in w
+               for w in menupanel.state(running=True, login=lambda: False, health=off)["warnings"])
+    assert _state()["warnings"] == []                      # no health answer yet: nothing to warn about
+
+
+def test_paused_or_off_shows_that_not_a_warning():
+    failed = {"smart": True, "smart_models": [], "smart_failed": {"compact": "x"}}
+    menupanel.pause_for("15m")
+    assert menupanel.state(running=True, login=lambda: False, health=failed)["status"] == ["paused", "Protection paused"]
+    assert menupanel.state(running=False, login=lambda: False, health=None)["status"][0] == "off"
+
+
+def test_clear_also_restarts_the_three_numbers_so_the_empty_list_is_not_a_contradiction():
+    """Reviewer F15 (2026-12-12): "Nothing hidden yet today" under a card that still said 5. Clear
+    now starts the numbers again from 0 (owner 2026-12-09), so both say the same thing."""
+    totals.add({"door": "api", "masked": {"EMAIL": 1}, "finds": [{"entity": "EMAIL", "n": 1, "fp": ["c" * 16]}]})
+    assert _state()["counts"][0] == 1
+    menupanel.clear_recent()
+    s = _state()
+    assert s["counts"] == [0, 0, 0] and s["recent"] == []

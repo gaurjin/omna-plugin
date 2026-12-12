@@ -151,7 +151,7 @@ export OPENAI_BASE_URL=http://127.0.0.1:7788/v1   # OpenAI SDK, Cursor BYOK
 | Custom SDK apps | `ANTHROPIC_BASE_URL`/`OPENAI_BASE_URL` set by hand | unset the env var |
 | Browsers (claude.ai, chatgpt.com, gemini, … — a named list, not every site; add your own with `omna hosts add SITE`) | the system proxy (PAC + a local certificate), set up by `omna init` on a Mac | `omna hosts remove SITE` for one site, `omna init --no-system` or `omna uninstall` for all of them |
 | Desktop AI apps that honour the system proxy | same system proxy as browsers | same as above |
-| Desktop apps that ignore the system proxy | `omna capture app NAME` (Stage 3, per app, its own signed network extension) | `omna bypass app NAME` (stops masking; there's no command yet to release the app from capture itself) |
+| Desktop apps that ignore the system proxy | `omna capture app NAME` (per app, through its own signed network extension) | `omna bypass app NAME` (stops masking; there's no command yet to release the app from capture itself) |
 | Any specific app, at any layer | `omna bypass app NAME` — tunnelled through untouched, no record | `omna mask app NAME` |
 
 **What fast masking finds, on every message:** 257 kinds of secrets (API keys, tokens, passwords),
@@ -205,7 +205,7 @@ omna log --verify
 | `omna status` | Running? Claude Code wired? Receipts today. |
 | `omna menubar` | Mac status icon (starts automatically): today's counts, Recent, pause/resume, Settings (**File uploads**, **Restore on reply** — one switch for every app, off by default — Launch at login, **Never hide** and **Always mask** — your two word lists) and Export Proof Report. Settings take effect on the next request — no restart. |
 | `omna log [-n 20] [--verify] [--json]` | Local receipts. `--verify` checks the hash chain (e.g., `omna log --verify` → `OK: 3 receipts, chain intact`). |
-| `omna report [--days 7] [--json] [--html FILE]` | Weekly summary from the receipts: requests enabled, distinct secrets kept off the wire, PII tokenised, destinations, chain status, masking cost. |
+| `omna report [--days 7] [--json] [--html FILE]` | Weekly summary from the receipts: requests enabled, distinct secrets hidden, personal data masked, destinations, chain status, masking cost. |
 | `omna report --export FILE` | Write a **counts-only** copy of that report, safe to hand to a company admin — numbers plus your org/department tags. No prompt text, no real values, no usernames, no file paths, no app names. |
 | `omna report --merge FILE...` | Add up exported files into one company view plus a per-department view. A machine whose file is collected twice is counted once. |
 | `omna enroll [--org NAME] [--dept NAME] [--forget]` | Tag this machine so its exports can be grouped. With no arguments, shows the current tags. Nothing is sent anywhere — see below. |
@@ -223,7 +223,7 @@ omna log --verify
 | `omna init [--project] [--no-system]` / `omna uninstall` | Wire / un-wire Claude Code, aider, Codex CLI, VS Code and Continue (each only if already installed), and (on a Mac, unless `--no-system`) the system proxy + certificate. `init` backs up every settings file it touches first and removes only its own keys on uninstall. `uninstall` also stops the proxy and deletes `~/.omna` (settings, the hidden-values list, the record file and the smart masking models), the list's key, and the leftovers older versions made outside it (`~/Library/Caches/omna`, `~/Library/Application Support/Omna`, `~/Library/Caches/dev.omna.plugin.app`) on every platform — the record chain's key stays in the Keychain so a reinstall continues the chain; the program itself is removed with `brew uninstall omna` or `uv tool uninstall omna-plugin`. |
 | `omna tools` / `omna enable TOOL` / `omna disable TOOL` | Show, or turn on/off, which tools Omna covers. `enable`/`disable claude-code`, `aider`, `codex`, or `continue` also wire/unwire it (same as `init`/`uninstall`); other tool names (Cursor) just record the policy today. |
 | `omna apps` / `omna bypass app NAME` / `omna mask app NAME` | Show, or set, what happens to an app's traffic through the system proxy: `mask` (default) tokenises it like everything else, `bypass` tunnels it through untouched (no record: nothing was checked). |
-| `omna capture app NAME` | Stage 3: deep-capture an app that ignores the system proxy, via its own signed network extension. |
+| `omna capture app NAME` | Also check an app that ignores the system proxy, through its own signed network extension. |
 | `omna hosts` / `omna hosts add HOST` / `omna hosts remove HOST` | Show, or add/remove, the hostnames the system proxy treats as AI traffic. Step by step: [docs/custom-ai-hosts.md](docs/custom-ai-hosts.md). |
 
 ```text

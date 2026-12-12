@@ -30,7 +30,7 @@ def test_on_menu_is_the_approved_mock_up(monkeypatch):
         "🛡 Masking: ON — click to pause 15 min",
         "See what Omna hid today…",
         "---",
-        "Show real details in AI replies (browsers)",
+        "Restore on reply",
         "Lifelike stand-ins (browsers)",
         "Launch at login",
         "---",

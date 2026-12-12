@@ -214,3 +214,9 @@ def self_command() -> list[str]:
     if getattr(sys, "frozen", False):
         return [sys.executable]
     return [sys.executable, "-m", "omna_plugin.cli"]
+
+
+def this_computer() -> str:
+    """"this Mac" on a Mac, "this computer" anywhere else — a Linux person never reads "Mac" (B26)."""
+    import sys
+    return "this Mac" if sys.platform == "darwin" else "this computer"

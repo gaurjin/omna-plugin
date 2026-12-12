@@ -89,6 +89,16 @@ def test_off_says_so_and_claims_nothing(mac, monkeypatch, capsys):
     assert "only the masked message" not in out and "✓" not in out
 
 
+def test_after_a_stop_status_agrees_with_stop_claude_code_goes_unmasked(mac, monkeypatch, capsys):
+    """Reviewer F04 (2026-12-12): `omna stop` says Claude Code now goes to the AI UNMASKED (its
+    settings are blanked), but `omna status` said "will not work" — two stories."""
+    monkeypatch.setattr(cli, "_health", lambda port, **k: None)
+    monkeypatch.setattr(cli.claude_code, "status", lambda f: {"wired": True, "paused": True, "hook": True, "file": "x"})
+    out = _out(capsys)
+    assert "will not work" not in out
+    assert "Claude Code still works, but unmasked" in out
+
+
 def test_stopped_proxy_says_off_and_points_to_start(mac, monkeypatch, capsys):
     # #45: `omna status` when the proxy is stopped — the not-running state.
     monkeypatch.setattr(cli, "_health", lambda port, **k: None)
@@ -183,3 +193,22 @@ def test_footer_says_content_never_reaches_omna(capsys, monkeypatch, tmp_path):
     src = inspect.getsource(cli)
     assert "Nothing goes to Omna" not in src
     assert src.count("Your content never reaches Omna.") >= 2   # status and status --details
+
+
+def test_on_linux_status_and_forget_never_say_mac_or_keychain(mac, monkeypatch, capsys):
+    """Reviewer B26 (2026-12-12): Linux output said "this Mac", "Mac password" and "Keychain"."""
+    monkeypatch.setattr(cli.sys, "platform", "linux")
+    monkeypatch.setattr(cli.claude_code, "status", lambda f: {"wired": False, "hook": False, "file": "x"})
+    out = _out(capsys)
+    assert "To fix: omna init" in out and "Mac" not in out
+    assert main(["forget"]) == 0
+    assert "Keychain" not in capsys.readouterr().out
+
+
+def test_after_an_uninstall_status_points_to_omna_init_not_only_start(mac, monkeypatch, capsys):
+    """Reviewer F20 (2026-12-12): after `omna uninstall`, status said "To turn it on: omna start -d",
+    which starts the proxy but never reconnects Claude Code."""
+    monkeypatch.setattr(cli, "_health", lambda port, **k: None)
+    monkeypatch.setattr(cli.claude_code, "status", lambda f: {"wired": False, "hook": False, "file": "x"})
+    out = _out(capsys)
+    assert "omna init" in out and "omna start -d" in out

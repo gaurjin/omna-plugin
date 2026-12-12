@@ -216,3 +216,17 @@ def test_odd_hand_edited_entries_never_crash_status_or_mask_always(home, capsys)
     p.write_text('{"custom_rules": {"a": 1}}')
     assert main(["mask-always", "Acme"]) == 1
     assert p.read_text() == '{"custom_rules": {"a": 1}}'
+
+
+def test_a_word_added_to_never_hide_by_another_program_applies_to_text_already_seen(home):
+    """Reviewer F08 (2026-12-12): `omna allow` / the menu bar write ruleset.json from ANOTHER
+    program; the running proxy answered a message it had already masked from its memory,
+    so the word stayed hidden until a restart. The memory must notice the rules changed."""
+    running, other = MaskingSession(), MaskingSession()
+    value = "priya.nair" + "@" + "acmewidgets.io"
+    text = f"mail {value} now"
+    assert value not in running.mask_text(text).masked
+    other.allow(value)
+    assert value in running.mask_text(text).masked
+    other.mask_always("Project Falcon", "PROJECT")
+    assert "Project Falcon" not in running.mask_text("we call it Project Falcon here").masked

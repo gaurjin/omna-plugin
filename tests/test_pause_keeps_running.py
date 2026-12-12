@@ -134,3 +134,55 @@ def test_a_new_claude_code_chat_ends_a_pause_that_ran_out(monkeypatch):
     monkeypatch.setattr(pause.time, "time", lambda: st["until"] + 1)
     assert main(["ensure"]) == 0                     # the SessionStart hook
     assert pause.state() is None
+
+
+@pytest.mark.anyio
+async def test_a_message_sent_while_paused_gets_no_record_at_all(env):  # noqa: F811
+    """Constitution 9 (owner 2026-12-08): paused = nothing is checked, so no
+    record of the message is written. Only the pause's own start and end lines
+    are (reviewer F01: a record said "not a prompt Omna can read")."""
+    _up, _session, client = env
+    pause.begin("menubar")
+    r = await client.post("/v1/messages", json={"model": "m", "messages": [{"role": "user", "content": f"mail {API_EMAIL}"}]},
+                          headers={"anthropic-version": "2023-06-01"})
+    assert r.status_code == 200
+    assert [x.get("note") for x in receipts.tail(0)] == ["protection-paused"]
+
+
+@pytest.mark.anyio
+async def test_one_period_one_set_of_numbers_in_every_view_of_the_report(env):  # noqa: F811
+    """Reviewer F02 (2026-12-12): the same report said 'Sent as-is 0' in one place and 1 in another,
+    and different detail counts in three places. Real messages through the real door (a paused one
+    included), then every view of the report must agree."""
+    import csv
+    import io
+    import json
+    import re
+
+    from omna_plugin import report
+
+    _up, _session, client = env
+    hdr = {"anthropic-version": "2023-06-01"}
+    for text in (f"mail {API_EMAIL}", f"again {API_EMAIL} and call 212 555 0182", "nothing private here at all"):
+        await client.post("/v1/messages", json={"model": "m", "messages": [{"role": "user", "content": text}]}, headers=hdr)
+    receipts.append({"v": 1, "product": "chrome", "door": "chrome", "kind": "not_read", "route": "not_read", "host": "claude.ai",
+                     "upstream": "claude.ai", "status": 200, "finds": [], "note": "file-not-masked:zip"})
+    pause.begin("menubar")
+    await client.post("/v1/messages", json={"model": "m", "messages": [{"role": "user", "content": f"paused {API_EMAIL}"}]}, headers=hdr)
+    pause.end("test")
+    receipts.append({"v": 1, "product": "chrome", "door": "chrome", "kind": "sent_as_is", "route": "sent_as_is",
+                     "host": "claude.ai", "upstream": "claude.ai", "status": 200, "finds": []})
+
+    d = report.build(days=7)
+    p = d["plain"]
+    exported = report.export_dict(d)["summary"]
+    rows = list(csv.reader(io.StringIO(report.to_csv(d))))
+    csv_sent = next(r[1] for r in rows if r and r[0] == "Sent as-is" and r[1].isdigit())
+    page = report.render_html(d)
+    card = lambda label: int(re.search(rf"{label}</div><div class=\"?k-big[^>]*>(\d+)<", page).group(1))  # noqa: E731
+    assert p["sent_as_is"] == sum(t["sent_as_is"] for t in p["tools"]) == sum(u["count"] for u in p["sent_as_is_detail"]) >= 2
+    assert p["fields_masked"] == sum(t["fields_masked"] for t in p["tools"]) == sum(k["fields_masked"] for k in p["kinds"])
+    assert p["fields_masked"] == p["secrets"] + p["personal_details"]
+    assert card("Sent as-is") == p["sent_as_is"] == exported["sent_as_is"] == int(csv_sent)
+    assert card("Fields masked") == p["fields_masked"] == exported["fields_masked"]
+    assert json.loads(report.to_export_json(d))["summary"]["uploads_protected"] == p["uploads_protected"] == card("Uploads protected")

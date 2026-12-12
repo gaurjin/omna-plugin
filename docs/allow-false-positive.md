@@ -27,7 +27,7 @@ omna allow support@ourshop.example
 ```
 
 ```text
-omna: will not mask 'support@ourshop.example' again (ruleset /Users/alex/.omna/ruleset.json). Restart the proxy to apply.
+omna: added 'support@ourshop.example' to Never hide — Omna leaves it visible from now on (ruleset /Users/alex/.omna/ruleset.json). It applies from the next message.
 ```
 
 The path in that line is your own `ruleset.json`. The value is saved there, in the `allowlist` list. Omna escapes it first, so the dot is stored as `\.` and the entry matches this one value only:
@@ -76,7 +76,7 @@ Other email addresses are still masked. Only this one is spared.
 
 ## Undo it
 
-There is no command that removes an entry. Open `~/.omna/ruleset.json`, delete the `"support@ourshop\\.example"` line from `allowlist` (and the comma before it), save, and restart the proxy. The value is masked again.
+On a Mac, the easy way: click the Omna icon in the menu bar, open Settings, then Never hide, and press Remove next to the value. There is no command for it. By hand: open `~/.omna/ruleset.json`, delete the `"support@ourshop\\.example"` line from `allowlist` (and the comma before it), save. The value is masked again from the next message.
 
 ## Exact value or pattern
 

@@ -279,12 +279,19 @@ def _masking_line(d: dict) -> str:
 CONTROL_NOTES = ("protection-paused", "protection-stopped", "protection-resumed")
 
 
+def _off_total(seconds: int, words: bool = False) -> str:
+    """"under a minute", or "about N min(utes)" — a 4-second stop is never "about 1 min" (B29)."""
+    if seconds < 60:
+        return "under a minute"
+    mins = (int(seconds) + 30) // 60
+    return f"about {mins} minute{'s' if mins != 1 else ''}" if words else f"about {mins} min"
+
+
 def _protection_off_line(d: dict) -> str:
     n = d.get("protection_off_times", 0)
     if not n:
         return "masking was never paused or stopped in this period"
-    mins = (d.get("protection_off_seconds", 0) + 59) // 60
-    return (f"PROTECTION OFF: paused or stopped {n} time(s), about {mins} min in total — "
+    return (f"PROTECTION OFF: paused or stopped {_n(n, 'time')}, {_off_total(d.get('protection_off_seconds', 0))} in total — "
             "in that time browsers and desktop apps went to the AI unmasked")
 
 
@@ -304,7 +311,7 @@ def _not_masked_line(d: dict) -> str:
     n = d.get("requests_not_masked", 0)
     if not n:
         return "nothing was sent unread"
-    return f"SENT UNREAD: {n} request(s) carried something Omna could not read — {_not_masked_words(d)}"
+    return f"SENT UNREAD: {_n(n, 'request')} carried something Omna could not read — {_not_masked_words(d)}"
 
 
 def _why_failed(status: int) -> str:
@@ -352,11 +359,16 @@ def _speed_sentence(d: dict) -> str:
 
 def render_text(d: dict) -> str:
     lines = [
-        f"Omna weekly report  ·  last {d['period_days']} days (since {d['since']})  ·  generated {d['generated']}",
+        f"Omna report  ·  {PERIOD_TITLE.get(d['period_days'], 'Last ' + _n(d['period_days'], 'day'))}"
+        f" (since {d['since']})  ·  generated {d['generated']}",
+        "",
+        # The three agreed counts, the same words as the Proof Report and the menu bar (F17).
+        f"Fields masked {d['plain']['fields_masked']}  ·  Uploads protected {d['plain']['uploads_protected']}"
+        f"  ·  Sent as-is {d['plain']['sent_as_is']}",
         "",
         f"PROTECT   {d['requests']} AI requests enabled, 0 blocked  ·  {d['requests_refused']} refused (unparseable)  ·  {d['requests_failed']} provider errors"
         + (" (" + ", ".join(f"{k} ×{v}" for k, v in (d.get("failed_why") or {}).items()) + ")" if d.get("failed_why") else ""),
-        f"          {d['distinct_secrets']} distinct secrets kept off the wire ({d['secrets_caught']} occurrences)  ·  {d['distinct_pii']} distinct personal values tokenised ({d['pii_caught']} occurrences)  ·  {d['requests_with_catch']} requests had at least one catch",
+        f"          {d['distinct_secrets']} distinct secrets hidden ({d['secrets_caught']} occurrences)  ·  {d['distinct_pii']} distinct personal values masked ({d['pii_caught']} occurrences)  ·  {d['requests_with_catch']} requests had at least one catch",
     ]
     if d["by_kind"]:
         lines.append("          by kind: " + ", ".join(f"{k} ×{v}" for k, v in d["by_kind"].items()))
@@ -575,10 +587,10 @@ def render_merge_text(m: dict) -> str:
     c = m["company"]
     lines = [
         f"Omna company report  ·  {m['org']}",
-        f"{m['devices']} machines reporting"
-        + (f"  ·  {m['duplicates_dropped']} duplicate file(s) ignored" if m["duplicates_dropped"] else ""),
+        f"{_n(m['devices'], 'machine')} reporting"
+        + (f"  ·  {_n(m['duplicates_dropped'], 'duplicate file')} ignored" if m["duplicates_dropped"] else ""),
         "",
-        f"COMPANY   {c['requests']} AI requests  ·  {c['secrets_caught']} secrets kept off the wire  "
+        f"COMPANY   {c['requests']} AI requests  ·  {c['secrets_caught']} secrets hidden  "
         f"·  {c['pii_caught']} personal values masked",
         "",
         "BY DEPARTMENT",
@@ -586,7 +598,7 @@ def render_merge_text(m: dict) -> str:
     width = max((len(d) for d in m["departments"]), default=10)
     for dept, t in m["departments"].items():
         lines.append(
-            f"  {dept.ljust(width)}  {t['devices']:>3} machines  "
+            f"  {dept.ljust(width)}  {t['devices']:>3} machine{'' if t['devices'] == 1 else 's'}  "
             f"{t['requests']:>6} requests  {t['secrets_caught']:>5} secrets  {t['pii_caught']:>5} personal"
         )
     lines += ["", "Counts only. No prompt text, no real values, no usernames — see `omna report --export`."]
@@ -899,8 +911,7 @@ def _notes(d: dict) -> list[str]:
     p, out = d["plain"], []
     n = d.get("protection_off_times", 0)
     if n:
-        mins = (d.get("protection_off_seconds", 0) + 59) // 60
-        out.append(f"Omna was paused or stopped {_n(n, 'time')}, about {_n(mins, 'minute')} in total. "
+        out.append(f"Omna was paused or stopped {_n(n, 'time')}, {_off_total(d.get('protection_off_seconds', 0), words=True)} in total. "
                    "In that time, messages went to AI without masking.")
     m = p["masking_used"]
     if m.get("smart") or m.get("fast"):

@@ -80,6 +80,14 @@ def _rows(d: dict, limit: int = 8) -> str:
     return "".join(out)
 
 
+def _apps(d: dict) -> dict:
+    """Which app or tool sent the messages. A coding tool comes through the API door, which names
+    no app, so fall back to the report's own tool names (the same ones as the Proof Report)."""
+    if d.get("by_app"):
+        return d["by_app"]
+    return {t["tool"]: t["messages"] for t in (d.get("plain") or {}).get("tools", []) if t["messages"]}
+
+
 def render(d: dict) -> str:
     chain_ok = d["chain"]["intact"]
     chain_cls = "ok" if chain_ok else "bad"
@@ -136,7 +144,7 @@ code{{background:var(--line);padding:1px 5px;border-radius:4px;font-size:11.5px}
 
 <div class="grid">
   <div class="card"><b>{d['requests']}</b><span>AI requests · 0 blocked</span></div>
-  <div class="card"><b class="ok">{d['distinct_secrets']}</b><span>secrets kept off the wire</span></div>
+  <div class="card"><b class="ok">{d['distinct_secrets']}</b><span>secrets hidden before sending</span></div>
   <div class="card"><b class="ok">{d['distinct_pii']}</b><span>personal values masked</span></div>
   <div class="card"><b class="{override_cls}">{override}</b><span>sent as-is on purpose</span></div>
 </div>
@@ -169,7 +177,7 @@ code{{background:var(--line);padding:1px 5px;border-radius:4px;font-size:11.5px}
 
 <div class="two">
   <div><h2>By door</h2><div class="panel">{_rows(d['by_door'])}</div></div>
-  <div><h2>By app</h2><div class="panel">{_rows(d['by_app'])}</div></div>
+  <div><h2>By app</h2><div class="panel">{_rows(_apps(d))}</div></div>
 </div>
 
 <footer>

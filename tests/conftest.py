@@ -131,3 +131,19 @@ def _restore_on_reply_is_on(request, monkeypatch):
     monkeypatch.setattr(policy, "restore_on", lambda: True)
     monkeypatch.setattr(proxy, "restore_on", lambda: True)
     monkeypatch.setattr(system_door.OmnaAddon, "_restore_switch", lambda self: True)
+
+
+@pytest.fixture(autouse=True)
+def _smart_download_state_never_leaks_between_tests():
+    """smart.py remembers which models failed to download (and which arrived) in module
+    variables. A test that made a download fail used to leave that memory behind, so the
+    next test that read it saw a failure it never caused — it depended on test order (B16).
+    Every test starts from nothing failed and ends with the state put back."""
+    from omna_plugin import smart
+
+    arrived = {name: event.is_set() for name, event in smart._ready.items()}
+    smart._failed.clear()
+    yield
+    smart._failed.clear()
+    for name, was in arrived.items():
+        smart._ready[name].set() if was else smart._ready[name].clear()

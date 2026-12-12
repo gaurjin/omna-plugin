@@ -135,7 +135,7 @@ def test_the_report_counts_the_time_protection_was_off_and_not_as_requests(cli_c
     assert d["requests"] == 1, "a pause is not an AI request"
     assert d["protection_off_times"] == 1 and d["protection_off_seconds"] == 9 * 60
     text = report.render_text(d)
-    assert "PROTECTION OFF: paused or stopped 1 time(s), about 9 min in total" in text
+    assert "PROTECTION OFF: paused or stopped 1 time, about 9 min in total" in text
     assert "Omna was paused or stopped 1 time, about 9 minutes in total." in report.render_html(d)
     assert receipts.verify()[0]
 
@@ -223,3 +223,15 @@ def test_an_unreadable_note_is_replaced_not_kept(tmp_path, monkeypatch):
     pause.path().write_text("{")
     pause.begin("stop", now=500.0)
     assert pause.state() is not None and pause.state()["since"] == 500.0
+
+
+def test_a_four_second_stop_is_never_reported_as_about_a_minute(home):
+    """Reviewer B29 (2026-12-12): `omna stop` + `omna start -d` 4 s apart showed
+    "about 1 min in total" in the report, 4 in the export."""
+    receipts.append({"door": "control", "route": "pause", "host": "-", "status": 0, "note": "protection-stopped"})
+    receipts.append({"door": "control", "route": "pause", "host": "-", "status": 0, "note": "protection-resumed", "off_seconds": 4})
+    d = report.build(7)
+    assert d["protection_off_seconds"] == 4
+    assert "about 1 min" not in report.render_text(d) and "under a minute in total" in report.render_text(d)
+    html = report.render_html(d)
+    assert "about 1 minute" not in html and "under a minute in total" in html

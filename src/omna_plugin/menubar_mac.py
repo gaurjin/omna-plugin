@@ -71,6 +71,7 @@ class Controller(NSObject, protocols=_PROTOCOLS):
         self.port = int(port)
         self.state = {"paused": False}
         self.running = False
+        self.health = None
         self.look = None
         self.dark = True
         self.open_timer = None
@@ -116,6 +117,7 @@ class Controller(NSObject, protocols=_PROTOCOLS):
             h = None
         running = h is not None
         look = "on" if running and not menupanel.pause.masking_off() else ("paused" if running else "off")
+        self.health = h
         AppHelper.callAfter(self._apply, running, look)
 
     @objc.python_method
@@ -161,7 +163,7 @@ class Controller(NSObject, protocols=_PROTOCOLS):
     @objc.python_method
     def push(self):
         try:
-            s = menupanel.state(self.running)
+            s = menupanel.state(self.running, health=self.health)
         except Exception as e:  # noqa: BLE001
             print(f"omna menubar: state failed: {type(e).__name__}: {e}", flush=True)
             return

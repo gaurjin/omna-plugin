@@ -1011,7 +1011,9 @@ class MaskingSession:
         # The style is part of the cache key: the same text masks to two
         # different things, and handing one style the other's answer would send
         # a realistic fake value to a door that refused it.
-        key = style + ("\x00ext" if _FROM_EXTENSION.get() else "") + "\x00" + ",".join(sorted(only or ())) + "\x00" + str(smart_models.model_now(self.smart)) + "\x00" + hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+        # The rules file is part of the key too: `omna allow` and the menu bar write it from
+        # ANOTHER program, and a message already seen must not keep its old answer (F08).
+        key = style + ("\x00ext" if _FROM_EXTENSION.get() else "") + "\x00" + ",".join(sorted(only or ())) + "\x00" + str(smart_models.model_now(self.smart)) + "\x00" + ruleset_file.fingerprint() + "\x00" + hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
         with self._lock:
             if self._stamp_now() != self._stamp:
                 # Another program changed the file (a forget clears the cache):

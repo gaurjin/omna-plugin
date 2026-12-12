@@ -27,7 +27,7 @@ omna hosts add llm.example.com
 ```
 
 ```text
-omna: policy saved; restarting → omna restart
+omna: saved. Omna restarted, so this applies now.
 omna: added llm.example.com
 ```
 
@@ -57,7 +57,7 @@ omna hosts remove llm.example.com
 ```
 
 ```text
-omna: policy saved; restarting → omna restart
+omna: saved. Omna restarted, so this applies now.
 omna: removed llm.example.com
 ```
 

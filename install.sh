@@ -57,15 +57,27 @@ main() {
     omna enroll ${ORG:+--org "$ORG"} ${DEPT:+--dept "$DEPT"} >>"$LOG" 2>&1 || fail "could not save the company tags"
   fi
 
+  # Linux has no password step and no system-wide setup: say only what is true there (B26).
+  if [ "$(uname -s)" = "Darwin" ]; then
+    SAYS_THIS="this Mac"
+  else
+    SAYS_THIS="this computer"
+  fi
   if [ "${OMNA_NO_INIT:-}" = "" ]; then
-    echo "Your Mac will ask for your password once, so Omna can check what this Mac sends to AI apps."
+    if [ "$SAYS_THIS" = "this Mac" ]; then
+      echo "Your Mac will ask for your password once, so Omna can check what this Mac sends to AI apps."
+    fi
     echo "(The exact steps are written to $LOG.)"
-    omna init >>"$LOG" 2>&1 || fail "setup did not finish (the Mac password step may have been cancelled)"
+    omna init >>"$LOG" 2>&1 || fail "setup did not finish (the password step may have been cancelled)"
     omna ensure >>"$LOG" 2>&1 || true
   fi
   echo
   echo "Omna is ON."
-  echo "Protected now: Claude Code, desktop AI apps (Claude, ChatGPT) and browsers."
+  if [ "$SAYS_THIS" = "this Mac" ]; then
+    echo "Protected now: Claude Code, desktop AI apps (Claude, ChatGPT) and browsers."
+  else
+    echo "Protected now: Claude Code and the other coding tools Omna found on this computer."
+  fi
   echo "Next step: add Omna for Chrome, to mask inside the chat box before you press Send:"
   echo "  https://chromewebstore.google.com/detail/omna/nnkjconloimokalfdghmhifcangdbmnc"
   echo "All commands: omna help   (open a new Terminal window first)"

@@ -244,7 +244,7 @@ def test_menu_bar_uses_the_plain_words_the_owner_picked():
     # OPEN: Omna for Chrome's popup still says "Restore on reply (shield mode)".
     from omna_plugin import menubar
 
-    assert menubar.RESTORE_LABEL == "Show real details in AI replies (browsers)"
+    assert menubar.RESTORE_LABEL == "Restore on reply"
     assert menubar.STYLE_LABEL == "Lifelike stand-ins (browsers)"
     assert "shield mode" not in menubar.RESTORE_LABEL
 

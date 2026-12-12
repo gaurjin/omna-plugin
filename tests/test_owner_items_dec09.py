@@ -411,7 +411,7 @@ def test_59_today_header_shows_the_date_once_and_counts_read_right():
     assert re.search(rf"Today · {today}, until \d\d:\d\d", page), re.search(r"Today ·[^<]*", page).group(0)
     assert "from" in report.render_html(report.build(7)).split("class=scope")[1][:200]
     for fmt, out in _all_formats(d).items():
-        assert "about 1 minute in total" in out, fmt
+        assert "under a minute in total" in out, fmt     # 40 seconds off: never rounded up to "about 1 minute" (B29)
         assert not re.search(r"\b1 (minutes|messages|times|connections|records|secrets|words)\b", out), fmt
 
 

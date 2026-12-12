@@ -23,7 +23,7 @@ def test_report_aggregates_receipts():
     assert d["sessions"] == 1 and d["requests_with_catch"] == 1
     assert d["chain"]["intact"] is True and d["chain"]["receipts"] == 3
     text = report.render_text(d)
-    assert "3 AI requests enabled" in text and "1 distinct secrets kept off the wire" in text and "INTACT" in text
+    assert "3 AI requests enabled" in text and "1 distinct secrets hidden" in text and "INTACT" in text
     page = report.render_html(d)
     assert "<html" in page and "AWS key" in page and "@" not in page   # plain kind words (issue 10)
 
@@ -276,3 +276,13 @@ def test_report_says_medical_facts_stay_visible_when_health_data_was_caught():
 def test_no_health_line_without_health_data():
     receipts.append({"route": "/v1/messages", "upstream": "api.anthropic.com", "status": 200, "door": "api", "masked": {"EMAIL": 1}, "secrets": 0, "pii": 1})
     assert "health:" not in report.render_text(report.build(days=7))
+
+
+def test_the_terminal_report_uses_the_agreed_counts_and_the_real_period():
+    """Reviewer F17/F16 (2026-12-12): "weekly report" for one day, "last 1 days", no agreed counts."""
+    receipts.append({"route": "/v1/messages", "upstream": "api.anthropic.com", "status": 200, "masked": {"EMAIL": 1}, "secrets": 0, "pii": 1, "ms": 5})
+    one = report.render_text(report.build(days=1))
+    assert "weekly" not in one and "last 1 days" not in one and "Today" in one
+    assert "Fields masked" in one and "Uploads protected" in one and "Sent as-is" in one
+    assert "Last 7 days" in report.render_text(report.build(days=7))
+    assert "Last 3 days" in report.render_text(report.build(days=3))

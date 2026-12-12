@@ -47,3 +47,15 @@ def test_how_certain_panel_counts_details_not_mentions():
                          "finds": [{"entity": "PERSON", "layer": "L3", "n": 1, "fp": ["p1"]}]})
     d = dashboard.snapshot(days=7)
     assert d["by_layer_once"] == {"L3": 1}, d.get("by_layer_once")
+
+
+def test_by_app_names_the_coding_tool_when_no_desktop_app_is_named():
+    """Reviewer F18 (2026-12-12): "By app: Nothing caught yet" next to six catches — a coding
+    tool's messages come through the API door, which names no app."""
+    from omna_plugin import receipts
+    for _ in range(3):
+        receipts.append({"door": "api", "route": "/v1/messages", "host": "api.anthropic.com", "upstream": "api.anthropic.com",
+                         "status": 200, "masked": {"EMAIL": 1}, "pii": 1, "finds": [{"entity": "EMAIL", "layer": "L1", "n": 1, "fp": ["e1"]}]})
+    html = dashboard.render(dashboard.snapshot(days=7))
+    by_app = html.split("<h2>By app</h2>")[1].split("</div></div>")[0]
+    assert "Nothing caught yet" not in by_app and "Claude Code" in by_app

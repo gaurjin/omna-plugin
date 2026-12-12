@@ -29,12 +29,14 @@ omna report
 ```
 
 ```text
-Omna weekly report  ·  last 7 days (since 2026-12-03)  ·  generated 2026-12-10 16:11 UTC
+Omna report  ·  Last 7 days (since 2026-12-03)  ·  generated 2026-12-10 16:11 UTC
+
+Fields masked 4  ·  Uploads protected 0  ·  Sent as-is 1
 
 PROTECT   6 AI requests enabled, 0 blocked  ·  0 refused (unparseable)  ·  1 provider errors (provider rate limit ×1)
-          1 distinct secrets kept off the wire (1 occurrences)  ·  3 distinct personal values tokenised (5 occurrences)  ·  4 requests had at least one catch
+          1 distinct secrets hidden (1 occurrences)  ·  3 distinct personal values masked (5 occurrences)  ·  4 requests had at least one catch
           by kind: EMAIL ×2, PERSON ×2, PHONE ×1, SECRET_GENERIC_SECRET ×1
-          SENT UNREAD: 1 request(s) carried something Omna could not read — a PDF ×1
+          SENT UNREAD: 1 request carried something Omna could not read — a PDF ×1
           rules: one ruleset in force the whole period (fingerprint demo-rules-1)
           masking was never paused or stopped in this period
           masking used: smart (rules + the on-device model) ×3 · fast (rules only) ×3
@@ -64,12 +66,14 @@ omna report --days 7
 ```
 
 ```text
-Omna weekly report  ·  last 7 days (since 2026-12-03)  ·  generated 2026-12-10 16:12 UTC
+Omna report  ·  Last 7 days (since 2026-12-03)  ·  generated 2026-12-10 16:12 UTC
+
+Fields masked 4  ·  Uploads protected 0  ·  Sent as-is 1
 
 PROTECT   6 AI requests enabled, 0 blocked  ·  0 refused (unparseable)  ·  1 provider errors (provider rate limit ×1)
-          1 distinct secrets kept off the wire (1 occurrences)  ·  3 distinct personal values tokenised (5 occurrences)  ·  4 requests had at least one catch
+          1 distinct secrets hidden (1 occurrences)  ·  3 distinct personal values masked (5 occurrences)  ·  4 requests had at least one catch
           by kind: EMAIL ×2, PERSON ×2, PHONE ×1, SECRET_GENERIC_SECRET ×1
-          SENT UNREAD: 1 request(s) carried something Omna could not read — a PDF ×1
+          SENT UNREAD: 1 request carried something Omna could not read — a PDF ×1
           rules: one ruleset in force the whole period (fingerprint demo-rules-1)
           masking was never paused or stopped in this period
           masking used: smart (rules + the on-device model) ×3 · fast (rules only) ×3

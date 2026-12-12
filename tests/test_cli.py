@@ -289,7 +289,16 @@ def test_init_no_system_skips_mac_setup_apply(monkeypatch, capsys):
 
     assert main(["init", "--no-system"]) == 0
     out, _ = capsys.readouterr()
-    assert out.strip().splitlines()[-1] == "Omna is active. Everything you send to an AI from this Mac is masked. `omna status` any time."
+    # Claude Code only: it must not claim "everything from this Mac" (reviewer B26).
+    assert out.strip().splitlines()[-1] == "Omna is active for Claude Code and the other coding tools it wired. `omna status` any time."
+
+
+def test_init_on_linux_never_says_mac(monkeypatch, capsys):
+    monkeypatch.setattr("sys.platform", "linux")
+    monkeypatch.setattr("omna_plugin.claude_code.init", lambda path, port=None, **k: {"backup": None})
+    assert main(["init"]) == 0
+    out, _ = capsys.readouterr()
+    assert "Mac" not in out and out.strip().splitlines()[-1].startswith("Omna is active for Claude Code")
 
 
 def test_uninstall_calls_mac_setup_revert(monkeypatch):
@@ -1538,3 +1547,83 @@ def test_init_keeping_the_same_certificate_says_nothing_extra(monkeypatch, capsy
     monkeypatch.setattr("omna_plugin.cli._open_claude_code", lambda: 2, raising=False)
     assert main(["init"]) == 0
     assert "Restart your open Claude Code" not in capsys.readouterr()[0]
+
+
+# ---- reviewer F07/F08 (2026-12-12): never point at a command that does not exist ----
+def test_no_command_output_names_a_command_omna_does_not_have(capsys, monkeypatch):
+    from omna_plugin import cli
+    names = {c for c in cli.build_parser()._subparsers._group_actions[0].choices}
+    assert "restart" not in names
+    main(["enable", "claude-code"])
+    main(["allow", "Zork Plan"])
+    main(["mask-always", "Project Falcon"])
+    out, err = capsys.readouterr()
+    assert "omna restart" not in out + err
+    assert "Restart the proxy" not in out + err
+
+
+def test_a_saved_setting_says_whether_omna_restarted(capsys, monkeypatch):
+    monkeypatch.setattr("omna_plugin.cli._restart_daemon", lambda a=None, **kw: True)
+    main(["enable", "cursor"])
+    assert "Omna restarted" in capsys.readouterr().out
+    monkeypatch.setattr("omna_plugin.cli._restart_daemon", lambda a=None, **kw: False)
+    main(["enable", "cursor"])
+    assert "next time Omna starts" in capsys.readouterr().out
+
+
+def test_enable_refuses_a_word_that_is_not_a_tool_and_suggests_the_closest(capsys):
+    assert main(["enable", "claud-code"]) == 2
+    out, err = capsys.readouterr()
+    assert "not a tool Omna knows" in err and "claude-code" in err
+    assert "claud-code" not in Policy.load().tools
+    assert main(["enable", "notatool"]) == 2
+    assert "notatool" not in Policy.load().tools
+
+
+# ---- reviewer B28 / F13 (2026-12-12) ----
+def test_omna_dash_dash_version_prints_the_version(capsys):
+    assert main(["--version"]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("omna-plugin ") and "engine" in out
+
+
+def test_omna_alone_shows_the_short_help_not_an_error(capsys):
+    assert main([]) == 0
+    out, err = capsys.readouterr()
+    assert "omna status" in out and "omna help" not in err and "error" not in err.lower()
+
+
+def test_the_help_says_nothing_about_an_uninstall_button():
+    """F14: the Mac panel has no Uninstall button (Constitution 9b)."""
+    from omna_plugin import cli
+    text = cli.PLAIN_HELP + cli.build_parser(show_all=True).format_help()
+    assert "Uninstall button" not in text
+    for line in text.splitlines():
+        if "menu bar" in line:
+            assert "Uninstall" not in line, line
+
+
+def test_omna_smart_does_not_say_on_while_the_model_failed_to_download(capsys, monkeypatch):
+    """Reviewer B17 / 'Every command' (2026-12-12): `omna smart` printed "Smart masking is on"
+    right after `omna status` said it was not working."""
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: {
+        "ok": True, "smart": True, "smart_models": [], "smart_failed": {"compact": "Dns Failed huggingface.co"}})
+    assert main(["smart"]) == 0
+    out = capsys.readouterr().out
+    assert "NOT working" in out and "Smart masking is on" not in out
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: {
+        "ok": True, "smart": True, "smart_models": ["compact"], "smart_failed": {}})
+    assert main(["smart"]) == 0
+    assert "Smart masking is on" in capsys.readouterr().out
+
+
+def test_log_tells_a_pause_a_stop_and_a_resume_apart(capsys):
+    """Reviewer 'Every command' (2026-12-12): a stop showed as 'pause' in `omna log`."""
+    from omna_plugin import pause
+    pause.begin("stop")
+    pause.end("start")
+    pause.begin("menubar")
+    pause.end("click")
+    assert main(["log"]) == 0
+    out = capsys.readouterr().out
+    assert "Omna was stopped" in out and "Omna was paused" in out and out.count("Omna was back on") == 2

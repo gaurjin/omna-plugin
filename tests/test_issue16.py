@@ -20,7 +20,7 @@ def _first_names_everywhere(monkeypatch):
     Give them a few of the names macOS lists, so the tests mean the same thing
     on every machine. On a Mac the real file is used, as before."""
     if not os.path.exists("/usr/share/dict/propernames"):
-        monkeypatch.setattr(engine, "_NAMES", frozenset({"maria", "john", "jane", "priya"}))
+        monkeypatch.setattr(engine, "_NAMES", frozenset({"maria", "john", "jane"}))
 
 TASK = "/private/tmp/claude-501/-Users-gaurav-Developer-Omna-Labs/6d55023e-1d9b-4707-bc38-af202edb1b8f/tasks/biofelb1k.output"
 PAD = "/private/tmp/claude-501/s/460636986017/scratchpad"

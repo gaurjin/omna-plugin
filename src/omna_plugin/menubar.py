@@ -59,7 +59,7 @@ def _health(port: int) -> dict | None:
 # Menu words (#44, client test 2026-11-22): plain words, the same as `omna
 # status` and Omna for Chrome use.
 REPORTS_LABEL = "Keep receipts on this Mac"
-RESTORE_LABEL = "Show real details in AI replies (browsers)"
+RESTORE_LABEL = "Restore on reply"
 STYLE_LABEL = "Lifelike stand-ins (browsers)"
 LOGIN_LABEL = "Launch at login"
 QUIT_LABEL = "Quit Omna (masking keeps running)"
@@ -616,8 +616,12 @@ def run(port: int = config.DEFAULT_PORT) -> int:
         v = (menu_view(h, today_counts(), _route_cache["val"], _claude_code_on()) if h else menu_view(h))
         return _to_items(menu_rows(v), actions, checks)
 
-    Icon = menuview.icon_class()
-    icon = Icon("omna", _icon_image(False), "Omna", menu=__import__("pystray").Menu(menu_items))
-
-    icon.run(setup=lambda i: _setup(i, state, port))
+    try:
+        Icon = menuview.icon_class()
+        icon = Icon("omna", _icon_image(False), "Omna", menu=__import__("pystray").Menu(menu_items))
+        icon.run(setup=lambda i: _setup(i, state, port))
+    except Exception as e:  # noqa: BLE001 — no desktop screen (a server, SSH): say so, not a stack trace (F19)
+        print("omna: the menu bar icon needs a desktop screen, and none is available here "
+              f"({type(e).__name__}). Omna itself is not affected: use `omna status` and `omna report`.", file=sys.stderr)
+        return 1
     return 0
