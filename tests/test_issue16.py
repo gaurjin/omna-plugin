@@ -5,11 +5,22 @@ and secrets in file contents stay masked. The catches below are what the
 compact model really returned (omna-pii-mask 0.2.31, issue16_replay.py)."""
 
 import contextvars
+import os
 
 import pytest
 
 from omna_plugin import engine
 from test_engine import _catches, home  # noqa: F401
+
+
+@pytest.fixture(autouse=True)
+def _first_names_everywhere(monkeypatch):
+    """engine._first_names() reads macOS's /usr/share/dict/propernames. Linux has
+    no such file, so on Linux CI these checks ran with no first names at all.
+    Give them a few of the names macOS lists, so the tests mean the same thing
+    on every machine. On a Mac the real file is used, as before."""
+    if not os.path.exists("/usr/share/dict/propernames"):
+        monkeypatch.setattr(engine, "_NAMES", frozenset({"maria", "john", "jane", "priya"}))
 
 TASK = "/private/tmp/claude-501/-Users-gaurav-Developer-Omna-Labs/6d55023e-1d9b-4707-bc38-af202edb1b8f/tasks/biofelb1k.output"
 PAD = "/private/tmp/claude-501/s/460636986017/scratchpad"
@@ -46,13 +57,8 @@ def test_left_alone(home, monkeypatch, text, found):
 
 STAY_MASKED = [
     # Names and secrets in file contents and sentences.
-    # These two have failed on main since 23f21b3 (2026-12-08, "ordinary links and file
-    # paths go through"): a name glued to a code-like word now reads as a code name.
-    # Marked as known failures so CI is green; the owner decides whether to fix or drop them.
-    pytest.param("insta: _maria_lopez", [("maria_lopez", "PERSON")], "maria",
-                 marks=pytest.mark.xfail(reason="known: name inside a code-like word goes through since 2026-12-08")),
-    pytest.param("data_maria(x)", [("maria", "PERSON")], "maria",
-                 marks=pytest.mark.xfail(reason="known: name inside a code-like word goes through since 2026-12-08")),
+    ("insta: _maria_lopez", [("maria_lopez", "PERSON")], "maria"),
+    ("data_maria(x)", [("maria", "PERSON")], "maria"),
     ('owner = "maria_lopez"', [("maria_lopez", "PERSON")], "maria"),
     ('{"name": "Maria Lopez"}', [("Maria Lopez", "PERSON")], "Maria"),
     ("send(to=maria_lopez)", [("maria_lopez", "PERSON")], "maria"),
