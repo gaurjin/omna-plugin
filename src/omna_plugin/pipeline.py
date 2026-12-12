@@ -242,7 +242,11 @@ class Pipeline:
         """Where the values are, with this session's settings (fast/smart,
         ruleset) — without minting stand-ins: a picture's values are blacked
         out, never sent as tokens, so they must not appear as "sent"."""
-        return smart_models.detect(text, self.session.smart, self.session._ruleset_arg())
+        from .engine import _drop_not_values
+        found = smart_models.detect(text, self.session.smart, self.session._ruleset_arg())
+        # The same false-alarm filters as a typed message (owner 2026-12-12: a screenshot's
+        # calendar days and cities were blacked out; pictures skipped these filters).
+        return _drop_not_values(text, {"spans": found})["spans"] if found else found
 
     def mask_text(self, text: str, style: str = TOKENS, only: frozenset[str] | None = None) -> tuple[str, MaskStats]:
         t0 = time.time()

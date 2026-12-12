@@ -1498,6 +1498,28 @@ def _home_dirs() -> list[str]:
     return [h] if len(h) > 1 else []
 
 
+_STREET_WORD = re.compile(r"(?i)\b(?:street|st|road|rd|avenue|ave|lane|ln|boulevard|blvd|drive|dr|way|court|ct|place|pl"
+                          r"|terrace|square|sq|highway|hwy|apt|apartment|suite|ste|floor|flat|unit|po box|marg|nagar|chowk)\b\.?")
+
+
+_TEMPERATURE = re.compile(r"-?\d+(?:\.\d+)?\s*°\s*[CFcf]?")
+
+
+def _not_a_phone_or_address(value: str, entity: str | None) -> bool:
+    """A smart-model guess that cannot be its kind. Owner 2026-12-12 (a screenshot of
+    the Mac's calendar, clock and weather widgets): 19 calendar days were hidden as
+    phone numbers and the clock's cities as addresses. A phone has at least 7 digits;
+    a place with no house number and no street word ("London", "New York") is a city,
+    not where someone lives. The rules (fast masking) still catch real addresses and
+    phones; this only drops the model's guesses."""
+    v = _TEMPERATURE.sub(" ", value).strip()             # "Cupertino 58°F": the reading is not a house number
+    if entity == "PHONE":
+        return len(re.findall(r"\d", v)) < 7
+    if entity == "ADDRESS":
+        return not re.search(r"\d", v) and not _STREET_WORD.search(v)
+    return False
+
+
 def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
     """``raw`` without catches that are provably not a value: they touch an
     Omna stand-in already in ``text``, fall inside this Mac's home-folder path,
@@ -1517,6 +1539,23 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
             start = i + 1
     chars = _spans_in_chars(text, raw["spans"])
     caught = [(sp["start"], sp["end"]) for sp in chars]
+    # The smart model gives one address in pieces ("221B", "Baker", "Street"):
+    # judge the whole run of touching ADDRESS pieces, not each piece alone.
+    whole = {}
+    order = sorted(range(len(chars)), key=lambda i: chars[i]["start"])
+    run: list[int] = []
+    for i in order + [None]:
+        sp = chars[i] if i is not None else None
+        joins = (sp is not None and sp.get("entity") == "ADDRESS" and run
+                 and re.fullmatch(r"[ \t,]*", text[chars[run[-1]]["end"]:sp["start"]] or ""))
+        if not joins:
+            if run:
+                span_text = text[chars[run[0]]["start"]:chars[run[-1]]["end"]]
+                for j in run:
+                    whole[j] = span_text
+            run = [i] if sp is not None and sp.get("entity") == "ADDRESS" else []
+        else:
+            run.append(i)
     keep = []
     for idx, sp in enumerate(chars):
         a, b = sp["start"], sp["end"]
@@ -1537,6 +1576,8 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
                 continue       # "[PERSON_594]", "Gemini Diagnose": product and folder names, any layer
             if _only_our_name(text[a:b], sp.get("entity")):
                 continue
+            if sp.get("layer") == "L3" and _not_a_phone_or_address(whole.get(idx, text[a:b]), sp.get("entity")):
+                continue       # calendar days as phones, a lone city as an address (owner 2026-12-12)
             if sp.get("layer") == "L3" and (_work_code(text, a, b) or _known_not_value(text, a, b, sp.get("entity"))
                                             or _public_page(text, a, b, sp.get("entity"))
                                             or _code_name(text, a, b, sp.get("entity"))
