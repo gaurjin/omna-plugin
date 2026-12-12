@@ -24,7 +24,7 @@ def test_the_report_has_the_sample_reports_sections_with_real_numbers():
                      "masked": {}, "secrets": 0, "pii": 0, "note": "file-not-masked:pdf", "files_unread": 1})
     d = report.build(7)
     page = report.render_html(d)
-    for section in ("AI tools on this Mac", "Private details, by kind", "Sent as-is", "One record, in plain words"):
+    for section in ("AI app inventory", "Catches", "Sent as-is", "The trace"):
         assert section in page, section
     assert "--teal:#0E9594" in page, "the sample report's colours"
     assert "ChatGPT in Chrome" in page

@@ -420,3 +420,16 @@ def test_60_badges_and_headers_never_wrap():
     css = report._REPORT_CSS
     assert re.search(r"\.pill\{[^}]*white-space:nowrap", css)
     assert re.search(r"\bth\{[^}]*white-space:nowrap", css)
+
+
+# --- the report page has the SAME five numbered headings as omna.dev/sample-report (owner 2026-12-12) ---
+def test_report_has_the_sample_reports_five_headings():
+    _chat()
+    page = report.render_html(report.build(7))
+    heads = ["1 · SCAN — WHAT WE SEE", "2 · PROTECT — SAVES, NOT CITATIONS", "3 · PROVE — THE AUDIT TRAIL",
+             "4 · TRUST — WHAT LEAVES THE DEVICE", "5 · SAVE — COMING LATER"]
+    pos = [page.find(h) for h in heads]
+    assert all(p > 0 for p in pos), pos
+    assert pos == sorted(pos)
+    for old in ("1 · WHAT WAS USED", "2 · WHAT WAS HIDDEN", "3 · THE PROOF"):
+        assert old not in page

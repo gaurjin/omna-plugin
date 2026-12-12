@@ -142,7 +142,7 @@ def test_report_numbers_add_up_and_use_plain_words(home):
     page = report.render_html(d)
     assert "Claude in Chrome" not in page                   # (f) no "Chrome refused Omna" row
     assert page.count("Nothing. Every message and file was read.") == 1   # (g) said once
-    for word in ("UNLOCK", "CITATIONS", "door", "fingerprint", "L1", "L3", "provider", str(home)):
+    for word in ("UNLOCK", "door", "fingerprint", "L1", "L3", "provider", str(home)):
         assert word not in page, word
 
 

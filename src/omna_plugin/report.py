@@ -418,7 +418,7 @@ body{background:var(--paper);color:var(--ink);font-family:var(--body);font-size:
 .unlock .utag{font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;color:var(--teal);display:block;margin-bottom:4px}
 section{margin-top:44px}
 .sec-tag{display:inline-block;font-family:var(--mono);font-size:10px;letter-spacing:.16em;padding:4px 12px;border-radius:3px;color:#fff;margin-bottom:10px}
-.s1{background:var(--ink)} .s2{background:var(--teal)} .s3{background:var(--amber)}
+.s1{background:var(--ink)} .s2{background:var(--teal)} .s3{background:var(--amber)} .s4{background:#4a45ff} .s5{background:var(--gray)}
 h2{font-family:var(--disp);font-weight:700;font-size:18px;margin-bottom:4px} h3{font-family:var(--disp);font-weight:700;font-size:14px;margin:22px 0 4px}
 .h-sub{font-size:12px;color:var(--gray);margin-bottom:14px;max-width:680px}
 table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line)}
@@ -974,18 +974,24 @@ def render_html(d: dict) -> str:
 <div><div class=k-label>Record chain</div><div class="k-big {'ok' if chain_ok else 'bad'}">{'intact' if chain_ok else 'BROKEN'}</div><div class=k-sub>{'all ' if p['records_on_this_mac'] != 1 else ''}{_n(p['records_on_this_mac'], 'record')} on this Mac{', none changed' if chain_ok else ''}</div></div>
 </div>
 <div class=unlock>{_n(p['messages_checked'], 'message')} went from this Mac to AI in this period{_blocked_words(p['blocked'])}. Omna hid {_n(p['fields_masked'], 'private detail')} on this Mac before they were sent, and every message has a record.</div>
-<section><span class="sec-tag s1">1 · WHAT WAS USED</span><h2>AI tools on this Mac</h2>
+<section><span class="sec-tag s1">1 · SCAN — WHAT WE SEE</span><h2>AI app inventory</h2>
 <p class=h-sub>Every AI tool this Mac sent a message to in this period, and what checked it. Each private detail is counted once, for the first tool that sent it.</p>
 <table class=tools><tr><th>Tool</th><th>Checked by</th><th>Messages</th><th>Fields masked</th><th>Uploads protected</th><th>Sent as-is</th><th>Status</th></tr>{tools}</table></section>
-<section><span class="sec-tag s2">2 · WHAT WAS HIDDEN</span><h2>Private details, by kind</h2>
+<section><span class="sec-tag s2">2 · PROTECT — SAVES, NOT CITATIONS</span><h2>Catches</h2>
 <p class=h-sub>Each different detail is counted once. None of them left this Mac, so there is nothing to report as a leak.</p>
 <table><tr><th>Kind</th><th>Category</th><th>Fields masked</th><th>Result</th></tr>{catches}</table>
 <h3>Sent as-is</h3><p class=h-sub>When Omna cannot read something, it does not pretend it was checked. Each of these went to the AI as it was, and its record says so.</p>
 <table><tr><th>What</th><th>Times</th><th>Status</th></tr>{unread}</table>
 {callout}</section>
-<section><span class="sec-tag s3">3 · THE PROOF</span><h2>One record, in plain words</h2>
+<section><span class="sec-tag s3">3 · PROVE — THE AUDIT TRAIL</span><h2>The trace — one record, in plain words</h2>
 <p class=h-sub>Every message has a record like this. Records keep counts only, never what you wrote. Each record is linked to the one before it, so a changed or deleted record shows. Check it yourself in Terminal: <code>omna log --verify</code>.</p>
 {example}</section>
+<section><span class="sec-tag s4">4 · TRUST — WHAT LEAVES THE DEVICE</span><h2>Don't take our word for it — check</h2>
+<p class=h-sub>The exact list of what Omna sends to omna.dev, and what never leaves this Mac.</p>
+<table><tr><th style='width:34%'>Sent to omna.dev</th><td>Once a day: how many of each kind of private detail were hidden, plus a random install ID. Counts only. Turn it off with <code>OMNA_NO_TELEMETRY=1</code>.</td></tr>
+<tr><th>Never leaves this Mac</th><td>Your messages and files, the hidden values themselves, the masked text, the AI's replies, and the list that maps a stand-in back to its value.</td></tr></table></section>
+<section><span class="sec-tag s5">5 · SAVE — COMING LATER</span><h2>Token savings</h2>
+<p class=h-sub>Not part of this version. When it arrives, this section will show the saving.</p></section>
 <div class=foot><span>Omna {e(_public_version())} · masking engine (omna-pii-mask) {e(str(d['engine']).split('+')[0])}</span><span>made on this Mac · your messages never reach Omna</span><span>made {e(d['generated'])}</span></div>
 </div></body></html>"""
 
