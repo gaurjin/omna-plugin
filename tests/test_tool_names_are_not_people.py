@@ -54,3 +54,8 @@ def test_only_the_first_word_of_a_tool_name_caught_is_still_dropped():
     assert _tool_name_catch(t, 7, 11, "PERSON")          # "Tool" of ToolSearch
     assert not _tool_name_catch("call MariaFilter now", 5, 10, "PERSON")
     assert not _tool_name_catch("ask Maria about it", 4, 9, "PERSON")
+
+
+@pytest.mark.parametrize("v", ["JohnSmith", "JOHN_SMITH", "MariaLopez"])
+def test_a_name_written_as_one_camel_word_still_spreads(v):
+    assert shape.fits("PERSON", v) and not shape.junk("PERSON", v)

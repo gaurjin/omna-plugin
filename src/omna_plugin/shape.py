@@ -50,7 +50,13 @@ def code_identifier(v: str) -> bool:
     more parts of 3+ letters, so "McDonald" and "DeShawn" stay names),
     ``ALL_CAPS_WITH_UNDERSCORES``, or an ``mcp__tool__name``."""
     v = v.strip()
-    return (v in _TOOL_NAMES or "__" in v or bool(_CAMEL.fullmatch(v)) or bool(_SHOUTING.fullmatch(v)))
+    if v in _TOOL_NAMES or "__" in v:
+        return True
+    if not (_CAMEL.fullmatch(v) or _SHOUTING.fullmatch(v)):
+        return False
+    # Reviewer 2026-12-12: "JohnSmith", "JOHN_SMITH" are names written as one word.
+    _, names = _lists()
+    return not any(p.lower() in names for p in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", v))
 
 
 def is_tool_name(v: str) -> bool:
