@@ -174,26 +174,37 @@ def change(which: str, op: str, value) -> str | None:
     return None
 
 
-_SEEN_RX: list = [None, None]   # (patterns, compiled)
+_SEEN_RX: list = [None, None]   # (patterns, compiled list)
 
 
 def never_hide_count(text: str) -> int:
     """How many times the person's Never hide words appear in ``text`` — each
-    one Omna left visible (owner item 53). Counts only; never a value."""
+    one Omna left visible (owner item 53). Counts only; never a value.
+
+    Each entry is compiled on its own. An entry may carry a global flag —
+    ``(?i)acme``, which the engine honours — and that flag cannot sit inside
+    the one alternation this used to build, so a single such entry made
+    masking raise ``re.error`` for every request (found 2026-12-13). An entry
+    that does not compile at all is skipped here; ``summary()`` reports it and
+    ``omna status`` says requests are refused until it is fixed.
+    """
     pats = summary()["never_patterns"]
     if not pats:
         return 0
     if _SEEN_RX[0] != pats:
-        parts = []
+        compiled = []
         for x in pats:
             try:
-                re.compile(x)
-                parts.append(f"(?:{x})")
+                compiled.append(re.compile(x))
             except re.error:
                 continue
-        _SEEN_RX[:] = [pats, re.compile("|".join(parts)) if parts else None]
-    rx = _SEEN_RX[1]
-    return sum(1 for m in rx.finditer(text) if m.end() > m.start()) if rx is not None else 0
+        _SEEN_RX[:] = [pats, compiled]
+    seen: set[tuple[int, int]] = set()
+    for rx in _SEEN_RX[1]:
+        for m in rx.finditer(text):
+            if m.end() > m.start():
+                seen.add((m.start(), m.end()))
+    return len(seen)
 
 
 def fingerprint() -> str:
