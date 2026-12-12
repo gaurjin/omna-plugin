@@ -20,7 +20,7 @@ be your own.
 - At least one AI request must have gone through Omna in the period. With no receipts, the
   report still runs, but every number is zero and the last line says `no requests`.
 - If **Keep Local Reports** is off, or masking was paused, the report has nothing or has gaps.
-  A pause is shown in the report's `PROTECTION OFF` line.
+  A pause is shown in the report's `PROTECTION OFF` line, and the report page lists every pause with when it began, when it ended and how long it lasted.
 
 ## Step 1 — Run `omna report`
 

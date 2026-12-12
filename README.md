@@ -124,7 +124,7 @@ on/off switch (pause for 15 minutes, 1 hour, or until you resume), Settings (Fil
 reply, Launch at login, Never hide, Always mask) and Export Proof Report (today, 7 or 30 days, as PDF, CSV or JSON,
 saved where you choose). **A pause switches masking off:** Omna keeps running but masks nothing, so
 browsers, desktop apps and coding tools go to the AI unmasked (an open Claude Code chat keeps working). The icon shows a red dot,
-and a timed pause ends by itself. Nothing is masked or recorded while paused; only the pause's start and end are written,
+and a timed pause ends by itself. Nothing is masked or recorded while paused; only the pause itself is written (when it began, when it ended and how long it lasted; the report lists every pause in a "Protection was off" table),
 so `omna report` shows how long protection was off.
 The icon is the only thing Omna adds to System Settings → Login
 Items: the masking proxy has no login item of its own, the menu-bar process supervises it.
@@ -614,7 +614,7 @@ built from these receipts, per-machine coverage, and org-wide rulesets. See a sa
 
 ```sh
 uv venv -p 3.12 .venv && uv pip install -p .venv/bin/python -e '.[dev]'
-.venv/bin/pytest -q          # 1841 tests (fake upstream, no network)
+.venv/bin/pytest -q          # about 1,940 tests (fake upstream, no network)
 .venv/bin/omna start          # foreground, then: ANTHROPIC_BASE_URL=http://127.0.0.1:7788 claude
 ```
 
