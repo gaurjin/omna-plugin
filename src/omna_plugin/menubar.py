@@ -178,6 +178,12 @@ def _ensure_daemon(state: dict) -> None:
     """Crash recovery for the proxy: it has no launchd `KeepAlive` of its own, so
     this menu-bar process restarts it if it's down and nobody asked for that.
     Never runs after an `omna stop` (off until somebody starts it)."""
+    from . import trash
+
+    if trash.handle():
+        # Item 63: this app was dragged to the Trash. It does not bring Omna
+        # back; the tools Omna wired are handed back, and the menu bar leaves.
+        os._exit(0)
     st = pause.state()
     state["paused"] = st is not None
     if st and st["by"] != "menubar":

@@ -33,6 +33,32 @@ login logout email true false none null pass fail todo
 _NOT_PEOPLE = frozenset({"True", "False", "None", "Null", "PASS", "FAIL", "OK", "TODO"})
 
 
+# Claude Code's own tool names (owner 2026-12-12: "ToolSearch" was hidden as a
+# person everywhere). They are the AI's own words, never a person.
+_TOOL_NAMES = frozenset("""
+Bash BashOutput KillShell Read Edit Write MultiEdit Glob Grep Agent Task TaskStop TaskOutput Skill ToolSearch
+Workflow Monitor WebFetch WebSearch NotebookEdit TodoWrite AskUserQuestion EnterPlanMode ExitPlanMode
+EnterWorktree ExitWorktree CronCreate CronDelete CronList ScheduleWakeup RemoteTrigger SendMessage ListAgents
+ReadNotifications ReportFindings PushNotification SendUserFile EndConversation LSP SlashCommand
+""".split())
+_CAMEL = re.compile(r"(?:[A-Z][a-z]{2,}){2,}|[a-z]{3,}(?:[A-Z][a-z]{2,})+")     # ToolSearch, getUserName
+_SHOUTING = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+")                          # IDENT_KEYS, API_KEY
+
+
+def code_identifier(v: str) -> bool:
+    """A word that is code, not a person: a tool name, ``CamelCase`` (two or
+    more parts of 3+ letters, so "McDonald" and "DeShawn" stay names),
+    ``ALL_CAPS_WITH_UNDERSCORES``, or an ``mcp__tool__name``."""
+    v = v.strip()
+    return (v in _TOOL_NAMES or "__" in v or bool(_CAMEL.fullmatch(v)) or bool(_SHOUTING.fullmatch(v)))
+
+
+def is_tool_name(v: str) -> bool:
+    """Exactly one of Claude Code's own tool names: never a person, not even once."""
+    v = v.strip()
+    return v in _TOOL_NAMES or v.startswith("mcp__")
+
+
 def _read(path: str) -> list[str]:
     try:
         with open(path, encoding="utf-8") as f:
@@ -69,11 +95,13 @@ def _named_parts(v: str) -> bool:
     """Two or more parts, one a first name: "maria_lopez", "john.smith_88"."""
     parts = [p.lower() for p in re.split(r"[\s_.\-]+", v) if p]
     _, names = _lists()
+    if sum(p.isalpha() for p in parts) >= 3:
+        return False                                      # "never_touch_names": code, not a user name
     return len(parts) >= 2 and any(p in names and p not in _EXTRA_COMMON for p in parts)
 
 
 def _person(v: str) -> bool:
-    if v in _NOT_PEOPLE or "@" in v or "/" in v:
+    if v in _NOT_PEOPLE or code_identifier(v) or "@" in v or "/" in v:
         return False
     if re.fullmatch(r"[A-Za-z][A-Za-z0-9]*(?:[_.\-][A-Za-z0-9]+)+", v) and _named_parts(v):
         return True                                       # a name written as a user name (issue 14 probes)
@@ -170,6 +198,8 @@ _CHECKS = {
 # only doubtful, like "Smith" or "New York", stays in the list and keeps its
 # stand-in, it just does not spread).
 def _junk_person(v: str) -> bool:
+    if code_identifier(v):
+        return True                                       # "ToolSearch", "IDENT_KEYS": the AI's own words
     if v in _NOT_PEOPLE or not re.search(r"[^\W\d_]", v):
         return True                                       # "False", "12"
     if re.search(r"[A-Z]", v) or re.search(r"[^\x00-\x7f]", v) or _named_parts(v):

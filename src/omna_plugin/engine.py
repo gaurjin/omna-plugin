@@ -1458,7 +1458,8 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
                 continue
             if sp.get("layer") == "L3" and (_work_code(text, a, b) or _known_not_value(text, a, b, sp.get("entity"))
                                             or _public_page(text, a, b, sp.get("entity"))
-                                            or _code_name(text, a, b, sp.get("entity"))):
+                                            or _code_name(text, a, b, sp.get("entity"))
+                                            or _tool_name_catch(text, a, b, sp.get("entity"))):
                 continue
             if _in_claude_code_dir(text, a, b) or (sp.get("layer") == "L3" and _in_claude_code_id(text, a, b)):
                 continue       # issue 16: never masked, not even fast
@@ -1525,6 +1526,20 @@ def _work_code(text: str, a: int, b: int) -> bool:
 # error names a tool prints, matched as the WHOLE word, exactly. Add a name
 # here only when it was really seen masked.
 KNOWN_NOT_VALUES = frozenset({"UNABLE_TO_VERIFY_LEAF_SIGNATURE"})
+
+
+def _tool_name_catch(text: str, a: int, b: int, entity) -> bool:
+    """Claude Code's own tool name caught as a person (owner 2026-12-12)."""
+    if entity != "PERSON":
+        return False
+    # The whole word the catch sits in: the model may catch only its first part
+    # ("mcp" of mcp__claude-artifacts__guide, "Tool" of ToolSearch).
+    s, e = a, b
+    while s > 0 and not text[s - 1].isspace() and text[s - 1] not in "\"'`([{<,;:=":
+        s -= 1
+    while e < len(text) and not text[e].isspace() and text[e] not in "\"'`)]}>,;:":
+        e += 1
+    return shape.is_tool_name(text[s:e])
 
 
 def _known_not_value(text: str, a: int, b: int, entity) -> bool:

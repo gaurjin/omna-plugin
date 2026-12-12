@@ -94,6 +94,9 @@ def install(omna_bin: Path, *, dest: Path = APP_PATH, log: Path | None = None,
         os.chmod(launcher, 0o755)
     if ICON_SRC.exists():
         shutil.copyfile(ICON_SRC, resources_dir / f"{ICON_NAME}.icns")
+    from .. import trash
+
+    trash.mark_app_made()      # item 63: a missing app means something only once Omna made one
     return dest
 
 

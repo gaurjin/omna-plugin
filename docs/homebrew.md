@@ -63,7 +63,7 @@ Homebrew must be able to resolve every dependency offline from declared `resourc
 binary-wheel question has to be answered first.
 
 **Path B — cask (prebuilt).** Build a single self-contained binary (PyInstaller or
-`uv`-based), sign and notarize it with the Apple Developer ID we already use for the Mac app, and
+`uv`-based), sign and notarize it with the Apple Developer ID we already use, and
 ship a cask that downloads it and checks the hash. This side-steps blocker 2 entirely because the
 engine wheel is baked into the artifact, and it matches what our closest competitor actually does.
 

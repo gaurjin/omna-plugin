@@ -1506,3 +1506,35 @@ def test_status_waits_for_a_busy_copy_before_saying_not_running(monkeypatch):
     from omna_plugin import cli
     assert cli._health(7788, timeout=5.0)["smart"] is True
     assert cli._health(7788) is None
+
+
+def test_init_with_a_new_certificate_says_to_restart_open_claude_code(monkeypatch, capsys, tmp_path):
+    """Owner 2026-12-12: `omna uninstall` then `omna init` made a NEW
+    certificate; the Claude Code windows already open trusted only the old one
+    and refused Omna (64 refusals) until restarted. init now says so."""
+    monkeypatch.setattr("sys.platform", "darwin")
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path / ".omna"))
+    monkeypatch.setattr("omna_plugin.claude_code.init", lambda path, port=None, **k: {"backup": None})
+
+    def apply(api_port=None):
+        cert = tmp_path / ".omna" / "ca" / "mitmproxy-ca-cert.pem"
+        cert.parent.mkdir(parents=True, exist_ok=True)
+        cert.write_text("new")
+        return {"sudo_rc": 0}
+    monkeypatch.setattr("omna_plugin.mac.setup.apply", apply)
+    monkeypatch.setattr("omna_plugin.cli._open_claude_code", lambda: 2)
+    assert main(["init"]) == 0
+    assert "Restart your open Claude Code windows" in capsys.readouterr()[0]
+
+
+def test_init_keeping_the_same_certificate_says_nothing_extra(monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr("sys.platform", "darwin")
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path / ".omna"))
+    cert = tmp_path / ".omna" / "ca" / "mitmproxy-ca-cert.pem"
+    cert.parent.mkdir(parents=True)
+    cert.write_text("same")
+    monkeypatch.setattr("omna_plugin.claude_code.init", lambda path, port=None, **k: {"backup": None})
+    monkeypatch.setattr("omna_plugin.mac.setup.apply", lambda api_port=None: {"sudo_rc": 0})
+    monkeypatch.setattr("omna_plugin.cli._open_claude_code", lambda: 2, raising=False)
+    assert main(["init"]) == 0
+    assert "Restart your open Claude Code" not in capsys.readouterr()[0]

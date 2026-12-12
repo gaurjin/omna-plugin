@@ -166,3 +166,22 @@ def test_only_a_login_keychain_counts(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", staticmethod(lambda: tmp_path))
     (kc / "login.keychain").write_bytes(b"x")          # the older name
     assert vault.keychain_supported() is True
+
+
+def test_the_keychain_write_never_asks_the_person(monkeypatch):
+    """Owner's `omna uninstall` in Terminal, 2026-12-12: `security
+    add-generic-password -w` read the value from the TERMINAL, not from Omna,
+    so it asked "password data for new item:" three times and stored what the
+    person typed as the record chain's last fingerprint. Run in its own
+    session, it has no terminal and reads Omna's value (checked live in a
+    pseudo-terminal: asked before, stored the right value after)."""
+    seen = {}
+
+    def run(cmd, **kw):
+        seen.update(kw)
+        class R:
+            returncode = 0
+        return R()
+    monkeypatch.setattr(vault.subprocess, "run", run)
+    vault._kc_write("probe", "v")
+    assert seen.get("start_new_session") is True and seen.get("input") == "v\nv\n"

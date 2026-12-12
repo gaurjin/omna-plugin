@@ -278,3 +278,117 @@ def test_raw_bytes_with_controls_are_untouched_when_nothing_is_found():
     raw = b"\x00\x01id\x02\x03"
     body = bytes([0x0A, len(raw)]) + raw
     assert protobuf.rewrite(body, lambda t: t) is body
+
+
+# ---------------------------------------------------------------- item 61
+def _tool_list() -> bytes:
+    """The Claude desktop app 19.99 (live 2026-12-12): the turn carries the
+    app's tool list, each entry an id and a tool name. Several entries in a
+    row read as many lines of text with line-break and control bytes between
+    them (the lengths and the "on" flag)."""
+    names = ("get_resume", "search_web", "read_file", "create_file")
+    return b"".join(f(1, f(1, f"{i}e5f9b7ea-513e-46b3-b753-1dd377655dfc:{n}") + f(2, 1)) for i, n in enumerate(names))
+
+
+def test_the_apps_tool_list_keeps_its_layout():
+    """Item 61 (owner 2026-12-09, Claude app "Check your internet connection"):
+    a nested part that held control bytes was ALSO read as text, so smart
+    masking swapped words inside it without fixing the lengths around them
+    and Claude refused the broken message (400). A part that reads as a
+    nested body is only ever read as one."""
+    body = f(2, f(3, "hello there") + f(7, f(9, _tool_list())))
+
+    def visit(text: str) -> str:
+        # What smart masking did live: a run of several lines looked like
+        # writing, and the ids and tool names in it were hidden.
+        return text.replace("get_resume", "[PERSON_1]") if "\n" in text else text
+
+    out = protobuf.rewrite(body, visit)
+    assert out == body                          # the app's own parts go byte for byte
+
+
+def test_text_with_colour_codes_is_still_masked():
+    """The text-with-controls path (security review 2026-11-16) still works
+    for real text: a pasted log with colour codes is not a nested body."""
+    raw = "\x1b[31merror\x1b[0m mail me at x@y.co".encode()
+    body = f(1, raw)
+    out = protobuf.rewrite(body, lambda t: t.replace("x@y.co", "[E]"))
+    assert out is not None and b"[E]" in out and b"\x1b[31m" in out
+
+
+@pytest.mark.restore_default
+def test_restore_turned_on_reaches_a_reply_line_that_is_already_open(tmp_path, monkeypatch):
+    """Item 9 (owner 2026-12-12, Claude desktop app): the app keeps ONE reply
+    line (…/StreamTimeline) open for minutes. Restore on reply was turned on
+    after it opened, and the next reply still showed stand-ins: the switch was
+    read only when the line opened. It is read for every reply that comes in."""
+    import os
+    import time as _t
+    from omna_plugin.policy import Policy
+    addon, fl = _door_flow(tmp_path, monkeypatch, "application/connect+proto")
+    fl.request.headers["content-type"] = "application/connect+proto"
+    Policy().save()                                     # restore off (the default)
+    addon.requestheaders(fl)
+    addon.responseheaders(fl)
+    assert callable(fl.response.stream)                 # the line stays open and readable
+    first = _reply_frames(f"Before: {TOK}.")[:-len(frame(b'{"metadata":{}}', flags=2))]
+    out = fl.response.stream(first)
+    assert f"Before: {TOK}." in _texts(out)             # off: the stand-in stays
+    p = Policy()
+    p.restore_browser = True
+    p.save()
+    later = _t.time() + 5
+    os.utime(tmp_path / "policy.json", (later, later))  # a new timestamp, as the menu bar's save gives
+    out = fl.response.stream(_reply_frames(f"After: {TOK}."))
+    assert f"After: {EMAIL}." in _texts(out)            # on: the real value comes back
+
+
+def _sse_line(frames: bytes) -> bytes:
+    """The Claude desktop app 19.99 (live 2026-12-12): …/StreamTimeline now
+    answers as ``text/event-stream``; each event's data is one framed packed
+    message, base64-encoded."""
+    import base64
+    out, i = [], 0
+    while i < len(frames):
+        size = struct.unpack(">I", frames[i + 1:i + 5])[0]
+        out.append(b"data: " + base64.b64encode(frames[i:i + 5 + size]) + b"\n\n")
+        i += 5 + size
+    return b"".join(out)
+
+
+def _sse_texts(data: bytes) -> list[str]:
+    import base64
+    frames = b"".join(base64.b64decode(line[6:]) for line in data.split(b"\n") if line.startswith(b"data: "))
+    return _texts(frames)
+
+
+@pytest.mark.restore_default
+def test_the_new_apps_event_stream_reply_gets_the_real_values_back(tmp_path, monkeypatch):
+    """Item 9 (owner 2026-12-12): with Restore on reply ON the Claude app still
+    showed "Jane Doe's": its reply line had moved to an event stream of
+    base64 frames, which the plain text restorer cannot see into."""
+    from omna_plugin.policy import Policy
+    addon, fl = _door_flow(tmp_path, monkeypatch, "text/event-stream")
+    p = Policy()
+    p.restore_browser = True
+    p.save()
+    addon.requestheaders(fl)
+    addon.responseheaders(fl)
+    assert callable(fl.response.stream)
+    data = _sse_line(_reply_frames(f"Hi {TOK}!"))
+    out = b"".join(x for i in range(0, len(data), 37) for x in [fl.response.stream(data[i:i + 37])] if x)
+    out += fl.response.stream(b"")
+    assert f"Hi {EMAIL}!" in _sse_texts(out)
+
+
+@pytest.mark.restore_default
+def test_the_new_apps_event_stream_reply_is_left_alone_while_restore_is_off(tmp_path, monkeypatch):
+    from omna_plugin.policy import Policy
+    addon, fl = _door_flow(tmp_path, monkeypatch, "text/event-stream")
+    Policy().save()
+    addon.requestheaders(fl)
+    addon.responseheaders(fl)
+    data = _sse_line(_reply_frames(f"Hi {TOK}!"))
+    out = fl.response.stream(data) if callable(fl.response.stream) else data
+    out += fl.response.stream(b"") if callable(fl.response.stream) else b""
+    assert out == data                                   # byte for byte

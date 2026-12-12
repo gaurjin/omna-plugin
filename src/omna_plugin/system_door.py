@@ -100,6 +100,8 @@ def _debug_dump(host: str, path: str, body: bytes) -> None:
     except OSError:
         pass
 
+
+
 log = logging.getLogger("omna.system_door")
 
 CA_ORG = "Omna"
@@ -459,9 +461,21 @@ class OmnaAddon:
         flow.request.headers["accept-encoding"] = "identity"
         flow.metadata["omna_t0"] = time.time()
 
+    @staticmethod
+    def _open_reply_line(flow: http.HTTPFlow) -> bool:
+        """Item 9 (owner 2026-12-12): the Claude desktop app's reply line
+        (…/StreamTimeline, framed packed format) stays open for minutes, so
+        Restore on reply is read per reply on it, not once when it opens."""
+        return (not flow.metadata.get("omna_ext")
+                and sites.packed(flow.request.pretty_host, flow.request.path)
+                and (protobuf.is_framed(flow.request.headers.get("content-type", ""))
+                     or flow.request.path.split("?", 1)[0].endswith("/StreamTimeline")))
+
     def _keep_compression_unless_restoring(self, flow: http.HTTPFlow) -> None:
         """The reply is not read (left alone, or not restored): let the site
         send it compressed, as it would without Omna."""
+        if flow.metadata.get("omna_on_line"):
+            return                    # may be read later in its life: kept readable
         if flow.metadata.get("omna_hands_off") or self._skip_restore(flow):
             original = flow.metadata.get("omna_accept_encoding")
             if original is None:
@@ -571,6 +585,8 @@ class OmnaAddon:
             # Decision 1/8 (rebuild 2026-12-07): not the chat send and not a
             # file — left completely alone, both ways, with no record (15).
             flow.metadata["omna_hands_off"] = not self._restores_background(flow)
+            if flow.metadata["omna_hands_off"] and self._open_reply_line(flow):
+                flow.metadata.update(omna_hands_off=False, omna_on_line=True)
             return
         if out.refused:
             # Fail closed: answer locally, never forward a body we could not mask.
@@ -601,6 +617,25 @@ class OmnaAddon:
             return
         if flow.metadata.get("omna_hands_off"):
             flow.response.stream = True   # their answer is left alone too; `response` still receipts it
+            return
+        rct = flow.response.headers.get("content-type", "")
+        if self._open_reply_line(flow) and (protobuf.is_framed(rct) or "event-stream" in rct.lower()):
+            # Item 9: read frame by frame only while Restore on reply is on
+            # and there is something to put back; otherwise each frame goes
+            # as it came, unread (decision 14: idle = no work). The app 19.99
+            # sends the frames base64-encoded in an event stream.
+            make = self.pipeline.proto_restorer if protobuf.is_framed(rct) else self.pipeline.proto_event_restorer
+            reader = make(site=self._site(flow), active=lambda: self._restores_background(flow))
+
+            def cb_line(chunk: bytes) -> bytes | list[bytes]:
+                if chunk == b"":
+                    self._receipt(flow, flow.response.status_code if flow.response else 0, stream=True)
+                    return reader.flush()
+                out = reader.feed(chunk)
+                return out if out else []   # never b"" mid-stream: see cb below
+
+            flow.response.stream = cb_line
+            flow.metadata["omna_streamed"] = True
             return
         if self._skip_restore(flow):
             # Not restored, so not read: pass each piece on as it arrives (issue 17:

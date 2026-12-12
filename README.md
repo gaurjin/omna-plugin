@@ -38,12 +38,12 @@ like `[EMAIL_1]` until you turn it on. Then real values come back in browsers, d
   came. Covered and tested live: claude.ai, the Claude desktop app, Claude Code, chatgpt.com, the ChatGPT
   desktop app, Codex, gemini.google.com, Antigravity CLI and grok.com.
 - **Nothing you type is sent to Omna.** Your requests go only to the provider you were already using.
-  Omna counts installs and uninstalls (a random id + version, nothing else — [details](#what-omna-sends-and-to-whom)).
+  Omna counts installs, uninstalls and, once a day, how many of each kind of value were hidden (a random id + version + counts, never the text — [details](#what-omna-sends-and-to-whom)).
   A local receipt log (no values, hash-chained) shows what was caught — Omna for Chrome's too.
 - **16 ms** to mask a 68 KB request — measured, not estimated, on an M5 MacBook Air, and it is on top of a
   call that already takes seconds. You will not feel it. ([How it was measured](#speed).)
 
-Same compiled engine as the Omna Mac app, browser extension and the `omna` Python library.
+Same compiled engine as Omna for Chrome and the `omna` Python library.
 
 ## Install (macOS Apple Silicon, Linux x86_64/aarch64)
 
@@ -73,7 +73,13 @@ omna status
 
 The installer has no privileged step of its own: it installs `uv` if you do not have it, runs the
 `uv tool install` above, and calls `omna init`. `omna init` is the only part that asks for `sudo`,
-it prints the exact commands before it runs them, and `omna uninstall` reverses all of it.
+`omna init --details` prints the exact commands before it runs them, and `omna uninstall` reverses all of it.
+
+**To remove Omna, type `omna uninstall` in Terminal. Don't drag "Omna Plugin" to the Trash:** that
+removes only the menu-bar icon. If you do drag it, Omna notices the next time Claude Code opens or
+the menu bar tries to restart Omna: it puts Claude Code and your other coding tools back to normal
+and tells you to run `omna uninstall` to finish (the Mac-wide setting and the certificate need your
+password).
 
 ### Or with Homebrew
 
@@ -118,9 +124,7 @@ so `omna report` shows how long protection was off.
 The icon is the only thing Omna adds to System Settings → Login
 Items: the masking proxy has no login item of its own, the menu-bar process supervises it.
 Quitting the icon only stops that one process: relaunch it any time from Spotlight/Launchpad as
-**Omna Plugin** (a small `.app` at `/Applications/Omna Plugin.app`, kept distinct from the native
-Omna Mac app so the two never collide — though it now shares that app's icon, so look for the name
-if you have both installed), or turn on its **Launch at Login** toggle so it comes back on its own
+**Omna Plugin** (a small `.app` at `/Applications/Omna Plugin.app`), or turn on its **Launch at Login** toggle so it comes back on its own
 after every reboot or log-out. Its **Keep Local Reports** toggle turns the receipt log off entirely
 (not just hides it) for anyone who doesn't want even anonymous counts kept on their machine —
 `omna status`/`omna report`/`omna log` still run, they just have nothing new to show while it's off.
@@ -143,7 +147,7 @@ export OPENAI_BASE_URL=http://127.0.0.1:7788/v1   # OpenAI SDK, Cursor BYOK
 | Browsers (claude.ai, chatgpt.com, gemini, … — a named list, not every site; add your own with `omna hosts add SITE`) | the system proxy (PAC + a local certificate), set up by `omna init` on a Mac | `omna hosts remove SITE` for one site, `omna init --no-system` or `omna uninstall` for all of them |
 | Desktop AI apps that honour the system proxy | same system proxy as browsers | same as above |
 | Desktop apps that ignore the system proxy | `omna capture app NAME` (Stage 3, per app, its own signed network extension) | `omna bypass app NAME` (stops masking; there's no command yet to release the app from capture itself) |
-| Any specific app, at any layer | `omna bypass app NAME` — tunnelled through untouched, still receipted | `omna mask app NAME` |
+| Any specific app, at any layer | `omna bypass app NAME` — tunnelled through untouched, no record | `omna mask app NAME` |
 
 **What fast masking finds, on every message:** 257 kinds of secrets (API keys, tokens, passwords),
 emails, phone numbers, card and bank numbers (checksums checked), government IDs from many countries
@@ -154,8 +158,7 @@ sentences. Any category except secrets can be switched off with `omna categories
 
 On a chat website, Omna masks what **you** send (your messages, pastes and files). The site's own
 security checks (Cloudflare's robot check, ChatGPT's anti-abuse check) and its own usage and error
-reports are forwarded byte-for-byte and receipted as `passthrough-security-check` /
-`passthrough-site-report`. Editing them got people signed out of claude.ai, so Omna never does.
+reports are forwarded byte-for-byte and get no record (only what you send does). Editing them got people signed out of claude.ai, so Omna never does.
 
 **Attached files** are masked inside and stay the same kind of file: text, `.env` and code files,
 Word `.docx`, Excel `.xlsx`, LibreOffice `.odt` / `.ods` and `.rtf` (only the text changes;
@@ -212,7 +215,7 @@ omna log --verify
 | `omna mappings` | Open the Mappings Review screen — every value Omna has masked, real values hidden until you click Reveal. Same token as the dashboard. |
 | `omna init [--project] [--no-system]` / `omna uninstall` | Wire / un-wire Claude Code, aider, Codex CLI, VS Code and Continue (each only if already installed), and (on a Mac, unless `--no-system`) the system proxy + certificate. `init` backs up every settings file it touches first and removes only its own keys on uninstall. `uninstall` also stops the proxy and deletes `~/.omna` (settings, the hidden-values list, the record file and the smart masking models), the list's key, and the leftovers older versions made outside it (`~/Library/Caches/omna`, `~/Library/Application Support/Omna`, `~/Library/Caches/dev.omna.plugin.app`) on every platform — the record chain's key stays in the Keychain so a reinstall continues the chain; the program itself is removed with `brew uninstall omna` or `uv tool uninstall omna-plugin`. |
 | `omna tools` / `omna enable TOOL` / `omna disable TOOL` | Show, or turn on/off, which tools Omna covers. `enable`/`disable claude-code`, `aider`, `codex`, or `continue` also wire/unwire it (same as `init`/`uninstall`); other tool names (Cursor) just record the policy today. |
-| `omna apps` / `omna bypass app NAME` / `omna mask app NAME` | Show, or set, what happens to an app's traffic through the system proxy: `mask` (default) tokenises it like everything else, `bypass` tunnels it through untouched (still receipted, so you can see what wasn't masked). |
+| `omna apps` / `omna bypass app NAME` / `omna mask app NAME` | Show, or set, what happens to an app's traffic through the system proxy: `mask` (default) tokenises it like everything else, `bypass` tunnels it through untouched (no record: nothing was checked). |
 | `omna capture app NAME` | Stage 3: deep-capture an app that ignores the system proxy, via its own signed network extension. |
 | `omna hosts` / `omna hosts add HOST` / `omna hosts remove HOST` | Show, or add/remove, the hostnames the system proxy treats as AI traffic. Step by step: [docs/custom-ai-hosts.md](docs/custom-ai-hosts.md). |
 
@@ -376,7 +379,7 @@ the stakes are one-sided:
 | API door | Claude Code, aider, Codex, Continue, VS Code | **refused** — they all write files |
 | System door | your browser and the chat websites | allowed |
 | Deep door | a named desktop app, captured individually | **refused** — that list can hold an editor |
-| Omna's Chrome extension | the browser, masked before the request leaves it | allowed, unless the system door is also on — see below |
+| Omna's Chrome extension | the browser, masked before the request leaves it | allowed |
 
 A refusal is never quiet: `omna style realistic` prints which doors kept
 numbered tokens and why, `omna status` shows the style per door, and every
@@ -394,22 +397,11 @@ Chrome once afterwards**, because Chrome only reads it at start-up. `omna status
 shows it as `chrome link`. Testing an unpacked build of the extension? Add its
 ID to `~/.omna/dev_extension_ids` (one per line) and run `omna init` again.
 
-### The Chrome extension, and the one case it keeps numbered tokens
+### The Chrome extension and the style
 
-If you also run Omna's Chrome extension, it masks inside the browser before the
-request ever leaves it, so it has to be told which style to use. It asks the
-plugin — on the same 60-second check-in it was already making — and does what
-it is told. It never decides for itself: with the plugin not running, or
+Omna for Chrome asks the curl command which style to use, on the same 60-second check-in it was already
+making, and does what it is told. It never decides for itself: with the curl command not running, or
 answering anything other than "realistic", it uses numbered tokens.
-
-There is one case where the plugin answers "tokens" even though you asked for
-realistic: **while the system door is also on.** Both halves would then mask the
-same browser request, one after the other, and the second pass cannot tell a
-stand-in from real data. A numbered token has brackets, so it is walked straight
-past and comes back to you unchanged. A realistic fake value looks exactly like
-a real e-mail — that is the whole point of it — so it would be masked a second
-time and nothing could put your real value back. `omna style` prints this, in
-those words, on the `browser ext` line.
 
 **Secrets are never given a fake value, under any style.** An API key, a token,
 a password or a private key always becomes a numbered `[SECRET_…]` label. A fake
@@ -459,48 +451,36 @@ through the fake path. The same real value gets a brand-new token or fake the
 next time it's seen; the deleted one never comes back. **Clear all** is the
 same as `omna forget` — it also resets your encryption key.
 
-## Reading browser replies: real values or labels
+## Reading the AI's reply: real values or labels
 
-**Lifelike stand-ins (browsers)** (menu bar, off by default) is the same
-switch as `omna style realistic`, for people who would rather not open a
-terminal. It changes only how a masked value is WRITTEN, in the browser.
+**Restore on reply** is one switch for every app (menu bar → Settings), off by default. It changes only
+what comes *back*: with it off you read the stand-ins (`[EMAIL_1]`) that were actually sent; with it on
+the real values come back in every browser, desktop app and agent. **Masking is not affected by it and
+is never optional.** In Omna for Chrome the same switch is also off by default, on purpose, so people
+learn the stand-ins first.
 
-**Show real details in AI replies (browsers)** (menu bar, off by default) decides what you
-read back in a browser reply: the real name, or the `[EMAIL_1]` label that was
-actually sent. **Masking is not affected by it and is never optional** — this
-only changes what comes back.
+A reply only ever gets back the real values that request itself sent: a value you typed into claude.ai
+is never put into a ChatGPT page.
 
-A browser reply only ever gets back the real values that were sent to **that
-same site** (0.6.5): a value you typed into claude.ai is never put into a
-ChatGPT page, and a value only a coding tool sent is never put into any
-website. The site's own page already saw what you typed into it; another site
-never did. Values saved before 0.6.5 keep coming back everywhere, as before.
+**Lifelike stand-ins** (`omna style realistic`, off by default) only change how a masked value is
+WRITTEN, in the browser. What goes back into an agent's tool calls is a separate setting,
+`omna tool-calls`: personal data yes, secrets no, by default.
 
-It is scoped to the browser on purpose. The coding tools get real values put
-back in text, because there a label reaching the tool breaks it. What goes back
-into their tool calls is a separate setting, `omna tool-calls`: personal data
-yes, secrets no, by default.
-
-If you also run the Chrome extension, the plugin steps aside and lets the
-extension handle the browser reply. It has to: neither half knows the other's
-list, so whoever restores second could swap in a different person's value. That
-is true of the `[EMAIL_1]` labels, which both sides number independently, and
-worse of realistic fake values, where two generators draw ordinary names out of
-one small pool and the wrong substitution reads as perfectly correct data. The
-extension tags the requests it handles so the plugin knows, per request, to
-leave that reply alone — masking still happens either way.
+A browser that has Omna for Chrome is masked **only** by the extension: the curl command lets that
+browser's traffic through untouched on the extension's own sites, while the extension's check-in is
+fresh (under 5 minutes). If the extension goes away, the curl command takes over again. So there is
+always exactly one masker per message, and the two never swap each other's values.
 
 ## What it refuses
 
-A request to an inference path (`/v1/messages`, `/v1/chat/completions`, `/v1/responses`, …) whose body cannot be
-parsed as JSON (compressed, malformed, wrong content type) is answered with `400 omna_refused` and never forwarded.
-Uploads (`/v1/files` and other non-JSON bodies) are masked like an attached file: text, code, Word and Excel are masked; audio, video and anything Omna cannot read go as they are and the receipt says `file-not-masked:<kind>` or `passthrough:<why>`. With **File uploads** switched off (menu bar → Settings), every file goes as it is and the receipt says `file-not-masked:uploads-off`. A file's **name** is never changed; what is inside it is masked. On a Mac, a PDF or picture has each value blacked out and stays a PDF or picture. Pictures and PDFs **inside an agent's request** (base64) are never changed, and the receipt names them the same way. An upload form that cannot be read is refused.
+A request Omna cannot read (a new format, compression, anything unexpected) goes as it is, and the receipt says `file-not-masked:could-not-read` (counted as "Sent as-is"). The one thing Omna refuses (`400 omna_refused`, never forwarded) is a request where it CAN read a **secret** and fails to hide it.
+Uploads (`/v1/files` and other non-JSON bodies) are masked like an attached file: text, code, Word and Excel are masked; audio, video and anything Omna cannot read go as they are and the receipt says `file-not-masked:<kind>` or `passthrough:<why>`. With **File uploads** switched off (menu bar → Settings), every file goes as it is and the receipt says `file-not-masked:uploads-off`. A file's **name** is never changed; what is inside it is masked. On a Mac, a PDF or picture has each value blacked out and stays a PDF or picture. Pictures and PDFs **inside an agent's request** (base64) are never changed, and the receipt names them the same way.
 If the proxy is not running, the tool's requests fail to connect: nothing leaves unmasked.
 If masking itself fails at the system door (an engine error, a full disk), the message goes as it is and the
 receipt says `file-not-masked:could-not-read` (counted as "Sent as-is") — unless Omna can still see a secret in it:
 then it is refused (`refused-error:<kind>` in the receipt), never sent.
-A file sent in pieces is refused when a piece cannot be checked on its own (a value can be cut across
-two pieces); pictures and PDFs, which are never masked anyway, go as a whole one would.
+A file sent in pieces goes as it is when a piece cannot be checked on its own (a value can be cut across
+two pieces), unless a secret is visible in it: then it is refused.
 
 The API door answers only requests addressed to `127.0.0.1` or `localhost` (a page that re-points its
 own domain at your machine is refused), and puts back only the real values that request itself carried:
@@ -615,7 +595,7 @@ built from these receipts, per-machine coverage, and org-wide rulesets. See a sa
 
 ```sh
 uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev]'
-.venv/bin/pytest -q          # 793 tests, ~15 s (fake upstream, no network)
+.venv/bin/pytest -q          # 1841 tests (fake upstream, no network)
 .venv/bin/omna start          # foreground, then: ANTHROPIC_BASE_URL=http://127.0.0.1:7788 claude
 ```
 

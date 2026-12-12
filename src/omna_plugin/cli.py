@@ -24,7 +24,7 @@
     omna tools                             show tool policy (on/off)
     omna enable TOOL / omna disable TOOL   turn a tool on/off (claude-code, aider, codex also wire/unwire it)
     omna apps                              show app policy (mask/bypass)
-    omna bypass app NAME                   never mask this app's traffic (still receipted)
+    omna bypass app NAME                   never mask this app's traffic (no record)
     omna mask app NAME                     mask this app's traffic (the default)
     omna capture app NAME                  Stage 3: deep-capture an app that ignores the system proxy
     omna hosts [add|remove HOST]           show/add/remove the hostnames counted as AI
@@ -39,6 +39,7 @@ import json
 import os
 import re
 import contextlib
+import io
 import fcntl
 import shutil
 import secrets
@@ -421,7 +422,13 @@ def cmd_ensure(a) -> int:
     # Used by the Claude Code SessionStart hook: must be quiet on success
     # (anything printed becomes context for the model).
     write_claude_env_file()
-    if sys.platform == "darwin":
+    from . import trash
+
+    # Item 63: the app in the Trash hands Claude Code and the other wired tools
+    # back (once). Omna is still started below when it is down: THIS chat read
+    # its settings before this hook ran, and must not be left pointing at nothing.
+    trash.handle()
+    if sys.platform == "darwin" and not trash.app_removed():
         # #37: an update that moved Omna to another Python leaves the menu-bar
         # app pointing at a deleted folder; it would never start again.
         from .mac import app_bundle
@@ -1393,30 +1400,51 @@ def _auto_wire_other_tools(port: int) -> None:
             print(f"omna: WARNING — could not wire Continue ({e}); everything else continues")
 
 
+def _open_claude_code() -> int:
+    """How many Claude Code windows are open on this computer."""
+    try:
+        out = subprocess.run(["pgrep", "-x", "claude"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return 0
+    return len(out.split())
+
+
 def cmd_init(a) -> int:
     # A (re)install starts a new session: the list of hidden values is emptied
     # (owner decisions 5-7). The Keychain keys stay (decision 17).
     config.end_session()
+    # Item 14 (owner 2026-12-12): a short screen by default; `--details` prints
+    # every step as before, the administrator commands included. Warnings and
+    # failures always show.
+    details = getattr(a, "details", False)
+    say = print if details else (lambda *x, **k: None)
     path = claude_code.settings_file("project" if a.project else "user")
     via_system = sys.platform == "darwin" and not a.no_system
     ch = claude_code.init(path, a.port, system=via_system)
-    print(f"omna: Claude Code wired via {path}")
+    say(f"omna: Claude Code wired via {path}")
     if ch["backup"]:
-        print(f"      backup of your previous settings: {ch['backup']}")
+        say(f"      backup of your previous settings: {ch['backup']}")
     if claude_code.status(path)["via_system"]:
-        print("      through the Mac-wide setting, so Claude Code's Remote Control keeps working  ·  SessionStart hook `omna ensure`")
+        say("      through the Mac-wide setting, so Claude Code's Remote Control keeps working  ·  SessionStart hook `omna ensure`")
     else:
-        print(f"      env {claude_code.ENV_KEY}={config.base_url(a.port)}  ·  SessionStart hook `omna ensure`")
-    _auto_wire_other_tools(a.port)
-    _pair_chrome()
-    print("      other tools: export ANTHROPIC_BASE_URL / OPENAI_BASE_URL to the same address (Cursor BYOK, SDKs).")
+        say(f"      env {claude_code.ENV_KEY}={config.base_url(a.port)}  ·  SessionStart hook `omna ensure`")
+    with _quiet_unless(details):
+        _auto_wire_other_tools(a.port)
+        _pair_chrome()
+    say("      other tools: export ANTHROPIC_BASE_URL / OPENAI_BASE_URL to the same address (Cursor BYOK, SDKs).")
     if a.no_system:
-        print("      Mac system proxy + certificate: skipped (--no-system) — Claude Code only.")
+        print("omna: Claude Code is wired. Mac-wide setting skipped (--no-system).")
     elif sys.platform == "darwin":
         from .mac import setup as mac_setup
 
         _system_door_on()
-        res = mac_setup.apply(api_port=a.port)
+        cert = config.ca_dir() / "mitmproxy-ca-cert.pem"
+        cert_before = cert.read_bytes() if cert.exists() else None
+        if not details:
+            print("omna: Omna needs your Mac password once, to set up your Mac "
+                  "(`omna init --details` shows exactly what it runs).")
+        with _quiet_unless(details):
+            res = mac_setup.apply(api_port=a.port)
         if res.get("sudo_rc", 0) != 0:
             # #50: no terminal for the password, wrong password, or cancelled.
             # Nothing was installed, so nothing on this Mac is masked yet —
@@ -1424,14 +1452,23 @@ def cmd_init(a) -> int:
             print("omna: NOT finished — the Mac password step did not complete, so nothing is masked yet.")
             print("      Open the Terminal app, run `omna init`, and type your Mac password when asked.")
             return 1
-        print("      Mac: system proxy + certificate installed — every AI app on this Mac is masked, not just Claude Code.")
-        print("      Mac: a menu-bar icon now shows Omna's status — click it any time to see what's covered, or to uninstall.")
-        print("      Mac: quit the icon any time and re-open \"Omna Plugin\" from Spotlight — turn on its Launch at Login to skip that step.")
+        say("      Mac: system proxy + certificate installed — every AI app on this Mac is masked, not just Claude Code.")
+        say("      Mac: a menu-bar icon now shows Omna's status — click it any time to see what's covered, or to uninstall.")
+        say("      Mac: quit the icon any time and re-open \"Omna Plugin\" from Spotlight — turn on its Launch at Login to skip that step.")
+        if not details:
+            print("      ✓ Claude Code   ✓ Mac apps   ·  Chrome: quit and reopen it once")
+            print("      The O icon in the menu bar shows what Omna hides.")
+        print("      To remove Omna, type `omna uninstall` — not dragging the app to the Trash.")
+        if cert.exists() and cert.read_bytes() != cert_before and _open_claude_code():
+            # Owner 2026-12-12: a Claude Code window open since before this
+            # certificate trusts only the old one, and refuses Omna until restarted.
+            print("      Restart your open Claude Code windows (`claude --resume` keeps the chat): "
+                  "they don't know Omna's new certificate yet.")
         vs = res.get("vscode")
         if vs is not None:
             skip = vs.get("skipped")
             if vs.get("proxy") and not skip:
-                print("      Mac: VS Code wired too — Copilot Chat, Cline, and similar extensions are masked.")
+                say("      Mac: VS Code wired too — Copilot Chat, Cline, and similar extensions are masked.")
             elif skip:
                 print(f"      Mac: WARNING — VS Code was NOT fully wired ({skip}); its AI chat may not be masked.")
     # Printed whether the Mac setup just ran or was intentionally skipped (--no-system
@@ -1444,6 +1481,23 @@ def cmd_init(a) -> int:
         print("      counted one install at omna.dev (a random id + version, nothing else). "
               "Off: OMNA_NO_TELEMETRY=1.")
     return 0
+
+
+@contextlib.contextmanager
+def _quiet_unless(details: bool):
+    """Item 14: hold a step's lines back on the short screen; its warnings
+    and failures are still printed."""
+    if details:
+        yield
+        return
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            yield
+    finally:
+        for line in buf.getvalue().splitlines():
+            if "WARNING" in line or "NOT " in line:
+                print(line)
 
 
 def cmd_menubar(a) -> int:
@@ -1459,7 +1513,8 @@ def _leftovers() -> list[tuple[Path, str]]:
     home = Path.home()
     return ([(p, "an old copy of the smart masking models") for p in smart_models.old_model_caches()]
             + [(home / "Library" / "Application Support" / "Omna", "the retired Mac app's search model"),
-               (home / "Library" / "Caches" / "dev.omna.plugin.app", "the menu bar's web cache")])
+               (home / "Library" / "Caches" / "dev.omna.plugin.app", "the menu bar's web cache"),
+               (home / "Library" / "WebKit" / "dev.omna.plugin.app", "the menu bar's web storage")])
 
 
 def _remove_leftovers() -> list[str]:
@@ -1674,7 +1729,7 @@ def cmd_bypass(a) -> int:
     pol = Policy.load()
     pol.set_app(a.name, "bypass")
     _save_policy(pol, a)
-    print(f'omna: {a.name!r} → bypass (never masked; still receipted)')
+    print(f'omna: {a.name!r} → bypass (never masked; no record)')
     return 0
 
 
@@ -2088,6 +2143,7 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     s = sub.add_parser("init", help="wire Claude Code (and, on a Mac, the system proxy + certificate)"); add_port(s)
     s.add_argument("--project", action="store_true", help="write ./.claude/settings.json instead of ~/.claude/settings.json")
     s.add_argument("--no-system", dest="no_system", action="store_true", help="skip the Mac system-wide proxy + certificate; Claude Code only")
+    s.add_argument("--details", action="store_true", help="print every step, including the administrator commands")
     s.set_defaults(fn=cmd_init)
     s = sub.add_parser("uninstall", help="remove Omna and delete its data on this Mac (keeps the Keychain proof key)",
                        description="Remove Omna from this Mac. Undoes its settings (Claude Code, the Mac's proxy and "

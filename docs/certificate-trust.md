@@ -140,7 +140,7 @@ refused:      SomeApp → api.example.com ×3 (pinned)  → omna bypass app "Som
 ```
 
 Run that `omna bypass` command if you would rather that app's traffic go straight out untouched.
-It is still written to your receipts either way, so a bypass is never silent.
+A bypassed app gets no record, because nothing was checked; `omna apps` lists what is bypassed.
 
 ## Removing all of it
 

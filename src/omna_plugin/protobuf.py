@@ -135,6 +135,15 @@ def _rewrite(data: bytes, visit: Visit, depth: int) -> bytes | None:
         nested = _rewrite(value, visit, depth + 1) if depth < _MAX_DEPTH else None
         if nested is not None and nested != value:
             new = nested
+        elif nested is not None and _text(value) is None:
+            # Item 61 (Claude desktop app 19.99, 2026-12-12): a nested body
+            # with nothing to hide (its own texts were already read above)
+            # also holds control bytes, its lengths and flags. Read again as
+            # text with controls, words inside it were swapped without fixing
+            # those lengths, and Claude refused the broken message. Text with
+            # control bytes in it (a log with colour codes) does not read as
+            # a nested body, so it still takes the path below.
+            continue
         else:
             text = _text(value)
             if text is not None:
@@ -235,8 +244,9 @@ class FrameReader:
     back). A frame that cannot be read is sent on exactly as it came — a
     reply is never held back or broken."""
 
-    def __init__(self, visit: Visit):
+    def __init__(self, visit: Visit, active: Callable[[], bool] | None = None):
         self._visit = visit
+        self._active = active        # asked per frame: off = the frame goes as it came, unread
         self._buf = bytearray()
 
     def feed(self, chunk: bytes) -> bytes:
@@ -248,12 +258,64 @@ class FrameReader:
                 break
             frame = bytes(self._buf[:5 + size])
             del self._buf[:5 + size]
+            if self._active is not None and not self._active():
+                out.append(frame)
+                continue
             try:
                 new = _frame(frame[0], frame[5:], self._visit)
             except Exception:  # noqa: BLE001 — the person's reply must arrive
                 new = None
             out.append(new or frame)
         return b"".join(out)
+
+    def flush(self) -> bytes:
+        rest = bytes(self._buf)
+        self._buf.clear()
+        return rest
+
+
+class EventStreamFrameReader:
+    """A reply sent as an event stream whose every ``data:`` line is one
+    framed message, base64-encoded (the Claude desktop app 19.99's
+    …/StreamTimeline, found live 2026-12-12). Whole events go out with each
+    frame passed through ``visit``; anything that does not decode is sent on
+    exactly as it came, and nothing is held back past the end of an event."""
+
+    def __init__(self, visit: Visit, active: Callable[[], bool] | None = None):
+        self._visit = visit
+        self._active = active
+        self._buf = bytearray()
+
+    def _line(self, line: bytes) -> bytes:
+        import base64
+        import binascii
+        if not line.startswith(b"data:"):
+            return line
+        value = line[5:].strip()
+        try:
+            raw = base64.b64decode(value, validate=True)
+        except (binascii.Error, ValueError):
+            return line
+        if len(raw) < 5 or struct.unpack(">I", raw[1:5])[0] != len(raw) - 5:
+            return line
+        try:
+            new = _frame(raw[0], raw[5:], self._visit)
+        except Exception:  # noqa: BLE001 — the person's reply must arrive
+            new = None
+        if not new:
+            return line
+        return b"data: " + base64.b64encode(new)
+
+    def feed(self, chunk: bytes) -> bytes:
+        self._buf.extend(chunk)
+        end = self._buf.rfind(b"\n\n")
+        if end < 0:
+            return b""
+        whole = bytes(self._buf[:end + 2])
+        del self._buf[:end + 2]
+        if self._active is not None and not self._active():
+            return whole
+        return b"\n".join(self._line(line) for line in whole.split(b"\n"))
 
     def flush(self) -> bytes:
         rest = bytes(self._buf)

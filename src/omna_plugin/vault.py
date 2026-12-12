@@ -101,10 +101,14 @@ def _kc_read(account: str) -> str | None:
 def _kc_write(account: str, value: str) -> None:
     # The value goes in on stdin, NOT as an argument: anything on the command
     # line is visible to every other process on the machine via `ps`, and this
-    # value is the key to the registry. `security` asks for it twice.
+    # value is the key to the registry. `security` asks for it twice — from
+    # the TERMINAL when there is one (owner's `omna uninstall`, 2026-12-12: it
+    # asked the person and stored what they typed). In its own session it has
+    # no terminal and reads stdin.
     subprocess.run(
         [_SECURITY, "add-generic-password", "-s", SERVICE, "-a", account, "-U", "-w"],
         input=f"{value}\n{value}\n", capture_output=True, text=True, timeout=10, check=True,
+        start_new_session=True,
     )
 
 

@@ -674,10 +674,16 @@ class Pipeline:
             return body
         return body if out is None else out
 
-    def proto_restorer(self, site: str | None = None) -> protobuf.FrameReader:
+    def proto_restorer(self, site: str | None = None, active=None) -> protobuf.FrameReader:
         """The same for a framed reply that streams in (the Claude desktop
-        app's …/StreamTimeline)."""
-        return protobuf.FrameReader(lambda t: self.restore_text(t, site=site))
+        app's …/StreamTimeline). ``active`` is asked for every frame: the
+        line stays open for minutes, and Restore on reply can change meanwhile."""
+        return protobuf.FrameReader(lambda t: self.restore_text(t, site=site), active)
+
+    def proto_event_restorer(self, site: str | None = None, active=None) -> protobuf.EventStreamFrameReader:
+        """The same for the Claude desktop app 19.99's reply line: an event
+        stream of base64 frames (live 2026-12-12)."""
+        return protobuf.EventStreamFrameReader(lambda t: self.restore_text(t, site=site), active)
 
     def ws_chunk_restorer(self, site: str | None) -> "WsChunkRestorer | None":
         """For a site whose WebSocket replies carry the answer a few

@@ -261,7 +261,9 @@ def test_48_uninstall_leaves_no_omna_path_in_a_fake_home(tmp_path, monkeypatch, 
     made = [h / ".omna" / "models" / "kiji-pii" / "model.onnx", h / ".omna" / "receipts.jsonl",
             h / "Library" / "Caches" / "omna" / "privacy-filter" / "model.onnx",
             h / "Library" / "Application Support" / "Omna" / "models" / "search.onnx",
-            h / "Library" / "Caches" / "dev.omna.plugin.app" / "Cache.db"]
+            h / "Library" / "Caches" / "dev.omna.plugin.app" / "Cache.db",
+            # The menu bar panel's web storage (owner's AppCleaner, 2026-12-12).
+            h / "Library" / "WebKit" / "dev.omna.plugin.app" / "WebsiteData" / "x"]
     for p in made:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(b"x")
