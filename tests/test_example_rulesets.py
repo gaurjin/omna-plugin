@@ -113,3 +113,23 @@ def test_legal_ruleset_still_masks_a_card_next_to_a_matter_number(tmp_path, monk
     ).masked
     assert "MAT-2026-0142" in masked
     assert "4111" not in masked
+
+
+def test_legal_ruleset_works_in_any_capitalisation(tmp_path, monkeypatch):
+    """A pasted note is not always typed in capitals; the rule and the allowlist both ignore case."""
+    masked = _session(tmp_path, monkeypatch, "ruleset-legal.json").mask_text(
+        "matter mat-2026-0142, client ref cl-2026-0187"
+    ).masked
+    assert "mat-2026-0142" in masked
+    assert "cl-2026-0187" not in masked
+
+
+def test_legal_ruleset_handles_empty_unicode_and_long_input(tmp_path, monkeypatch):
+    session = _session(tmp_path, monkeypatch, "ruleset-legal.json")
+    assert session.mask_text("").masked == ""
+    unicode_masked = session.mask_text("Matter MAT-2026-0142, client जॉन डो, alex@example.org.").masked
+    assert "MAT-2026-0142" in unicode_masked
+    assert "alex@example.org" not in unicode_masked
+    long_masked = session.mask_text(("filler " * 20000) + "MAT-2026-0142 " + ("filler " * 20000) + "CL-2026-0187").masked
+    assert "MAT-2026-0142" in long_masked
+    assert "CL-2026-0187" not in long_masked
