@@ -535,6 +535,7 @@ def _write_zip(infos: list[zipfile.ZipInfo], raw: dict[str, bytes], changed: dic
 # every original value. It is only a preview: the file opens without it.
 _PREVIEW_PART_RE = re.compile(r"^(?:docProps/thumbnail|Thumbnails/thumbnail)\.\w+$", re.I)
 _PREVIEW_REL_RE = re.compile(r"<Relationship\b[^>]*?/>")
+_PREVIEW_TYPE_RE = re.compile(r"<Override\b[^>]*?PartName=\"/(?:docProps/thumbnail|Thumbnails/thumbnail)\.\w+\"[^>]*?/>", re.I)
 _PREVIEW_ENTRY_RE = re.compile(r"<manifest:file-entry\b[^>]*?manifest:full-path=\"Thumbnails/(?:thumbnail\.\w+)?\"[^>]*?/>\s*", re.I)
 
 
@@ -545,7 +546,8 @@ def _drop_previews(zin: zipfile.ZipFile, infos: list[zipfile.ZipInfo], changed: 
     gone = {i.filename for i in infos if _PREVIEW_PART_RE.match(i.filename)}
     if not gone:
         return gone
-    for name, pattern in (("_rels/.rels", _PREVIEW_REL_RE), ("META-INF/manifest.xml", _PREVIEW_ENTRY_RE)):
+    for name, pattern in (("_rels/.rels", _PREVIEW_REL_RE), ("META-INF/manifest.xml", _PREVIEW_ENTRY_RE),
+                          ("[Content_Types].xml", _PREVIEW_TYPE_RE)):
         if name not in {i.filename for i in infos}:
             continue
         try:

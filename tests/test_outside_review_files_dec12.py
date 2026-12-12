@@ -240,3 +240,40 @@ def test_a_file_inside_an_api_request_counts_as_an_upload_protected(pipe, kind):
     assert out.stats.files == 1
     plain = json.dumps({"model": "m", "messages": [{"role": "user", "content": "hello " + EMAIL}]}).encode()
     assert pipe.mask_bytes(plain, "application/json").stats.files == 0      # a message is not an upload
+
+
+def _docx_with_values() -> bytes:
+    data = docx()
+    return zip_of({**parts(data), "word/document.xml": parts(data)["word/document.xml"].replace(
+        b"<w:sectPr/>", "".join(f"<w:p><w:r><w:t>{l}</w:t></w:r></w:p>" for l in LINES).encode() + b"<w:sectPr/>")})
+
+
+def test_a_file_resent_with_every_turn_counts_once(pipe, monkeypatch):
+    # Fresh review: Claude Code resends the chat each turn, so one Word file in a
+    # 3-turn chat counted 3 uploads, and was unzipped and scanned 3 times.
+    body = _api_body("anthropic", _docx_with_values())
+    calls = []
+    real = office.mask_office
+    monkeypatch.setattr(office, "mask_office", lambda *a, **k: calls.append(1) or real(*a, **k))
+    files = [pipe.mask_bytes(body, "application/json").stats.files for _ in range(3)]
+    assert files == [1, 0, 0]
+    assert len(calls) == 1
+    assert leaks(all_parts(_decoded_file(pipe.mask_bytes(body, "application/json").body, "anthropic"))) == []
+
+
+def test_the_dropped_preview_is_not_still_listed_in_the_file(pipe):
+    # Fresh review: the picture was removed but [Content_Types].xml still named it.
+    p = parts(_docx_with_values())
+    p["docProps/thumbnail.jpeg"] = b"\xff\xd8\xff" + b"0" * 64
+    p["[Content_Types].xml"] = (b'<?xml version="1.0"?><Types><Default Extension="xml" ContentType="application/xml"/>'
+                                b'<Override PartName="/docProps/thumbnail.jpeg" ContentType="image/jpeg"/></Types>')
+    out, _ = pipe.mask_file(zip_of(p), "application/octet-stream")
+    got = parts(out)
+    assert "docProps/thumbnail.jpeg" not in got
+    assert b"thumbnail" not in got["[Content_Types].xml"]
+
+
+def test_a_few_random_bytes_are_never_read_as_windows_text(pipe):
+    blob = bytes(range(0xa0, 0xa0 + 40))          # no zero byte, not UTF-8, every byte a Windows-1252 letter
+    out, st = pipe.mask_file(blob, "application/octet-stream")
+    assert out == blob and st.not_masked == "unknown"

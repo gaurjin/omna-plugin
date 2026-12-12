@@ -225,6 +225,11 @@ class MaskingSession:
         self._finder = disguise.Finder()
         self._known_re, self._known_re_key = None, None   # mask_known (issue 16)
         self._spread, self._spread_key = {}, None          # _spreading (issue 9)
+        self._alone: OrderedDict[str, frozenset] = OrderedDict()   # _found_alone, by text
+        self._casefold: dict[str, str] = {}                # "KIND\x00value.casefold()" -> value in the list
+        self._casefold_n = -1
+        self.files_seen: set[str] = set()                   # files counted under "Uploads protected"
+        self.file_cache: OrderedDict[str, tuple] = OrderedDict()   # body._office_file, by file + style
         self._junk_dropped = False
         self._not_typed: set[str] = set()
         self._known_epoch = 0   # bumped whenever a known value is dropped
@@ -504,12 +509,13 @@ class MaskingSession:
         see two people or two clients (outside review, B19)."""
         if f"{kind}\x00{value}" in self._value_to_token:
             return value
-        want = value.casefold()
-        for key in self._value_to_token:
-            k, v = key.split("\x00", 1)
-            if k == kind and v.casefold() == want:
-                return v
-        return value
+        if self._casefold_n != len(self._value_to_token):       # read from disk or forgotten: rebuild once
+            self._casefold = {}
+            for key in self._value_to_token:
+                k, v = key.split("\x00", 1)
+                self._casefold.setdefault(f"{k}\x00{v.casefold()}", v)
+            self._casefold_n = len(self._value_to_token)
+        return self._casefold.get(f"{kind}\x00{value.casefold()}", value)
 
     def _stable_token(self, kind: str, value: str) -> str:
         key = f"{kind}\x00{value}"
@@ -524,6 +530,9 @@ class MaskingSession:
         self._counters[kind] = n
         tok = f"[{kind}_{n}]"
         self._value_to_token[key] = tok
+        if self._casefold_n == len(self._value_to_token) - 1:   # keep the any-case index in step
+            self._casefold.setdefault(f"{kind}\x00{value.casefold()}", value)
+            self._casefold_n += 1
         self._token_to_value[tok] = value
         return tok
 
@@ -908,7 +917,7 @@ class MaskingSession:
         with self._lock:
             known, version = self._spreading()
             self._finder.compile(known, version)
-        text, used = self._finder.find(text, self._found_alone)
+        text, used = self._finder.find(text, lambda t, v: self._found_alone(t, v, only))
         # 4. The masking engine, on everything — a dump included. (Skipping a
         #    "clean" dump was tried and removed before release: a card number
         #    in groups of four after a date looks exactly like a dump line, and
@@ -938,13 +947,26 @@ class MaskingSession:
         return MaskResult(result.masked, counts, secrets, pii, by_layer,
                           result.validated, labels, result.finds, result.left_visible, result.always_masked)
 
-    def _found_alone(self, text: str, value: str) -> bool:
+    def _found_alone(self, text: str, value: str, only: frozenset[str] | None = None) -> bool:
         """Does the masking engine find ``value`` in ``text`` as a value of its own?
         (A number written backwards is one number; two numbers that are each
         other's reverse are two — disguise.Finder asks before it matches the
-        backwards form.)"""
-        raw = smart_models.mask(text, self.smart, self._ruleset_arg())
-        return any(text[sp["start"]:sp["end"]] == value for sp in _spans_in_chars(text, raw["spans"]))
+        backwards form.) The same filters as the real pass (``_drop_not_values``,
+        ``only``), and one engine pass per text: Claude Code resends the chat."""
+        key = str(only and sorted(only)) + "\x00" + hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+        with self._lock:
+            hit = self._alone.get(key)
+        if hit is None:
+            raw = smart_models.mask(text, self.smart, self._ruleset_arg())
+            if raw["spans"]:
+                raw = _drop_not_values(text, raw, issued=lambda t: t in self._token_to_value or t in self._secret_token_to_value)
+            spans = [sp for sp in raw["spans"] if only is None or sp.get("layer") == "L2" or sp.get("entity") in only]
+            hit = frozenset(text[sp["start"]:sp["end"]] for sp in _spans_in_chars(text, spans))
+            with self._lock:
+                self._alone[key] = hit
+                if len(self._alone) > 256:
+                    self._alone.popitem(last=False)
+        return value in hit
 
     def _spreading(self) -> tuple[dict[str, str], tuple[int, int, int]]:
         """The values Omna hides again wherever they appear — in an agent's

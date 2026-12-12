@@ -132,7 +132,7 @@ def _legacy_text(data: bytes) -> tuple[str, bytes, str] | None:
             return text, bom, codec
         if data.startswith(bom):
             return None
-    if b"\x00" in data:
+    if b"\x00" in data or len(data) < 64:      # a few random bytes can look like Windows text (fresh review)
         return None
     try:
         data.decode("utf-8")

@@ -223,3 +223,51 @@ def test_the_same_email_or_always_mask_word_in_other_capitals_keeps_one_stand_in
     toks = [w for w in out.replace(".", " ").split() if w.startswith("[")]
     assert len(toks) == 2 and toks[0] == toks[1], out
     assert s.lookup(toks[0]) == "bob.ross" + at + "Example.com"
+
+
+def test_any_case_lookup_stays_fast_with_a_big_list():
+    # Fresh review: each new email scanned the whole list. 2,000 new emails on top of
+    # 20,000 known ones must stay well under half a second.
+    import time
+    from omna_plugin.engine import MaskingSession
+    s = MaskingSession()
+    s.forget()
+    at = chr(64)
+    for i in range(20000):
+        s._value_to_token["EMAIL\x00old" + str(i) + at + "x.com"] = "[E" + "MAIL_" + str(i) + "]"
+    t0 = time.perf_counter()
+    for i in range(2000):
+        s._same_value_any_case("EMAIL", "New" + str(i) + at + "X.com")
+        s._stable_token("EMAIL", "New" + str(i) + at + "X.com")
+    assert time.perf_counter() - t0 < 0.5
+    assert s._same_value_any_case("EMAIL", "NEW5" + at + "x.COM") == "New5" + at + "X.com"
+
+
+def test_a_dashed_number_written_backwards_is_still_one_number():
+    # Decided (fresh review): the reverse of a dashed SSN is not an SSN shape, so it is
+    # that number written backwards (a disguise) and keeps the same stand-in.
+    from omna_plugin.engine import MaskingSession
+    s = MaskingSession()
+    s.forget()
+    n = "536-" + "22-" + "9071"
+    a = s.mask_text("SSN " + n).masked.split()[-1]
+    out = s.mask_text("backwards " + n[::-1]).masked
+    assert n[::-1] not in out and a in out
+
+
+def test_the_backwards_check_costs_one_engine_pass_per_text_not_per_turn(monkeypatch):
+    # Fresh review: every resend of a chat holding a number and its reverse paid one
+    # extra full engine pass (Claude Code resends the whole chat each turn).
+    from omna_plugin import engine
+    from omna_plugin.engine import MaskingSession
+    s = MaskingSession()
+    s.forget()
+    s.mask_text("SSN " + "536229" + "071")
+    calls = []
+    real = engine.smart_models.mask
+    monkeypatch.setattr(engine.smart_models, "mask", lambda *a, **k: calls.append(1) or real(*a, **k))
+    text = "SSN " + "170922" + "635" + " and more words " * 50
+    for _ in range(5):
+        s._cache.clear()                     # each turn is a new request
+        s.mask_text(text)
+    assert len(calls) <= 6                   # 5 real passes + 1 backwards check, not 10
