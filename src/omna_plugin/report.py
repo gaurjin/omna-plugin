@@ -89,6 +89,15 @@ def build(days: int = 7) -> dict:
     # Protection switched off on purpose (Pause, `omna stop`) — finding 16.
     # These lines are not requests: they are taken out before anything is counted.
     control = [r for _, r in recs if r.get("note") in CONTROL_NOTES]
+    pauses: list[dict] = []           # each time protection was off: when, how it began, when it ended
+    for t, r in recs:
+        note = r.get("note")
+        if note in ("protection-paused", "protection-stopped"):
+            pauses.append({"start": t, "end": None, "seconds": 0,
+                           "how": "Paused" if note == "protection-paused" else "Stopped"})
+        elif note == "protection-resumed" and pauses and pauses[-1]["end"] is None:
+            pauses[-1]["end"] = t
+            pauses[-1]["seconds"] = int(r.get("off_seconds") or max(0, (t - pauses[-1]["start"]).total_seconds()))
     recs = [(t, r) for t, r in recs if r.get("note") not in CONTROL_NOTES]
     off_times = sum(1 for r in control if r.get("note") != "protection-resumed")
     off_seconds = sum(int(r.get("off_seconds") or 0) for r in control if r.get("note") == "protection-resumed")
@@ -199,6 +208,8 @@ def build(days: int = 7) -> dict:
         "not_masked": dict(not_masked.most_common()),
         "rulesets": rulesets,
         "by_masking": dict(by_masking.most_common()),
+        "pauses": [{"start": p["start"].strftime("%Y-%m-%d %H:%M"), "end": p["end"].strftime("%Y-%m-%d %H:%M") if p["end"] else None,
+                    "seconds": p["seconds"], "how": p["how"]} for p in pauses],
         "protection_off_times": off_times,
         "protection_off_seconds": off_seconds,
         "sessions": len(sessions),
@@ -354,6 +365,9 @@ def render_text(d: dict) -> str:
     lines.append("          " + _not_masked_line(d))
     lines.append("          " + _ruleset_line(d))
     lines.append("          " + _protection_off_line(d))
+    for p in d.get("pauses", []):
+        end = f"back on {p['end']}, {_duration(p['seconds'])}" if p["end"] else "not back on in this period"
+        lines.append(f"          {p['how'].lower()} {p['start']} · {end}")
     lines.append("          " + _masking_line(d))
     apps_str = " · ".join(
         f"{k} {v}" + (" (bypassed)" if k in d["bypassed_apps"] else "") for k, v in d["by_app"].items()
@@ -840,6 +854,16 @@ def _row_status(t: dict) -> str:
 _STATUS_PILL = {"Masked": "fixed", "Checked · nothing found": "corp", "Sent as-is": "open"}
 
 
+def _duration(seconds: int) -> str:
+    """'2 hours 5 minutes', '15 minutes', 'under a minute' — plain words."""
+    mins = max(0, int(seconds)) // 60
+    if mins < 1:
+        return "under a minute"
+    h, m = divmod(mins, 60)
+    parts = ([f"{h} hour{'s' if h != 1 else ''}"] if h else []) + ([f"{m} minute{'s' if m != 1 else ''}"] if m else [])
+    return " ".join(parts)
+
+
 def _n(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
@@ -959,6 +983,15 @@ def render_html(d: dict) -> str:
     example = ("<table>" + "".join(f"<tr><th style='width:34%'>{e(a)}</th><td>{e(b)}</td></tr>" for a, b in ex_rows)
                + "</table>") if ex_rows else "<p class=h-sub>No record with something hidden in this period yet.</p>"
     notes = _notes(d)
+    pause_rows = "".join(
+        f"<tr><td>{e(p['how'])}</td><td class=num>{e(p['start'])}</td>"
+        f"<td class=num>{e(p['end'] or 'not back on in this period')}</td><td>{e(_duration(p['seconds']) if p['end'] else '—')}</td></tr>"
+        for p in d.get("pauses", []))
+    pause_table = (
+        "<h3>Protection was off</h3><p class=h-sub>You paused or stopped Omna. While it was off, messages went to the AI as they were "
+        "and nothing was hidden. Each time is listed with when it began, when it ended and how long it lasted.</p>"
+        "<table><tr><th>How</th><th>Off from</th><th>Back on</th><th>How long</th></tr>" + pause_rows + "</table>"
+    ) if d.get("pauses") else ""
     callout = (f"<div class=callout><b>Good to know</b>{''.join(f'<p>{e(n)}</p>' for n in notes)}</div>"
                if notes else "")
     chain_ok = p["record_chain_intact"]
@@ -982,7 +1015,7 @@ def render_html(d: dict) -> str:
 <table><tr><th>Kind</th><th>Category</th><th>Fields masked</th><th>Result</th></tr>{catches}</table>
 <h3>Sent as-is</h3><p class=h-sub>When Omna cannot read something, it does not pretend it was checked. Each of these went to the AI as it was, and its record says so.</p>
 <table><tr><th>What</th><th>Times</th><th>Status</th></tr>{unread}</table>
-{callout}</section>
+{pause_table}{callout}</section>
 <section><span class="sec-tag s3">3 · PROVE — THE AUDIT TRAIL</span><h2>The trace — one record, in plain words</h2>
 <p class=h-sub>Every message has a record like this. Records keep counts only, never what you wrote. Each record is linked to the one before it, so a changed or deleted record shows. Check it yourself in Terminal: <code>omna log --verify</code>.</p>
 {example}</section>
@@ -1010,6 +1043,7 @@ def export_dict(d: dict) -> dict:
         "computer": "This Mac",
         "period": {"name": PERIOD_TITLE.get(d["period_days"], f"Last {d['period_days']} days"),
                    "from": d["since"], "to": d["generated"], "shown_as": period_range(d)},
+        "protection_was_off": d.get("pauses", []),
         "summary": {k: p[k] for k in ("messages_checked", "fields_masked", "secrets", "personal_details",
                                       "uploads_protected", "sent_as_is", "record_chain_intact",
                                       "records_on_this_mac")},

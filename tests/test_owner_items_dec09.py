@@ -433,3 +433,25 @@ def test_report_has_the_sample_reports_five_headings():
     assert pos == sorted(pos)
     for old in ("1 · WHAT WAS USED", "2 · WHAT WAS HIDDEN", "3 · THE PROOF"):
         assert old not in page
+
+
+# --- owner 2026-12-12: each pause is listed with when it began, when it ended and how long ------------------
+def test_report_lists_each_pause_with_start_end_and_length():
+    now = datetime.now().astimezone()
+    fmt = "%Y-%m-%dT%H:%M:%S%z"
+    start = now - timedelta(hours=3)
+    end = start + timedelta(hours=2)
+    receipts.append({"note": "protection-paused", "door": "control", "host": "", "ts": start.strftime(fmt)})
+    receipts.append({"note": "protection-resumed", "door": "control", "host": "", "off_seconds": 7200,
+                     "ts": end.strftime(fmt)})
+    still = now - timedelta(minutes=10)
+    receipts.append({"note": "protection-stopped", "door": "control", "host": "", "ts": still.strftime(fmt)})
+    d = report.build(1) if start.date() == now.date() else report.build(7)
+    ps = d["pauses"]
+    assert [p["how"] for p in ps] == ["Paused", "Stopped"]
+    assert ps[0]["seconds"] == 7200 and ps[0]["end"] is not None
+    assert ps[1]["end"] is None                                   # still off: no "back on" time
+    page = report.render_html(d)
+    assert "Protection was off" in page
+    assert start.strftime("%H:%M") in page and end.strftime("%H:%M") in page
+    assert "2 hours" in page and "not back on" in page.lower()
