@@ -106,8 +106,16 @@ def _named_parts(v: str) -> bool:
     return len(parts) >= 2 and any(p in names and p not in _EXTRA_COMMON for p in parts)
 
 
+# AI products: "Claude Duet", "Gemini Diagnose" are product or folder names, not people,
+# even though Claude and Gemini are also first names (owner 2026-[GOV_ID_11]).
+_AI_PRODUCTS = frozenset({"claude", "gemini", "chatgpt", "copilot", "muse", "cursor", "codex", "grok", "perplexity",
+                          "mistral", "deepseek", "llama", "poe", "kimi", "omna", "openai", "anthropic"})
+
+
 def _person(v: str) -> bool:
     if v in _NOT_PEOPLE or code_identifier(v) or "@" in v or "/" in v:
+        return False
+    if v.split()[0].lower() in _AI_PRODUCTS if v.split() else False:
         return False
     if re.fullmatch(r"[A-Za-z][A-Za-z0-9]*(?:[_.\-][A-Za-z0-9]+)+", v) and _named_parts(v):
         return True                                       # a name written as a user name (issue 14 probes)

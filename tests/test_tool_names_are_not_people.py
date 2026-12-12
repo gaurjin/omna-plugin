@@ -59,3 +59,11 @@ def test_only_the_first_word_of_a_tool_name_caught_is_still_dropped():
 @pytest.mark.parametrize("v", ["JohnSmith", "JOHN_SMITH", "MariaLopez"])
 def test_a_name_written_as_one_camel_word_still_spreads(v):
     assert shape.fits("PERSON", v) and not shape.junk("PERSON", v)
+
+
+def test_an_ai_product_name_followed_by_a_word_is_not_a_person():
+    # owner 2026-[GOV_ID_11]: the folder "Claude Duet" was hidden as a person ("Claude" is also a first name)
+    from omna_plugin import shape
+    for v in ("Claude Duet", "Claude Code", "Gemini Diagnose", "Muse Pro", "Cursor Tab", "Copilot Chat", "Grok Imagine"):
+        assert not shape.fits("PERSON", v), v
+    assert shape.fits("PERSON", "Claudia Smith")              # a real name is still a name
