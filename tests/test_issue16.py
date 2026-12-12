@@ -5,11 +5,22 @@ and secrets in file contents stay masked. The catches below are what the
 compact model really returned (omna-pii-mask 0.2.31, issue16_replay.py)."""
 
 import contextvars
+import os
 
 import pytest
 
 from omna_plugin import engine
 from test_engine import _catches, home  # noqa: F401
+
+
+@pytest.fixture(autouse=True)
+def _first_names_everywhere(monkeypatch):
+    """engine._first_names() reads macOS's /usr/share/dict/propernames. Linux has
+    no such file, so on Linux CI these checks ran with no first names at all.
+    Give them a few of the names macOS lists, so the tests mean the same thing
+    on every machine. On a Mac the real file is used, as before."""
+    if not os.path.exists("/usr/share/dict/propernames"):
+        monkeypatch.setattr(engine, "_NAMES", frozenset({"maria", "john", "jane", "priya"}))
 
 TASK = "/private/tmp/claude-501/-Users-gaurav-Developer-Omna-Labs/6d55023e-1d9b-4707-bc38-af202edb1b8f/tasks/biofelb1k.output"
 PAD = "/private/tmp/claude-501/s/460636986017/scratchpad"

@@ -1,0 +1,33 @@
+name: Tests
+
+# Runs the test suite on every pull request and on pushes to main.
+# Uses pull_request (not pull_request_target) and no secrets, so a PR from a
+# fork can never read anything private.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: pytest (Linux, Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OMNA_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Install
+        run: |
+          uv venv -p 3.12 .venv
+          uv pip install -p .venv/bin/python -e '.[dev]'
+      - name: Run tests
+        run: .venv/bin/pytest -q

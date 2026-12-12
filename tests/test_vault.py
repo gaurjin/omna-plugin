@@ -137,6 +137,8 @@ def test_no_keychain_in_this_home_folder_means_no_keychain_calls(tmp_path, monke
     from pathlib import Path
     monkeypatch.delenv("OMNA_REGISTRY_ENCRYPTION", raising=False)
     monkeypatch.setattr(vault.sys, "platform", "darwin")
+    # Pretend `security` exists so this also runs on Linux CI (it is never called here).
+    monkeypatch.setattr(vault.shutil, "which", lambda name: "/usr/bin/" + name)
     monkeypatch.setattr(Path, "home", staticmethod(lambda: tmp_path))
     calls = []
     monkeypatch.setattr(vault.subprocess, "run", lambda *a, **k: calls.append(a) or (_ for _ in ()).throw(AssertionError("security was called")))
@@ -156,6 +158,7 @@ def test_only_a_login_keychain_counts(tmp_path, monkeypatch):
     from pathlib import Path
     monkeypatch.delenv("OMNA_REGISTRY_ENCRYPTION", raising=False)
     monkeypatch.setattr(vault.sys, "platform", "darwin")
+    monkeypatch.setattr(vault.shutil, "which", lambda name: "/usr/bin/" + name)   # runs on Linux CI too
     kc = tmp_path / "Library" / "Keychains"
     kc.mkdir(parents=True)
     (kc / "metadata.keychain-db").write_bytes(b"x")

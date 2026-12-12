@@ -32,7 +32,7 @@ brew tap gaurjin/omna https://github.com/gaurjin/omna-plugin
 brew install --cask omna
 ```
 
-यह एक single self-contained binary इंस्टॉल करता है — Python, हर dependency और masking engine अंदर ही baked — जो हमारी Developer ID से signed है और Apple द्वारा notarized है। दो commands इसलिए, क्योंकि recipe अलग tap के बजाय इसी repo में रहती है; कारण [docs/homebrew.md](docs/homebrew.md) में हैं, और signature खुद जाँचने का तरीका [docs/signing.md](docs/signing.md) में।
+यह एक single self-contained binary इंस्टॉल करता है — Python, हर dependency और masking engine अंदर ही baked — जो हमारी Developer ID से signed है और Apple द्वारा notarized है। दो commands इसलिए, क्योंकि recipe अलग tap के बजाय इसी repo में रहती है; कारण [docs/homebrew.md](homebrew.md) में हैं, और signature खुद जाँचने का तरीका [docs/signing.md](signing.md) में।
 
 `brew uninstall` से **पहले** `omna uninstall` चलाएँ — Homebrew आपके Keychain में रखी Omna की encryption keys नहीं हटा सकता, और `omna uninstall` उन्हें हटाता है।
 

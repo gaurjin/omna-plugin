@@ -1,6 +1,10 @@
-> **Omna Open Source Week is live (Dec 6-13, 2026): 40 good first issues, Rs 9,000 in prizes for merged PRs. Start here: https://github.com/gaurjin/omna-plugin/issues/46**
+> **Omna Open Source Week (Dec 6-13, 2026) ends with Mission Weekend, Dec 11-13: good first issues are open, and merged PRs are in the running for Rs 9,000 in prizes. New here? Read [CONTRIBUTING.md](CONTRIBUTING.md), then pick an issue from https://github.com/gaurjin/omna-plugin/issues/46**
 
 # Omna — Mask it. Prove it.
+
+[![Tests](https://github.com/gaurjin/omna-plugin/actions/workflows/tests.yml/badge.svg)](https://github.com/gaurjin/omna-plugin/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/omna-plugin)](https://pypi.org/project/omna-plugin/)
 
 **The privacy and proof layer for AI — for people and agents.**
 
@@ -38,12 +42,12 @@ like `[EMAIL_1]` until you turn it on. Then real values come back in browsers, d
   came. Covered and tested live: claude.ai, the Claude desktop app, Claude Code, chatgpt.com, the ChatGPT
   desktop app, Codex, gemini.google.com, Antigravity CLI and grok.com.
 - **Nothing you type is sent to Omna.** Your requests go only to the provider you were already using.
-  Omna counts installs, uninstalls and, once a day, how many of each kind of value were hidden (a random id + version + counts, never the text — [details](#what-omna-sends-and-to-whom)).
+  Omna counts installs, uninstalls and, once a day, how many of each kind of value were hidden (a random id + version + counts, never the text — [details](#what-omna-sends-and-to-whom); off with `OMNA_NO_TELEMETRY=1`).
   A local receipt log (no values, hash-chained) shows what was caught — Omna for Chrome's too.
 - **16 ms** to mask a 68 KB request — measured, not estimated, on an M5 MacBook Air, and it is on top of a
   call that already takes seconds. You will not feel it. ([How it was measured](#speed).)
 
-Same compiled engine as Omna for Chrome and the `omna` Python library.
+Same compiled engine as Omna for Chrome and the `omna` Python library. New to Omna? Read the [FAQ](docs/faq.md).
 
 ## Install (macOS Apple Silicon, Linux x86_64/aarch64)
 
@@ -93,6 +97,7 @@ baked in — signed with our Developer ID and notarized by Apple. Two commands r
 because the recipe lives in this repo instead of a separate tap; see
 [docs/homebrew.md](docs/homebrew.md) for why, and [docs/signing.md](docs/signing.md) for how to
 verify the signature yourself.
+For a step-by-step check of a Homebrew install, see [docs/homebrew-verify.md](docs/homebrew-verify.md).
 
 Run `omna uninstall` **before** `brew uninstall` — Homebrew cannot undo Omna's Mac proxy setting,
 certificate and Claude Code settings, and `omna uninstall` does. It also deletes the record file and
@@ -207,7 +212,9 @@ omna log --verify
 | `omna mask [TEXT or -]` | Mask a string or stdin. |
 | `omna style [tokens\|realistic]` | How a masked value is written: a numbered token (the default, every door) or a realistic fake value (your browser only — refused for anything that writes files). Prints what changed and which doors it affects. |
 | `omna allow VALUE` | **Never hide**: leave this exact word or value visible from now on (a false alarm). Same list as Never hide in the menu bar and Omna for Chrome. Worked example: [docs/allow-false-positive.md](docs/allow-false-positive.md). |
-| `omna mask-always VALUE` | **Always mask**: hide this word or value every time, any capitalisation (a client or project name). Same list as Always mask in the menu bar and Omna for Chrome. |
+| `omna mask-always VALUE [--label NAME]` | Always mask this value (a client or project name). The stand-in uses the label: `--label CLIENT` gives `[CLIENT_1]` (default `CLIENT`; capital letters and `_` only). `VALUE` needs at least 2 characters. |
+| `omna tls [strict\|default\|pin HOST\|unpin HOST]` | How Omna verifies the AI provider on the way out. With no argument it shows the current mode and pinned hosts. `strict` checks providers against the certifi bundle instead of this machine's trust store. `pin HOST` shows the live keys; add `--save` to store them (a pinned host stops working if its certificate rotates). |
+| `omna version` | Print the plugin and engine versions. |
 | `omna forget` | Wipe the token registry and its encryption key (personal-data tokens renumber; a secret's stand-in number is never reused, even after this). |
 | `omna crash [--show N] [--send] [--clear]` | What broke on this machine. Masked by Omna's own engine before it is written to disk, and **never sent anywhere** — `--send` opens a GitHub issue pre-filled with the report you just read, and you submit it or close the tab. |
 | `omna verify-model` | Re-hash both on-device smart models and compare every file to the hash this engine was built against. Does the full check every time, never a cached answer. |
@@ -277,6 +284,14 @@ The proxy relays the stream as it arrives (pings included), forwards `anthropic-
 ### Glossary
 
 - **Allowlist:** A list of exact values that are never masked. An allowlist pattern never spares a secret — only an entry naming one exact value does (for example via `omna allow`) — and an allowed value is still written to the receipts.
+*Fingerprint:* A short label Omna makes from something bigger (a value it masked, or your ruleset.json file) so it can tell whether it has seen that exact thing before without keeping the thing itself. The same secret gets the same fingerprint in every request, record and scan, which is how omna report counts different values without storing any of them; the label is keyed to your computer, so it differs on someone else's. Example: the made-up secret sk-fake-example-key always gets the fingerprint 9f2c1a04b7de6538, and changing one character changes the fingerprint.
+
+### Sample rulesets
+
+| Sample | Best for | Masked | Passed through (`mask_off` / `allowlist`) |
+|---|---|---|---|
+| [`examples/ruleset-fintech-strict.json`](examples/ruleset-fintech-strict.json) | Fintech teams, client data, production setups | Secrets, bare `sk-` keys, all PII (`PERSON`, `EMAIL`, `PHONE`, `ADDRESS`, `GOV_ID`, `FINANCIAL`, `HEALTH`, `EMPLOYMENT`, `DIGITAL`, `BIRTH`), bank accounts, IFSC, IPv6, loopback | None (empty `allowlist` and `mask_off`) |
+| [`examples/ruleset-solo-relaxed.json`](examples/ruleset-solo-relaxed.json) | Solo developers on personal/local projects (**do not copy into team or production setups**) | Secrets (API keys, tokens, passwords), bare `sk-` keys, `FINANCIAL` (cards/bank/IBAN/UPI), `GOV_ID`, `HEALTH`, `EMPLOYMENT` | `PERSON`, `EMAIL`, `PHONE`, `ADDRESS`, `DIGITAL`, `BIRTH`, plus `127.0.0.1`, `::1`, `localhost`, `*@example.com` |
 
 ### What Omna sends, and to whom
 
@@ -326,7 +341,8 @@ instead of quietly handing back changed mappings.
 ## Company reports, without a server
 
 A company with 100 laptops does not want 100 separate reports, and Omna does not
-want their prompts. So the rollup is done with files, not a backend:
+want their prompts. So the rollup is done with files, not a backend. Step by step, with
+example output: [Read your first Omna report](docs/report.md).
 
 1. IT tags each machine at install time (or later with `omna enroll`):
    `curl -fsSL https://omna.dev/cli/install.sh | sh -s -- --org "Acme Inc" --dept engineering`
@@ -573,6 +589,8 @@ upload is refused, never sent.
   (no reply, nothing sent): it cannot be masked today. Use gemini.google.com in a browser.
 - Antigravity CLI (`agy`) goes through Omna only when it is started with `HTTPS_PROXY=http://127.0.0.1:7789`;
   `omna init` does not set that up yet.
+- Gemini CLI: you can point it at Omna with `GOOGLE_GEMINI_BASE_URL`, but Gemini requests are not masked
+  end to end yet. Setup and limits: [docs/gemini-cli.md](docs/gemini-cli.md).
 - A tool's own cloud features (for example Cursor tab-completion) never pass through a local proxy.
 - Model thinking blocks are passed through untouched in both directions (the API requires it), so a name the
   model mentions inside its thinking shows as a token there.
@@ -595,9 +613,10 @@ built from these receipts, per-machine coverage, and org-wide rulesets. See a sa
 ## Development
 
 ```sh
-uv venv .venv && uv pip install -p .venv/bin/python -e '.[dev]'
+uv venv -p 3.12 .venv && uv pip install -p .venv/bin/python -e '.[dev]'
 .venv/bin/pytest -q          # 1841 tests (fake upstream, no network)
 .venv/bin/omna start          # foreground, then: ANTHROPIC_BASE_URL=http://127.0.0.1:7788 claude
 ```
 
 MIT for this shell. The engine wheel (`omna-pii-mask`) is binary-only.
+Want to help? [CONTRIBUTING.md](CONTRIBUTING.md) has the full setup and what you can change.

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/gaurjin/omna-plugin/discussions
+    about: Ask how something works or suggest an idea here.
+  - name: Security problem
+    url: https://github.com/gaurjin/omna-plugin/blob/main/SECURITY.md
+    about: Please report security issues privately, not in a public issue.

@@ -6,4 +6,20 @@ Omna runs as a small local proxy on your own machine (`127.0.0.1`, port 7788), a
 
 ## What happens while masking is paused?
 
-Omna keeps running but masking is disabled, so secrets and personal data are NOT masked before being sent to the AI. The AI may see the raw values. Pausing is temporary — masking resumes when you unpause. While paused, a `paused.json` file is created (permissions 0600) to record when the pause started.
+Omna keeps running but masking is disabled, so secrets and personal data are NOT masked before being sent to the AI. The AI may see the raw values. Pausing is temporary — masking resumes when you unpause (or automatically after 15 minutes). While paused, a `paused.json` file is created (permissions 0600) to record when the pause started.
+
+## What exactly gets masked?
+
+Fast masking catches 257 kinds of secrets (API keys, tokens, passwords), emails, phone numbers, card and bank numbers, government IDs (including Indian Aadhaar, PAN, GSTIN, UPI IDs, and US SSNs), and full names from public lists, while smart masking also detects names and addresses written in sentences. Supported text, code, `.docx`, `.xlsx`, `.odt`, `.ods`, and `.rtf` attachments are masked inside the file, and on macOS images and PDFs have sensitive lines or pages blacked out. See [What is covered](../README.md#what-is-covered) and [Where masking stops](../README.md#where-masking-stops).
+
+## Does Omna work on Windows?
+
+Not natively yet — there is no native Windows engine wheel in v1, so Omna currently supports macOS (Apple Silicon) and Linux (`x86_64`/`aarch64`). On Windows, you can run Omna inside **WSL** (Windows Subsystem for Linux) for CLI and SDK workflows. See [Install](../README.md#install-macos-apple-silicon-linux-x86_64aarch64) and [Honest limits (v1)](../README.md#honest-limits-v1).
+
+## Where are mappings and secrets stored, and how are they protected?
+
+Secrets live strictly in the running proxy's memory and are never written to disk. Reversible personal-data mappings are stored locally in `~/.omna/registry.json` (sealed with AES-256-GCM using a key in macOS Keychain when available) for the current session only, and deleted when you quit Omna or run `omna forget`. See [What is stored on your machine](../README.md#what-is-stored-on-your-machine) and [Where the real values live, and what protects them](../README.md#where-the-real-values-live-and-what-protects-them).
+
+## Why do secret tokens like `[SECRET_AWS_KEY_1]` stay inside agent tool calls?
+
+By default, Omna restores real secrets only in the text replies you read — not inside commands an agent runs or files it writes — so a prompt-injected web page or file cannot trick the model into leaking your real key. Reference environment variables (such as `$GITHUB_TOKEN`) in commands, or opt in with `omna tool-calls secrets on` if you accept the risk. See [Omna — Mask it. Prove it.](../README.md#omna--mask-it-prove-it) and [Commands](../README.md#commands).
