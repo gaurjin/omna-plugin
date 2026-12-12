@@ -111,6 +111,43 @@ class MaskedBody:
 WHOLE_FILE_KINDS = frozenset({"pdf", "old-office", "image", "pptx"})
 
 
+
+_BOMS = ((b"\xff\xfe", "utf-16-le"), (b"\xfe\xff", "utf-16-be"))
+_CONTROL = re.compile("[\x00-\x08\x0b\x0e-\x1f\x7f]")
+
+
+def _legacy_text(data: bytes) -> tuple[str, bytes, str] | None:
+    """Text that is not UTF-8, as (the text, byte-order mark, codec to write it back): UTF-16
+    that starts with its byte-order mark, or Windows-1252 (no zero bytes, not
+    valid UTF-8, every byte a letter). None for anything else — binary data
+    included: a control character in the "text" means it was not text."""
+    for bom, codec in _BOMS:
+        if data.startswith(bom) and data[2:4] != b"\x00\x00" and len(data) % 2 == 0:
+            try:
+                text = data[2:].decode(codec)
+            except UnicodeDecodeError:
+                return None
+            if _CONTROL.search(text):
+                return None
+            return text, bom, codec
+        if data.startswith(bom):
+            return None
+    if b"\x00" in data:
+        return None
+    try:
+        data.decode("utf-8")
+        return None                      # plain UTF-8: the usual path
+    except UnicodeDecodeError:
+        pass
+    try:
+        text = data.decode("cp1252")
+    except UnicodeDecodeError:
+        return None
+    if _CONTROL.search(text):
+        return None
+    return text, b"", "cp1252"
+
+
 def add_not_masked(stats: MaskStats, *kinds: str) -> None:
     """Name something that went out unread, once each, in first-seen order."""
     have = [k for k in stats.not_masked.split(",") if k]
@@ -594,12 +631,25 @@ class Pipeline:
             return data, MaskStats(not_masked="zip")       # a zip, or an Office file too damaged to open
         if data.startswith((b"\x1f\x8b", b"BZh", b"\xfd7zXZ\x00", b"7z\xbc\xaf\x27\x1c", b"Rar!", b"\x28\xb5\x2f\xfd")):
             return data, MaskStats(not_masked="compressed")
+        legacy = _legacy_text(data)
+        if legacy is not None:
+            # Text saved by Windows (Excel's "CSV" is Windows-1252, its "Unicode
+            # Text" is UTF-16): read, masked, and written back the way it came.
+            text, bom, codec = legacy
+            masked, stats = self.mask_text(text, style)
+            try:
+                out = bom + masked.encode(codec)
+            except UnicodeEncodeError:
+                return data, MaskStats(not_masked="unknown")
+            if same_size and len(out) < len(data):
+                out += (" " * ((len(data) - len(out)) // len(" ".encode(codec)))).encode(codec)
+            return out, stats
         if b"\x00" in data:
             return data, MaskStats(not_masked="unknown")   # not text: nothing Omna can read
         try:
             text = data.decode("utf-8")
         except UnicodeDecodeError:
-            return data, MaskStats(not_masked="unknown")   # text in another encoding, or binary
+            return data, MaskStats(not_masked="unknown")   # binary, or text in an encoding Omna does not know
         masked, stats = self.mask_text(text, style)
         return masked.encode("utf-8"), stats
 

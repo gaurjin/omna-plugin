@@ -55,8 +55,8 @@ def _zip(members: dict[str, bytes]) -> bytes:
     (_zip({"notes.txt": f"key {TOKEN}".encode()}), "zip"),
     (gzip.compress(f"key {TOKEN}".encode()), "compressed"),
     (b"\x00\x01binary " + TOKEN.encode(), "unknown"),
-    (f"caf\xe9 {TOKEN}".encode("latin-1"), "unknown"),
-    (f"key {TOKEN}".encode("utf-16"), "unknown"),
+    (b"\x81\x8d\x8f\x90\x9d caf\xe9 " + TOKEN.encode(), "unknown"),   # bytes Windows-1252 has no letter for
+    (f"key {TOKEN}".encode("utf-16-le"), "unknown"),                    # UTF-16 with no byte-order mark: not told apart from binary
 ])
 def test_a_file_omna_cannot_read_goes_as_it_is_and_is_named(pipe, data, word):
     out, st = pipe.mask_file(data, "application/octet-stream")

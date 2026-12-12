@@ -115,7 +115,17 @@ _UNMASKABLE_MAGIC = (
     (b"%PDF-", "pdf"),
     (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "old-office"),   # .doc / .xls / .ppt (binary)
     (b"\x89PNG\r\n\x1a\n", "image"), (b"\xff\xd8\xff", "image"), (b"GIF8", "image"),
+    (b"II*\x00", "image"), (b"MM\x00*", "image"),                  # TIFF (little / big endian)
+    (b"\x00\x00\x01\x00", "image"),                                # ICO
 )
+_BMP_DIB_SIZES = (12, 40, 52, 56, 64, 108, 124)     # the header sizes a real BMP has
+
+
+def _is_bmp(data: bytes) -> bool:
+    """"BM" alone is two letters a text file can start with ("BMW parts list"):
+    a real BMP also has four zero bytes at 6 and a known header size at 14."""
+    return (data[:2] == b"BM" and len(data) >= 18 and data[6:10] == b"\x00\x00\x00\x00"
+            and struct.unpack("<I", data[14:18])[0] in _BMP_DIB_SIZES)
 
 
 def unmaskable_kind(data: bytes) -> str:
@@ -125,7 +135,8 @@ def unmaskable_kind(data: bytes) -> str:
     for magic, name in _UNMASKABLE_MAGIC:
         if data.startswith(magic):
             return name
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP" or data[4:12] in (b"ftypheic", b"ftypheix", b"ftypmif1"):
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP" or _is_bmp(data) or data[4:12] in (
+            b"ftypheic", b"ftypheix", b"ftypmif1", b"ftypheif", b"ftypavif", b"ftypavis", b"ftypmsf1"):
         return "image"
     if data.startswith(b"PK\x03\x04"):
         try:
@@ -151,10 +162,14 @@ def unmaskable_kind(data: bytes) -> str:
 # the file goes with them as they are — and the receipt must say so. Owner
 # decision: never block, always leave a report line.
 _PICTURE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".emf", ".wmf", ".webp", ".heic", ".svg")
-_TEXT_PART_EXT = (".xml", ".rels", ".vml", ".txt", ".json", ".csv")
+_TEXT_PART_EXT = (".xml", ".rels", ".vml", ".txt", ".json", ".csv", ".rdf")
 _STRIP_RE = re.compile(r"<[^>]*>")
 _ATTR_RE = re.compile(r"""=\s*(?:"([^"]{6,})"|'([^']{6,})')""")
 _SCHEMA_ATTR_RE = re.compile(r"^(?:https?://(?:schemas\.|purl\.|www\.w3\.org)|urn:schemas)")
+# Omna's own stand-ins (a name in square brackets ending in a number, or "REDACTED:" and a name):
+# a value it already hid. "API key:" followed by one still reads as a key to the rules; it is
+# not one left behind.
+_STAND_IN_RE = re.compile(r"\[(?:REDACTED:[A-Z0-9_]+|[A-Z][A-Z0-9_]*?_\d+)\]")
 _HIDDEN_SCAN_CHARS = 20_000_000     # scanned for left-over values; beyond this the note says "not checked"
 
 
@@ -164,6 +179,18 @@ def _left_over_text(xml: str) -> str:
     attrs = [a or b for a, b in _ATTR_RE.findall(xml)]
     attrs = [html.unescape(a) for a in attrs if not _SCHEMA_ATTR_RE.match(a)]
     return html.unescape(_STRIP_RE.sub("\n", xml)) + "\n" + "\n".join(attrs)
+
+
+def _left_behind(text: str, detect: Callable[[str], list]) -> bool:
+    """A value found in ``text`` that Omna did not hide. A find that holds one
+    of Omna's own stand-ins is a value it already hid (the words
+    "API key:" before a stand-in still read as a key to the rules)."""
+    raw = text.encode("utf-8")
+    for hit in detect(text):
+        a, b = hit.get("start"), hit.get("end")
+        if not (isinstance(a, int) and isinstance(b, int)) or not _STAND_IN_RE.search(raw[a:b].decode("utf-8", "ignore")):
+            return True
+    return False
 
 
 def not_read(data: bytes, detect: Callable[[str], list]) -> list[str]:
@@ -211,7 +238,7 @@ def not_read(data: bytes, detect: Callable[[str], list]) -> list[str]:
                     continue
                 for i in range(0, len(text), _BATCH_CHARS):
                     # Overlap, so a value cut by the batch edge is still seen.
-                    if detect(text[max(0, i - 200):i + _BATCH_CHARS]):
+                    if _left_behind(text[max(0, i - 200):i + _BATCH_CHARS], detect):
                         out.append("office-hidden")
                         break
     except (zipfile.BadZipFile, zipfile.LargeZipFile, ValueError, KeyError, OSError, EOFError, NotImplementedError):
@@ -502,6 +529,38 @@ def _write_zip(infos: list[zipfile.ZipInfo], raw: dict[str, bytes], changed: dic
     return out.getvalue()
 
 
+# The small first-page picture Word, Excel and LibreOffice keep inside the file
+# (docProps/thumbnail.jpeg, Thumbnails/thumbnail.png). It is a picture of the
+# page as the person wrote it, so after the text is masked it would still show
+# every original value. It is only a preview: the file opens without it.
+_PREVIEW_PART_RE = re.compile(r"^(?:docProps/thumbnail|Thumbnails/thumbnail)\.\w+$", re.I)
+_PREVIEW_REL_RE = re.compile(r"<Relationship\b[^>]*?/>")
+_PREVIEW_ENTRY_RE = re.compile(r"<manifest:file-entry\b[^>]*?manifest:full-path=\"Thumbnails/(?:thumbnail\.\w+)?\"[^>]*?/>\s*", re.I)
+
+
+def _drop_previews(zin: zipfile.ZipFile, infos: list[zipfile.ZipInfo], changed: dict[str, bytes]) -> set[str]:
+    """Names of the preview pictures to leave out of a file whose text was
+    masked; the lines that point at them (the package's relationship, the
+    OpenDocument manifest entry) are taken out of ``changed`` as well."""
+    gone = {i.filename for i in infos if _PREVIEW_PART_RE.match(i.filename)}
+    if not gone:
+        return gone
+    for name, pattern in (("_rels/.rels", _PREVIEW_REL_RE), ("META-INF/manifest.xml", _PREVIEW_ENTRY_RE)):
+        if name not in {i.filename for i in infos}:
+            continue
+        try:
+            xml = (changed.get(name) or zin.read(name)).decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        if name == "_rels/.rels":
+            out = _PREVIEW_REL_RE.sub(lambda m: "" if "thumbnail" in m.group(0).lower() else m.group(0), xml)
+        else:
+            out = pattern.sub("", xml)
+        if out != xml:
+            changed[name] = out.encode("utf-8")
+    return gone
+
+
 class SizeChanged(Exception):
     """The masked file cannot be made exactly the original size."""
 
@@ -550,6 +609,8 @@ def mask_office(data: bytes, mask: Mask, _depth: int = 0, same_size: bool = Fals
                 changed[name] = out.encode("utf-8")
         if not changed:
             return data
+        dropped = _drop_previews(zin, infos, changed)
+        infos = [i for i in infos if i.filename not in dropped]
 
         # Read every part once: ZipFile.writestr updates the ZipInfo it is
         # given (offsets, sizes), so the originals are copied for each write

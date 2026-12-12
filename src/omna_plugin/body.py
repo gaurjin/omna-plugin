@@ -17,7 +17,7 @@ import binascii
 import contextvars
 import re
 
-from . import receipts, sites
+from . import office, receipts, sites
 from . import smart as smart_models
 from .engine import MaskingSession, MaskResult, sending_site
 from .engine import learn_names as engine_learn_names
@@ -156,16 +156,39 @@ def _as_text(raw: bytes) -> str | None:
 _SHORT_PAYLOAD = 8192
 
 
-def _packed(prefix: str, payload: str, media: str, visit):
-    """``payload`` claims to be base64. (replacement, receipt word or None):
+def _office_file(raw: bytes, visit, detect):
+    """A Word, Excel or OpenDocument file sent as base64: (the masked file,
+    what was left unread) — the same masking and the same receipt words as the
+    file uploaded the usual way (``Pipeline._mask_file``). None when it is not
+    such a file. A file that cannot be opened (a password, damage) goes as it
+    is and is named by its kind."""
+    doc = office.kind(raw)
+    if doc is None:
+        return None
+    out = office.mask_office(raw, visit)
+    if out is None:
+        return raw, [doc]
+    return out, office.not_read(out, detect)
+
+
+def _packed(prefix: str, payload: str, media: str, visit, detect=None):
+    """``payload`` claims to be base64. (replacement, receipt word(s) or None):
 
     * not base64 at all  -> it is readable text: masked as text;
     * base64 of text     -> decoded, masked, packed again (byte-identical
                             when nothing in it needed masking);
+    * base64 of a Word / Excel / OpenDocument file -> masked inside, stays that file;
     * base64 of bytes    -> left exactly as it is, and named in the receipt."""
     raw = _b64_bytes(payload)
     if raw is None:
         return prefix + visit(payload), None
+    if detect is not None:
+        office_file = _office_file(raw, visit, detect)
+        if office_file is not None:
+            out, unread = office_file
+            if out == raw:
+                return prefix + payload, unread or None
+            return prefix + base64.b64encode(out).decode("ascii"), unread or None
     text = _as_text(raw)
     if text is None:
         if len(payload) <= _SHORT_PAYLOAD:
@@ -208,7 +231,7 @@ def _text_in_data_url(value: str, visit) -> str | None:
     return prefix + base64.b64encode(masked.encode("utf-8")).decode("ascii")
 
 
-def _media(parent: dict | None, key: str | None, value: str, visit):
+def _media(parent: dict | None, key: str | None, value: str, visit, detect=None):
     """A value in a place that carries a FILE (a picture, a PDF, a file as
     base64 or a ``data:`` address). Returns (replacement, receipt word or None).
 
@@ -224,11 +247,11 @@ def _media(parent: dict | None, key: str | None, value: str, visit):
         media, prefix, payload = (m[1] or "text/plain"), _data_prefix(m, visit), value[m.end():]
         if not m[3]:
             return prefix + visit(payload), None          # "data:text/plain,the text itself"
-        return _packed(prefix, payload, media, visit)
+        return _packed(prefix, payload, media, visit, detect)
     media = str((parent or {}).get("media_type") or (parent or {}).get("mime_type") or "")
     if not media and key in ("image_url", "b64_json"):
         media = "image/"
-    return _packed("", value, media, visit)
+    return _packed("", value, media, visit, detect)
 
 
 _MEDIA_KEYS = frozenset({"data", "url", "image_url", "b64_json", "file_data"})
@@ -727,10 +750,16 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
 
     not_read: list[str] = []
 
+    def detect(text: str) -> list[dict]:
+        """Where the values are, without minting stand-ins (what a file sent as
+        base64 still holds in places Omna does not rewrite)."""
+        return smart_models.detect(text, session.smart, session._ruleset_arg())
+
     def media(parent: dict | None, key: str | None, value: str) -> str:
-        out, word = _media(parent, key, value, lambda text: fn(text, key))
-        if word and word not in not_read:
-            not_read.append(word)
+        out, word = _media(parent, key, value, lambda text: fn(text, key), detect)
+        for w in ([word] if isinstance(word, str) else word or []):
+            if w not in not_read:
+                not_read.append(w)
         return out
 
     obj, put_back, unsure = _app_parts(obj)
