@@ -210,3 +210,16 @@ def test_two_numbers_that_are_each_others_reverse_get_two_stand_ins():
     b = s.mask_text("SSN 999990912").masked.split()[-1]
     assert a != b
     assert s.lookup(a) == "219099999" and s.lookup(b) == "999990912"
+
+
+def test_the_same_email_or_always_mask_word_in_other_capitals_keeps_one_stand_in():
+    # Outside review (B19): one email written in two kinds of capitals got two stand-ins, so the AI
+    # saw two people. FAILED before the fix, passes after.
+    from omna_plugin.engine import MaskingSession
+    s = MaskingSession()
+    s.forget()
+    at = chr(64)
+    out = s.mask_text("write to bob.ross" + at + "Example.com and BOB.ROSS" + at + "EXAMPLE.COM").masked
+    toks = [w for w in out.replace(".", " ").split() if w.startswith("[")]
+    assert len(toks) == 2 and toks[0] == toks[1], out
+    assert s.lookup(toks[0]) == "bob.ross" + at + "Example.com"

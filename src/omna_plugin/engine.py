@@ -120,6 +120,10 @@ _ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_.\- ]{0,63}?\s*[:=]\s*)(\S.*)$",
 DEFAULT_ALLOWLIST = [r"127\.0\.0\.1", r"0\.0\.0\.0", r"::1", r"localhost"]
 
 
+# Kinds where capitals never make a different value: an email address, an "Always mask" word.
+_ANY_CASE = frozenset({"EMAIL", "CUSTOM"})
+
+
 @dataclass
 class MaskResult:
     masked: str
@@ -492,6 +496,19 @@ class MaskingSession:
         os.replace(tmp, self._registry_file)
         self._stamp = self._stamp_now()
 
+    def _same_value_any_case(self, kind: str, value: str) -> str:
+        """The spelling already in the list when only the capitals differ, so one
+        email (or one "Always mask" word) keeps ONE stand-in and the AI does not
+        see two people or two clients (outside review, B19)."""
+        if f"{kind}\x00{value}" in self._value_to_token:
+            return value
+        want = value.casefold()
+        for key in self._value_to_token:
+            k, v = key.split("\x00", 1)
+            if k == kind and v.casefold() == want:
+                return v
+        return value
+
     def _stable_token(self, kind: str, value: str) -> str:
         key = f"{kind}\x00{value}"
         tok = self._value_to_token.get(key)
@@ -842,6 +859,8 @@ class MaskingSession:
                 if TOKEN_RE.fullmatch(tok):
                     labels.append(tok[1:-1])
             else:
+                if sp.get("entity") in _ANY_CASE:
+                    core = self._same_value_any_case(kind, core)
                 label = self._stable_token(kind, core)
                 self._real_values.add(core)
                 labels.append(label[1:-1])
