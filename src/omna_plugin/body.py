@@ -20,6 +20,7 @@ import re
 from . import receipts, sites
 from . import smart as smart_models
 from .engine import MaskingSession, MaskResult, sending_site
+from .engine import learn_names as engine_learn_names
 from .style import TOKENS
 
 # WHERE a field is skipped matters (security review 2026-11-11, finding 4).
@@ -324,6 +325,10 @@ _in_call_results: contextvars.ContextVar[bool] = contextvars.ContextVar("omna_in
 
 # Set while the walker is inside a field that holds the person's own text on
 # a chat website (``sites.Site.person_text``).
+# True while walking text the person put in the chat box (a user message) —
+# the only text a smart-model name guess may be remembered from. Tool results,
+# the AI's own calls, the system prompt and the tool list never teach Omna.
+_typed: contextvars.ContextVar[bool] = contextvars.ContextVar("omna_typed", default=False)
 _in_person_text: contextvars.ContextVar[bool] = contextvars.ContextVar("omna_in_person_text", default=False)
 
 
@@ -364,6 +369,22 @@ def _walk(obj, visit, mode: str = _MSG, key: str | None = None, depth: int = 0, 
             finally:
                 _in_call_results.reset(res)
         out = {}
+        role = obj.get("role")
+        t_tok = None
+        if role == "user":
+            t_tok = _typed.set(True)
+        elif here or role in ("assistant", "system", "tool", "developer") or obj.get("type") == "tool_result":
+            t_tok = _typed.set(False)
+        try:
+            return _walk_dict(obj, out, visit, mode, key, depth, here, media, person)
+        finally:
+            if t_tok is not None:
+                _typed.reset(t_tok)
+    return obj
+
+
+def _walk_dict(obj, out, visit, mode, key, depth, here, media, person):
+    if True:
         for k, v in obj.items():
             if _skip(obj, k, v, mode, depth):
                 out[k] = media(obj, k, v) if media is not None and k in _MEDIA_KEYS and isinstance(v, str) and v else v
@@ -376,7 +397,6 @@ def _walk(obj, visit, mode: str = _MSG, key: str | None = None, depth: int = 0, 
                     if tok is not None:
                         _in_person_text.reset(tok)
         return out
-    return obj
 
 
 # Claude Code's billing line: a system block of its own, exactly
@@ -672,7 +692,8 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
             with smart_models.rules_only():
                 r = _merged(k, session.mask_text(k.masked, style=style, only=only))
         else:
-            r = mask_text(s, only)
+            with engine_learn_names(_typed.get() or _in_person_text.get()):
+                r = mask_text(s, only)
         masked = r.masked
         if r.masked == s and key and _CRED_KEY.search(key) and s and not any(ch.isspace() for ch in s):
             # {"password": "S3cure-Horse-Battery-99"}: each value is masked on

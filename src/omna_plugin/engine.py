@@ -149,6 +149,22 @@ class MaskResult:
     always_masked: int = 0
 
 
+# Owner 2026-12-12: a name the smart model GUESSES in text the person did not
+# type (a tool result, the AI's own tool call, the system prompt, the tool
+# list) is hidden where it is caught but never remembered for hiding
+# elsewhere. Default True: every other door behaves as before.
+LEARN_NAMES: contextvars.ContextVar[bool] = contextvars.ContextVar("omna_learn_names", default=True)
+
+
+@contextlib.contextmanager
+def learn_names(on: bool):
+    tok = LEARN_NAMES.set(on)
+    try:
+        yield
+    finally:
+        LEARN_NAMES.reset(tok)
+
+
 class MaskingSession:
     """One engine + registries. Safe to share across requests in one process."""
 
@@ -204,6 +220,7 @@ class MaskingSession:
         self._known_re, self._known_re_key = None, None   # mask_known (issue 16)
         self._spread, self._spread_key = {}, None          # _spreading (issue 9)
         self._junk_dropped = False
+        self._not_typed: set[str] = set()
         self._known_epoch = 0   # bumped whenever a known value is dropped
         self._flock_depth = 0
         self._restore_re: re.Pattern | None = None
@@ -479,7 +496,11 @@ class MaskingSession:
         key = f"{kind}\x00{value}"
         tok = self._value_to_token.get(key)
         if tok:
+            if kind == "PERSON" and LEARN_NAMES.get():
+                self._not_typed.discard(key)         # the person typed it after all: it spreads
             return tok
+        if kind == "PERSON" and not LEARN_NAMES.get():
+            self._not_typed.add(key)                 # a guess in text the person did not type: hidden here only
         n = self._counters.get(kind, 0) + 1
         self._counters[kind] = n
         tok = f"[{kind}_{n}]"
@@ -908,7 +929,7 @@ class MaskingSession:
             known = {}
             for key, tok in self._value_to_token.items():
                 kind, value = key.split("\x00", 1)
-                if shape.fits(kind, value):
+                if shape.fits(kind, value) and key not in self._not_typed:
                     known[value] = tok
             known.update({v.split("\x00", 1)[1]: t for v, t in self._secret_value_to_token.items()})
             self._spread, self._spread_key = known, version
