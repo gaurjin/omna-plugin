@@ -197,3 +197,16 @@ def test_checker_leak_cases_stay_masked():
     column = ("00000000: 7820 3132 2020 6b3d 7878 7878 7878 7871  x 12  k=xxxxxxxq\n"
               "10000000: 777a 7177 7a71 777a 2078 7878 7878 7878  wzqwzqwz xxxxxxx\n")
     assert f.find(column)[1], "text column with a hex-looking word, value across a line break"
+
+
+def test_two_numbers_that_are_each_others_reverse_get_two_stand_ins():
+    # Outside review 2026-12-12 (B02): "SSN 219099999" and "SSN 999990912" got ONE stand-in, so a reply
+    # put the first person's number back for the second. FAILED before the fix, passes after.
+    # Backwards is a disguise only when the backwards text is not a value of its own.
+    from omna_plugin.engine import MaskingSession
+    s = MaskingSession()
+    s.forget()
+    a = s.mask_text("SSN 219099999").masked.split()[-1]
+    b = s.mask_text("SSN 999990912").masked.split()[-1]
+    assert a != b
+    assert s.lookup(a) == "219099999" and s.lookup(b) == "999990912"

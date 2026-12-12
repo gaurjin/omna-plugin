@@ -349,8 +349,13 @@ class Finder:
                          for v, t in sorted(keep.items(), key=lambda kv: -len(kv[0]))}
         self._key = version
 
-    def find(self, text: str) -> tuple[str, list[str]]:
-        """``text`` with every disguised known value replaced; the stand-ins used."""
+    def find(self, text: str, own=None) -> tuple[str, list[str]]:
+        """``text`` with every disguised known value replaced; the stand-ins used.
+
+        ``own(text, s)``: True when ``s`` is, in ``text``, a value of its own that
+        the masking engine finds (review 2026-12-12 B02: 219099999 and its
+        reverse 999990912 are two people's numbers, not one number written
+        backwards). Only asked for the backwards form, only when it is there."""
         if not self._entries or len(text) < MIN_LEN:
             return text, []
         used: list[str] = []
@@ -367,7 +372,7 @@ class Finder:
                 text, n = _rx("hex_run", e.hex_plain).subn(e.stand_in, text)
                 used += [e.stand_in] * n
                 flat = _WS.sub("", text).lower()
-            if e.back in text:
+            if e.back in text and e.back != e.core and not (own and own(text, e.back)):
                 used += [e.stand_in] * text.count(e.back)
                 text = text.replace(e.back, e.stand_in)
             if url:

@@ -887,7 +887,7 @@ class MaskingSession:
         with self._lock:
             known, version = self._spreading()
             self._finder.compile(known, version)
-        text, used = self._finder.find(text)
+        text, used = self._finder.find(text, self._found_alone)
         # 4. The masking engine, on everything — a dump included. (Skipping a
         #    "clean" dump was tried and removed before release: a card number
         #    in groups of four after a date looks exactly like a dump line, and
@@ -916,6 +916,14 @@ class MaskingSession:
             by_layer["DISGUISE"] = by_layer.get("DISGUISE", 0) + 1
         return MaskResult(result.masked, counts, secrets, pii, by_layer,
                           result.validated, labels, result.finds, result.left_visible, result.always_masked)
+
+    def _found_alone(self, text: str, value: str) -> bool:
+        """Does the masking engine find ``value`` in ``text`` as a value of its own?
+        (A number written backwards is one number; two numbers that are each
+        other's reverse are two — disguise.Finder asks before it matches the
+        backwards form.)"""
+        raw = smart_models.mask(text, self.smart, self._ruleset_arg())
+        return any(text[sp["start"]:sp["end"]] == value for sp in _spans_in_chars(text, raw["spans"]))
 
     def _spreading(self) -> tuple[dict[str, str], tuple[int, int, int]]:
         """The values Omna hides again wherever they appear — in an agent's
