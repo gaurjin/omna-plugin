@@ -1,0 +1,14 @@
+{
+  "_comment": "Starter ruleset for a legal team. A starting point to copy to ~/.omna/ruleset.json, not legal advice. Two things it does on purpose: it masks client names, emails, phones and addresses, and it keeps matter numbers visible, because the matter number is how the file gets found again. Client reference codes of the same shape are masked, so what stays visible is a choice and not an accident. An allowlist pattern never spares a secret. All example values in this file are invented.",
+  "allowlist": [
+    "\\bMAT-\\d{4}-\\d{4}\\b"
+  ],
+  "custom_rules": [
+    {
+      "label": "CLIENT_REF",
+      "pattern": "\\b(?:MAT|CLIENT|CL)-\\d{4}-\\d{4}\\b",
+      "note": "Matter and client references written in the invented shape MAT-2026-0142. The allowlist entry above spares matter numbers only, so a pasted note keeps the one reference the team needs while client references of the same shape are masked."
+    }
+  ],
+  "mask_off": []
+}
