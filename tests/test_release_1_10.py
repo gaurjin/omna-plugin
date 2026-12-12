@@ -221,10 +221,11 @@ def test_chatgpt_pdf_that_grows_is_blocked_only_for_a_secret(home):
     assert with_secret.refused is None and with_secret.body is not None      # rebuilt as text: the key is hidden, the size holds
     assert len(with_secret.body) == len((fix / "fake-review.pdf").read_bytes())
     assert "AKIA" not in " ".join(_pdf0.page_texts(with_secret.body))
-    pii_only = ChatGptStorageAdapter().mask(p, put(_pdf_with(f"Contact {EMAIL} about the invoice.")))
+    body_text = f"Contact {EMAIL} about the invoice. " + " ".join(f"note{i * 7919 % 10007}" for i in range(900))      # a real page, not a three-word file
+    pii_only = ChatGptStorageAdapter().mask(p, put(_pdf_with(body_text)))
     assert pii_only.refused is None
     # a one-line PDF is rebuilt as small text, so ChatGPT's exact size still holds and the email is hidden
-    assert pii_only.body is not None and len(pii_only.body) == len(put(_pdf_with(f"Contact {EMAIL} about the invoice.")).body)
+    assert pii_only.body is not None and len(pii_only.body) == len(put(_pdf_with(body_text)).body)
     assert EMAIL.encode() not in pii_only.body
     from omna_plugin import pdf as _pdf
     seen = _pdf.page_texts(pii_only.body)[0]
@@ -292,3 +293,21 @@ def test_clear_resets_the_three_numbers_but_not_the_report(home):
     receipts.append(rec("b"))                    # a new detail: counts again
     assert totals.read()["fields_masked"] == 1
     assert len(receipts.tail(0)) == 4            # the records (and the proof report) keep everything
+
+
+# ---- 2026-12-12 live: rebuilding a PDF as text used a widget that crashes off the main thread (took the proxy down) ----
+@pytest.mark.skipif(not __import__("omna_plugin.pdf").pdf.available(), reason="needs macOS PDFKit")
+def test_rebuilding_a_pdf_as_text_works_off_the_main_thread():
+    import threading
+
+    from omna_plugin import pdf
+    result = {}
+
+    def work():
+        result["pdf"] = pdf.from_texts(["My ssn is [SECRET_GENERIC_SECRET_107] and my email is [EMAIL_1]", "second page"])
+    t = threading.Thread(target=work)
+    t.start()
+    t.join(20)
+    assert result.get("pdf") and result["pdf"].startswith(b"%PDF")
+    assert pdf.page_texts(result["pdf"])[0].replace("\n", "").startswith("My ssn is")
+    assert len(pdf.page_texts(result["pdf"])) == 2

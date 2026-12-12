@@ -144,25 +144,35 @@ def redact(data: bytes, detect: Callable[[str], list[dict]]) -> tuple[bytes, lis
 
 
 def from_texts(pages: list[str]) -> bytes | None:
-    """A new PDF holding only these page texts (one page each). Far smaller than
-    a painted-over picture: for a site that insists on the original file size
-    (ChatGPT) and a PDF that is just text. None when PDFKit is not there."""
+    """A new PDF holding only these page texts (one page each, plain text). Far
+    smaller than a painted-over picture: for a site that insists on the original
+    file size (ChatGPT) and a PDF that is just text. Drawn straight into a PDF page: works on any
+    thread (a text-view widget crashed the proxy when it ran off the main thread). None when PDFKit is not there."""
     if not available():
         return None
     try:
-        from AppKit import NSFont, NSMakeRect, NSTextView  # type: ignore[import-not-found]
-        out = PDFDocument.alloc().init()
+        import Foundation  # type: ignore[import-not-found]
+        from AppKit import NSColor, NSFont, NSFontAttributeName, NSForegroundColorAttributeName, NSGraphicsContext  # type: ignore[import-not-found]
+        media = Quartz.CGRectMake(0, 0, 612, 792)
+        pdf_data = Foundation.NSMutableData.data()
+        ctx = Quartz.CGPDFContextCreate(Quartz.CGDataConsumerCreateWithCFData(pdf_data), media, None)
+        if ctx is None:
+            return None
+        # Black in the plain grey colour space: no colour profile in the file (about half the bytes).
+        attrs = {NSFontAttributeName: NSFont.fontWithName_size_("Helvetica", 12) or NSFont.systemFontOfSize_(12),
+                 NSForegroundColorAttributeName: NSColor.colorWithDeviceWhite_alpha_(0, 1)}
         for text in pages:
-            v = NSTextView.alloc().initWithFrame_(NSMakeRect(0, 0, 612, 792))
-            v.setString_(text)
-            v.setFont_(NSFont.systemFontOfSize_(12))
-            page_doc = PDFDocument.alloc().initWithData_(v.dataWithPDFInsideRect_(NSMakeRect(0, 0, 612, 792)))
-            if page_doc is None or not page_doc.pageCount():
-                return None
-            out.insertPage_atIndex_(page_doc.pageAtIndex_(0).copy(), out.pageCount())
-        data = out.dataRepresentation()
-        return bytes(data) if data is not None else None
-    except Exception:  # noqa: BLE001 - any PDFKit failure: the caller keeps its other way
+            Quartz.CGPDFContextBeginPage(ctx, None)
+            gc = NSGraphicsContext.graphicsContextWithCGContext_flipped_(ctx, False)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.setCurrentContext_(gc)
+            Foundation.NSAttributedString.alloc().initWithString_attributes_(text or " ", attrs).drawInRect_(
+                Foundation.NSMakeRect(54, 54, 504, 684))
+            NSGraphicsContext.restoreGraphicsState()
+            Quartz.CGPDFContextEndPage(ctx)
+        Quartz.CGPDFContextClose(ctx)
+        return bytes(pdf_data)
+    except Exception:  # noqa: BLE001 - any failure: the caller keeps its other way
         return None
 
 
