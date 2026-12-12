@@ -27,6 +27,8 @@ datas = [
     # mitmproxy ships templates/certs/statics it loads at runtime by path.
     *collect_data_files("mitmproxy"),
     *collect_data_files("certifi"),
+    # shared.json (the lists Omna for Chrome and this package must agree on), the menu bar panel, icons.
+    *collect_data_files("omna_plugin"),
     # proxy.py reads its own version from installed package metadata so it can
     # never drift from pyproject. Without the dist-info in the bundle that
     # lookup fails and every build reports 0.0.0+unknown.
