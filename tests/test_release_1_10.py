@@ -217,10 +217,19 @@ def test_chatgpt_pdf_that_grows_is_blocked_only_for_a_secret(home):
     put = lambda data: RequestView(host="files.oaiusercontent.com", method="PUT", path="/file-1/raw",  # noqa: E731
                                    content_type="application/pdf", body=data, headers={})
     with_secret = ChatGptStorageAdapter().mask(p, put((fix / "fake-review.pdf").read_bytes()))
-    assert with_secret.refused == "unmaskable-size"              # a secret it cannot hide: the only block
+    from omna_plugin import pdf as _pdf0
+    assert with_secret.refused is None and with_secret.body is not None      # rebuilt as text: the key is hidden, the size holds
+    assert len(with_secret.body) == len((fix / "fake-review.pdf").read_bytes())
+    assert "AKIA" not in " ".join(_pdf0.page_texts(with_secret.body))
     pii_only = ChatGptStorageAdapter().mask(p, put(_pdf_with(f"Contact {EMAIL} about the invoice.")))
-    assert pii_only.refused is None and pii_only.body is None     # goes as it is
-    assert pii_only.stats.files_unread == 1 and pii_only.stats.not_masked == "same-size"
+    assert pii_only.refused is None
+    # a one-line PDF is rebuilt as small text, so ChatGPT's exact size still holds and the email is hidden
+    assert pii_only.body is not None and len(pii_only.body) == len(put(_pdf_with(f"Contact {EMAIL} about the invoice.")).body)
+    assert EMAIL.encode() not in pii_only.body
+    from omna_plugin import pdf as _pdf
+    seen = _pdf.page_texts(pii_only.body)[0]
+    assert EMAIL not in seen and "[EMAIL_" in seen          # the AI can read the page, and the email is gone
+    assert pii_only.stats.pii == 1
 
 
 def _pdf_with(text: str) -> bytes:

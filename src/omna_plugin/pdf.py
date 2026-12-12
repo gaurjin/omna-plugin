@@ -143,6 +143,29 @@ def redact(data: bytes, detect: Callable[[str], list[dict]]) -> tuple[bytes, lis
         return None
 
 
+def from_texts(pages: list[str]) -> bytes | None:
+    """A new PDF holding only these page texts (one page each). Far smaller than
+    a painted-over picture: for a site that insists on the original file size
+    (ChatGPT) and a PDF that is just text. None when PDFKit is not there."""
+    if not available():
+        return None
+    try:
+        from AppKit import NSFont, NSMakeRect, NSTextView  # type: ignore[import-not-found]
+        out = PDFDocument.alloc().init()
+        for text in pages:
+            v = NSTextView.alloc().initWithFrame_(NSMakeRect(0, 0, 612, 792))
+            v.setString_(text)
+            v.setFont_(NSFont.systemFontOfSize_(12))
+            page_doc = PDFDocument.alloc().initWithData_(v.dataWithPDFInsideRect_(NSMakeRect(0, 0, 612, 792)))
+            if page_doc is None or not page_doc.pageCount():
+                return None
+            out.insertPage_atIndex_(page_doc.pageAtIndex_(0).copy(), out.pageCount())
+        data = out.dataRepresentation()
+        return bytes(data) if data is not None else None
+    except Exception:  # noqa: BLE001 - any PDFKit failure: the caller keeps its other way
+        return None
+
+
 # The document properties a person fills in. Producer, creator program and
 # the dates are the software's, and a date reads like a phone number.
 _PERSON_ATTRS = ("Title", "Author", "Subject", "Keywords")

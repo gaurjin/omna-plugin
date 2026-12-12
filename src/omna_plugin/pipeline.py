@@ -537,14 +537,14 @@ class Pipeline:
                 return masked
             out, stats = office.mask_rtf(data, mask_rtf_text), total
         else:
-            out, stats = self._mask_plain_file(data, content_type, style)
+            out, stats = self._mask_plain_file(data, content_type, style, same_size)
         if not same_size or len(out) == len(data):
             return out, stats
         if len(out) > len(data):
             return None, stats
         return out + b" " * (len(data) - len(out)), stats
 
-    def _mask_plain_file(self, data: bytes, content_type: str, style: str) -> tuple[bytes, MaskStats]:
+    def _mask_plain_file(self, data: bytes, content_type: str, style: str, same_size: bool = False) -> tuple[bytes, MaskStats]:
         kind = office.unmaskable_kind(data)
         if kind == "image":
             # On a Mac: read it and black out the lines holding a value
@@ -560,6 +560,19 @@ class Pipeline:
             # On a Mac: paint over each value inside the PDF (pdf.py). Pages
             # without a value stay as they were. Otherwise: as before.
             done = pdf.redact(data, self._detect)
+            if done is not None and same_size and len(done[0]) > len(data):
+                # The painted pages are a picture, always bigger than a text PDF,
+                # and ChatGPT refuses any other size: rebuild the pages as text.
+                texts = pdf.page_texts(data)
+                total = MaskStats()
+                masked = []
+                for t in texts:
+                    m, st = self.mask_text(t, style)
+                    _merge(total, st)
+                    masked.append(m)
+                rebuilt = pdf.from_texts(masked) if any(t.strip() for t in texts) else None
+                if rebuilt is not None and len(rebuilt) <= len(data):
+                    return rebuilt, total
             if done is not None:
                 out, spans = done
                 st = picture.stats_of(spans)
