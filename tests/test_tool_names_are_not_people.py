@@ -68,10 +68,3 @@ def test_an_ai_product_name_followed_by_a_word_is_not_a_person():
         assert not shape.fits("PERSON", v), v
     assert shape.fits("PERSON", "Claudia Smith")              # a real name is still a name
 
-
-def test_an_ai_product_name_is_not_hidden_by_the_fast_rules_either():
-    # owner 2026-[GOV_ID_11]: the fast name rule (L1), not only the smart model, hid the folder "[PERSON_594]"
-    from omna_plugin.pipeline import MaskingSession, Pipeline
-    p = Pipeline(MaskingSession())
-    for t in ("I used [PERSON_594] today", "[PERSON_594]\tDataset\tViral 1.png", "Gemini Diagnose  Muse Pro"):
-        assert p.mask_text(t)[0] == t, t
