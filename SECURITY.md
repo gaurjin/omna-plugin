@@ -21,6 +21,15 @@ What helps:
 failure, a made-up value that reproduces it is worth more to us than a real one — and `omna mask`
 will let you check a fake value without sending anything anywhere.
 
+### Checklist: reporting a missed secret or personal detail
+
+Send your report privately (see above), and check that it has:
+
+- [ ] A fake look-alike value, never the real one
+- [ ] The output of `omna version`
+- [ ] The output of `omna status`, with anything personal removed
+      
+
 ### What to expect
 
 | | |
