@@ -40,6 +40,9 @@
   "extension_pages_without_masking": [
     "x.com"
   ],
+  "extension_label_hosts": [
+    "chatgpt.com"
+  ],
   "chrome_record_kinds": [
     "typed",
     "file",

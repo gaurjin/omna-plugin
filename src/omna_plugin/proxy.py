@@ -414,7 +414,34 @@ def create_app(
             stats["sent_as_is"] = n
         version = body.get("version")
         stats["extension_version"] = version if isinstance(version, str) else None
-        return JSONResponse({"ok": True})
+        # Owner item 47 (2026-12-09): Omna for Chrome uses the same two lists —
+        # the ruleset exactly as the masking engine reads it, and the person's
+        # own words in "Never hide" and "Always mask" (built-in entries left out).
+        return JSONResponse({"ok": True, **_lists_reply()})
+
+    def _lists_reply() -> dict:
+        from . import ruleset as ruleset_file
+        return {"ruleset": ruleset_file.text(), "lists": ruleset_file.lists()}
+
+    async def change_lists(request: Request) -> Response:
+        """Owner item 47: Omna for Chrome adds a word to, or removes it from,
+        "Never hide" or "Always mask" — the same file and the same rule as the
+        menu bar (2 to 200 characters, one line). Extension only."""
+        if not await _extension_ok(request):
+            return JSONResponse({"error": "extension only"}, status_code=403)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            return JSONResponse({"ok": False, "error": "Omna could not read this change."})
+        from . import ruleset as ruleset_file
+        err = await run_in_threadpool(ruleset_file.change, body.get("list"), body.get("op"), body.get("value"))
+        if err:
+            return JSONResponse({"ok": False, "error": err})
+        with session._lock:
+            session._cache.clear()           # the next message uses the new list
+        return JSONResponse({"ok": True, **_lists_reply()})
 
     async def detect_l3(request: Request) -> Response:
         """Smart masking for Omna for Chrome (ext_l3.py): the model's finds in a
@@ -996,6 +1023,7 @@ def create_app(
             Route("/omna/ocr", read_picture, methods=["POST"]),
             Route("/omna/pdf", black_out_pdf, methods=["POST"]),
             Route("/omna/record", chrome_record, methods=["POST"]),
+            Route("/omna/lists", change_lists, methods=["POST"]),
             Route("/omna/dashboard", dashboard, methods=["GET"]),
             Route("/omna/dashboard.json", dashboard_json, methods=["GET"]),
             Route("/omna/mappings", mappings_page, methods=["GET"]),

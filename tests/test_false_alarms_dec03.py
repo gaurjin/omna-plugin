@@ -77,7 +77,7 @@ def test_17_personal_links_stay_masked(tmp_path, monkeypatch):
                   "calendly.com/maria", "https://jsmith.github.io/blog", "maria.lopez",
                   "acme.com/team/maria-lopez", "acme.com/u/12345",
                   "https://acme.com/reset?token=abc", "acme.com/Maria",
-                  "https://maria@acme.com/x", "acme.com:8080/x", "acme.com/maria_lopez",
+                  "https://maria@acme.com/x", "acme.com/maria_lopez",
                   "linktr.ee/maria", "t.me/maria", "wa.me/15551234567"]:
         text = f"see {value} now"
         for entity in ("PERSONAL_URL", "URL"):
@@ -165,7 +165,8 @@ def test_14_twins_stay_masked(tmp_path, monkeypatch):
         ("ask Maria and Ana", "Maria and Ana", "PERSON"),
         ("john.smith_88 called", "john.smith_88", "PERSON"),
         ("maria.lopez_cv sent", "maria.lopez_cv", "PERSON"),
-        ("see acme.com:8080/x now", "acme.com:8080/x", "PERSONAL_URL"),
+        # "acme.com:8080/x" moved out: an ordinary link with a port is left alone (owner item 41,
+        # 2026-12-09) — see test_issue16.py::test_item41_ordinary_links_are_left_alone.
         ("def maria_lopez(x):", "maria_lopez", "PERSON"),
         ("class Maria_Lopez now", "Maria_Lopez", "PERSON"),
     ]

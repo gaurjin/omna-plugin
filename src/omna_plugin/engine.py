@@ -143,6 +143,10 @@ class MaskResult:
     # The masking engine's (omna-pii-mask) L6 events for this text, grouped
     # (receipts.finds_of) — what the record is built from (#184).
     finds: list[dict] = field(default_factory=list)
+    # The person's two lists at work (owner item 53, counts only): how many
+    # times a "Never hide" word was left visible, and an "Always mask" word hidden.
+    left_visible: int = 0
+    always_masked: int = 0
 
 
 class MaskingSession:
@@ -890,7 +894,7 @@ class MaskingSession:
             labels.append(tok[1:-1])
             by_layer["DISGUISE"] = by_layer.get("DISGUISE", 0) + 1
         return MaskResult(result.masked, counts, secrets, pii, by_layer,
-                          result.validated, labels, result.finds)
+                          result.validated, labels, result.finds, result.left_visible, result.always_masked)
 
     def _spreading(self) -> tuple[dict[str, str], tuple[int, int, int]]:
         """The values Omna hides again wherever they appear — in an agent's
@@ -1010,7 +1014,8 @@ class MaskingSession:
                 changed = True
             if changed:
                 self._save_registry()
-            result = MaskResult(masked, counts, n_secret, n_pii, by_layer, n_validated, labels, finds)
+            result = MaskResult(masked, counts, n_secret, n_pii, by_layer, n_validated, labels, finds,
+                                ruleset_file.never_hide_count(text), counts.get("CUSTOM", 0))
             self._cache[key] = result
             if len(self._cache) > _CACHE_SIZE:
                 self._cache.popitem(last=False)
@@ -1537,18 +1542,28 @@ def _known_not_value(text: str, a: int, b: int, entity) -> bool:
 
 
 # Issue 17 (owner's Gemini chat, 2026-12-02) + owner rule 2026-12-05 ("a normal
-# web address is never masked — only a profile link that names a person is"):
-# smart masking lets an ordinary link through — a bare site ("https://claude.ai/")
-# or a path of plain lowercase words, any number of them
-# ("chromewebstore.google.com/detail/omna/<lowercase id>"). It keeps masking:
-# profile and hosting sites (below), a first path word that introduces a person
-# ("/in/", "/team/"), a first name in the path, and any path part with a digit,
-# a capital, - _ . or @ ? # = or a port — share-link ids, reset codes and
-# "priya-sharma" live there (tests/test_issue16.py review leaks). A bare word with no scheme, no www and no path must end in a common
-# ending: "maria.lopez" is a name, not a site. Fast masking (rules) still reads
-# every link: an email or key inside one is hidden as usual (owner 2026-12-08).
+# web address is never masked — only a profile link that names a person is") +
+# owner item 41 (2026-12-09: 51 "Personal profile links" in one day were the
+# owner's own GitHub, docs and PyPI links, masked by smart masking): smart
+# masking lets every ordinary link through, whatever its path or query. It
+# keeps masking only a link that points at a person:
+#   * a profile site with a profile-shaped path: one path word
+#     ("github.com/mlopez", "x.com/jdoe"), a word that introduces a person
+#     ("/in/", "/u/", "/team/") or an @handle ("medium.com/@jdoe/post");
+#   * a person's own site on a hosting site ("janedoe.wordpress.com");
+#   * a path that introduces a person or holds a first name ("acme.com/team/maria");
+#   * a path part shaped like a key ("1aB2cD3eF4gH5iJ", "QpZxWvRtYuIo"), or
+#     anything after a reset / invite / share word ("/reset/9f8a…", "/s/…"),
+#     or a query naming a secret or an email ("?token=", "?email=", an "@") —
+#     a link that opens something private or carries a person's detail.
+# A bare word with no scheme, no www and no path must end in a common ending:
+# "maria.lopez" is a name, not a site. Names in a page's words that are not on
+# the names list go through (owner: names are grey, a false alarm is worse).
+# Fast masking (rules) still reads every link: an email or key inside one is
+# hidden as usual (owner 2026-12-08).
 _PUBLIC_PAGE = re.compile(r"(?P<scheme>[Hh][Tt][Tt][Pp][Ss]?://)?(?P<www>[Ww]{3}\.)?"
-                          r"(?P<host>(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,24})(?P<path>(?:/[a-z]{2,40})*)/?")
+                          r"(?P<host>(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,24})(?::\d{1,5})?"
+                          r"(?P<path>(?:/[A-Za-z0-9._~%+@!$&'()*,;=:-]*)*)(?:[?#]\S*)?")
 _COMMON_ENDINGS = frozenset("com org net io ai dev app co gov edu info biz tech so sh xyz page site cloud "
                             "us uk de fr in ca au jp cn eu nl es it ch se no".split())
 _PROFILE_SITES = frozenset("""
@@ -1559,33 +1574,76 @@ angel crunchbase about gravatar flickr vimeo ko-fi kofi buymeacoffee gumroad ets
 letterboxd zoom bio beacons carrd notion hey
 hubspot huggingface kaggle fiverr upwork dev bit ly tinyurl lnkd rb gl goo
 """.split())
+# The first path word of a profile site's page that is NOT a person ("youtube.com/watch").
+_NOT_A_PERSON = frozenset("watch search explore questions q docs doc help blog about settings topics topic tags tag "
+                          "hashtag features pricing login signup home trending marketplace orgs sponsors apps shorts "
+                          "playlist results r p status jobs events groups pages posts collections models datasets "
+                          "spaces competitions".split())
 # Hosting sites: the part before them is a person's own site ("janedoe.wordpress.com").
-_HOSTING_SITES = frozenset("wordpress wixsite wix blogspot vercel netlify github gitlab pages squarespace "
+_HOSTING_SITES = frozenset("wordpress wixsite wix blogspot vercel netlify pages squarespace "
                            "weebly webflow carrd framer substack tumblr glitch replit herokuapp".split())
+# GitHub / GitLab only host a person's site under .io ("jdoe.github.io").
+_HOSTING_IO = frozenset({"github", "gitlab"})
+# A path word after which the link opens something private ("acme.com/reset/<code>").
+_SECRET_PATHS = frozenset("reset token tokens invite invites invitation verify confirm activate magic auth share "
+                          "s password unsubscribe".split())
+_SECRET_QUERY = re.compile(r"(?i)[?&#;](?:[a-z_]*(?:token|key|secret|pass|pwd|auth|code|sig|session|email|mail))=")
 # A first path word that introduces a person ("acme.com/team/jane").
 _PERSON_PATHS = frozenset("in u user users profile profiles people person team author authors member members "
-                          "view staff about-me me cv resume".split())
+                          "view staff about-me me cv resume patient patients doctor doctors physician physicians "
+                          "client clients customer customers employee employees student students".split())
+
+
+def _key_shaped(seg: str) -> bool:
+    """A path part that looks like a key, not a word: 10+ letters and digits
+    mixing upper and lower case with a digit, or flipping case 4+ times."""
+    if len(seg) < 10 or not seg.isalnum():
+        return False
+    up, low = sum(c.isupper() for c in seg), sum(c.islower() for c in seg)
+    if not up or not low:
+        return False
+    if any(c.isdigit() for c in seg):
+        return True
+    flips = sum(1 for x, y in zip(seg, seg[1:]) if x.isalpha() and y.isalpha() and x.isupper() != y.isupper())
+    return flips >= 4 and up * 3 >= up + low
 
 
 def _public_page(text: str, a: int, b: int, entity) -> bool:
     if entity not in ("PERSONAL_URL", "URL"):
         return False
     wa, wb = _word_around(text, a, b)
-    while wb > b and text[wb - 1] in "?!.":
+    while wb > b and text[wb - 1] in "?!.,;:)\"'":
         wb -= 1
     m = _PUBLIC_PAGE.fullmatch(text[wa:wb])
     if not m or a < wa:
         return False
     labels = [label.lower() for label in m.group("host").split(".")]
-    if any(label in _PROFILE_SITES or label in _HOSTING_SITES for label in labels):
-        return False
     path = [seg for seg in m.group("path").split("/") if seg]
-    if path and path[0].lower() in _PERSON_PATHS:
-        return False
     if not (m.group("scheme") or m.group("www") or path) and labels[-1] not in _COMMON_ENDINGS:
         return False
+    if any(seg.startswith("@") or _key_shaped(seg) for seg in path):
+        return False
+    if any(seg.lower() in _SECRET_PATHS for seg in path[:-1]):
+        return False
+    rest = text[wa:wb][m.end("path"):]
+    if "@" in rest or _SECRET_QUERY.search(rest):
+        return False
+    first = re.split(r"[._~-]", path[0].lower())[0] if path else ""
+    if first in _PERSON_PATHS:
+        return False
     names = _first_names()
-    return not any(w.lower() in names for seg in path for w in re.findall(r"[A-Za-z]+", seg))
+    if path and not names:
+        return False                     # no names list (off a Mac): a path cannot be cleared
+    if any(w.lower() in names for seg in path for w in re.findall(r"[A-Za-z]+", seg)):
+        return False
+    owner = labels[:-1]                  # the ending (".dev", ".to") is not the site
+    if any(label in _PROFILE_SITES for label in owner) and len(path) == 1 and first not in _NOT_A_PERSON:
+        return False
+    for i, label in enumerate(labels[:-1]):
+        hosting = label in _HOSTING_SITES or (label in _HOSTING_IO and labels[-1] == "io")
+        if hosting and i > 0 and labels[0] != "www":
+            return False
+    return True
 
 
 # Issue 14 (owner's Claude Code chat, 2026-12-02): the model called code names

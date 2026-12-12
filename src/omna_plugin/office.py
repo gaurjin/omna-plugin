@@ -130,8 +130,14 @@ def unmaskable_kind(data: bytes) -> str:
     if data.startswith(b"PK\x03\x04"):
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as z:
-                if "ppt/presentation.xml" in z.namelist():
+                names = z.namelist()
+                if "ppt/presentation.xml" in names:
                     return "pptx"
+                if "xl/workbook.bin" in names:
+                    # Excel's binary workbook (.xlsb). Owner item 43 (2026-12-09):
+                    # it cannot be masked and written back as .xlsb safely, so it
+                    # goes as it is — named as the Excel file it is, not "a zip".
+                    return "old-office"
         except (zipfile.BadZipFile, ValueError, OSError):
             return ""
     return ""

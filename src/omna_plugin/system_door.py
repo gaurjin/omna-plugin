@@ -83,6 +83,23 @@ def _agent_coarse(flow) -> bool:
     host = flow.request.pretty_host.lower()
     return sites.is_agent_api(host, flow.request.path) and host not in _AGENT_API_HOSTS
 
+
+def _debug_dump(host: str, path: str, body: bytes) -> None:
+    """Developer aid, same switch as proxy.py: OMNA_DEBUG_DUMP=<dir> writes
+    each MASKED request body the Mac-wide door sends. Off unless Omna was
+    started with that variable; never the original body."""
+    import os
+    d = os.environ.get("OMNA_DEBUG_DUMP")
+    if not d or not isinstance(body, (bytes, bytearray)):
+        return
+    try:
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        name = f"{int(time.time() * 1000)}-{host}-{path.strip('/').split('?')[0].replace('/', '_')[:120]}.bin"
+        with open(os.path.join(d, name), "wb") as f:
+            f.write(body)
+    except OSError:
+        pass
+
 log = logging.getLogger("omna.system_door")
 
 CA_ORG = "Omna"
@@ -91,6 +108,9 @@ CA_CN = "Omna Local Certificate Authority"
 # before forwarding. Lower-case: mitmproxy's header access is case-insensitive,
 # but `pop` wants the name the way we store it.
 EXT_HEADER = "x-omna-extension"
+# How often a passed-through connection of the extension's browser is checked
+# against the extension's check-in (closed once it is gone).
+EXT_TUNNEL_CHECK_S = 5.0
 REFUSED_BODY = (b'{"type":"error","error":{"type":"omna_refused",'
                 b'"message":"omna could not mask this request; refused rather than sent unmasked"}}')
 BLOCKED_WHILE_TYPING = (b'{"type":"error","error":{"type":"omna_blocked_while_typing",'
@@ -173,6 +193,9 @@ class OmnaAddon:
         self.paused_conns: dict[str, object] = {}
         self._conn_app: dict[str, str | None] = {}   # connection id -> app (issue 20)
         self._pause_watch: asyncio.Task | None = None
+        # Decision 18: the extension's browser, passed through (client id -> (Client, app)).
+        self.ext_tunnels: dict[str, tuple[object, str]] = {}
+        self._ext_watch: asyncio.Task | None = None
 
     # ------------------------------------------------------------ live policy
     def _fresh(self) -> Policy:
@@ -216,14 +239,18 @@ class OmnaAddon:
         loop = asyncio.get_running_loop()
         got = await loop.run_in_executor(None, self.resolver, getattr(client, "peername", None))
         app = got[1] if got else None
-        if cid is not None and got:
+        # "No app found" is kept too (idle CPU, 2026-12-09): before, such a
+        # connection ran the lookup again on every request. Unknown = masked.
+        if cid is not None:
             if len(self._conn_app) > 4096:
                 self._conn_app.clear()          # a safety cap; the hook below normally empties it
             self._conn_app[cid] = app
         return app
 
     def client_disconnected(self, client) -> None:
-        self._conn_app.pop(getattr(client, "id", None), None)
+        cid = getattr(client, "id", None)
+        self._conn_app.pop(cid, None)
+        self.ext_tunnels.pop(cid, None)
 
     def _door_for_client(self, client) -> str:
         """Deep vs system, from a raw ``connection.Client`` (works at both TLS-clienthello
@@ -301,6 +328,45 @@ class OmnaAddon:
                                   host=data.client_hello.sni or "?", status=0,
                                   stats=MaskStats(), nbytes=0, ms=0, stream=False, app=app,
                                   note=note, session_id=None, checked=False)   # decision 15: no record
+        elif self._extension_owns(app, data.client_hello.sni or ""):
+            # Decision 18 at the door itself (idle CPU, 2026-12-09): the browser
+            # with Omna for Chrome is left to the extension, so its connection
+            # is passed through as it is — never opened, never read request by
+            # request, no record. Closed if the extension goes away (below).
+            client = data.context.client
+            data.ignore_connection = True
+            self.ext_tunnels[client.id] = (client, app)
+            self._watch_ext_tunnels()
+
+    @staticmethod
+    def _extension_owns(app: str | None, host: str) -> bool:
+        """Decision 18: this browser's Omna for Chrome masks this site. Only on
+        the extension's own sites, only while its check-in is fresh, never an
+        agent API. At this point only the host is known, not the address on it:
+        a host where only SOME addresses are an agent API (chatgpt.com's Codex
+        address) is still opened, and `_request` decides per request as before."""
+        h = (host or "").lower()
+        return bool(app and onemasker.has_extension(app) and sites.site_of(h) in sites.EXTENSION_SITES
+                    and not sites.is_agent_api(h)
+                    and not any(h == x or h.endswith("." + x) for x, _ in sites._AGENT_PATHS))
+
+    def _watch_ext_tunnels(self) -> None:
+        if self._ext_watch is None or self._ext_watch.done():
+            self._ext_watch = asyncio.get_running_loop().create_task(self._close_tunnels_when_extension_goes())
+
+    async def _close_tunnels_when_extension_goes(self, every: float = EXT_TUNNEL_CHECK_S) -> None:
+        """Constitution: if the extension goes away (removed, switched off, no
+        check-in for 5 minutes) the curl command takes over again. A tunnel is
+        never read, so it cannot be masked: it is closed, and the browser's
+        next connection is opened and masked. Runs only while a tunnel is open."""
+        while self.ext_tunnels:
+            gone = {cid: c for cid, (c, app) in self.ext_tunnels.items() if not onemasker.has_extension(app)}
+            for cid in gone:
+                self.ext_tunnels.pop(cid, None)
+            self._close(gone)
+            if not self.ext_tunnels:
+                return
+            await asyncio.sleep(every)
 
     def _watch_pause_end(self) -> None:
         if self._pause_watch is None or self._pause_watch.done():
@@ -319,6 +385,13 @@ class OmnaAddon:
 
     def close_paused_conns(self) -> int:
         conns, self.paused_conns = self.paused_conns, {}
+        return self._close(conns)
+
+    @staticmethod
+    def _close(conns: dict) -> int:
+        """Close these passed-through connections (client id -> Client)."""
+        if not conns:
+            return 0
         try:
             server = ctx.master.addons.get("proxyserver")
             live = server.connections if server else {}
@@ -333,7 +406,7 @@ class OmnaAddon:
                 handler.close_connection(client)
                 closed += 1
             except Exception as e:  # noqa: BLE001
-                log.error("omna: could not close a paused connection (%s)", e)
+                log.error("omna: could not close a passed-through connection (%s)", e)
         return closed
 
     async def tls_failed_client(self, data: tls.TlsData) -> None:
@@ -508,6 +581,7 @@ class OmnaAddon:
             return
         if out.body is not None:
             flow.request.set_content(out.body)
+            _debug_dump(flow.request.pretty_host, flow.request.path, out.body)
         # A raw upload names its file in its own headers (finding 12).
         cd = flow.request.headers.get("content-disposition")
         if cd:

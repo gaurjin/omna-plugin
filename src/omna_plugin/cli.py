@@ -11,8 +11,8 @@
                                             (your browser only — see `omna style`)
     omna smart [on|off]                    smart masking (names and addresses written in sentences); on by default
     omna categories [on|off NAME...]       what Omna masks; switch a category off or back on (secrets: always masked)
-    omna allow VALUE                       never mask this exact value again (false positive)
-    omna mask-always VALUE [--label NAME]  always mask this value, e.g. a client's name
+    omna allow VALUE                       Never hide: leave this exact value visible (false alarm)
+    omna mask-always VALUE [--label NAME]  Always mask: hide this value every time, e.g. a client's name
     omna forget                            wipe the token registry (tokens will renumber)
     omna crash [--show N|--send|--always|--never]  what broke here; masked on disk, sent only if you said yes
     omna verify-model                      check the on-device model against its pinned hash
@@ -973,9 +973,21 @@ def chrome_sends_not_seen(todays: list[dict]) -> list[dict]:
     # A receipt is written when the reply ENDS (a long streamed answer: 30 s
     # and more after the send — reviewer 2026-12-06), so the send time is the
     # receipt's time minus how long it took.
-    seen = sorted(t - (r.get("ms") or 0) / 1000 for r in todays
-                  if r.get("door") in ("system", "deep") and _is_browser(r.get("app"))
-                  and _is_message(r) and (t := at(r)) is not None)
+    from . import sites
+
+    def site(r):
+        s = sites._site(str(r.get("host") or r.get("upstream") or ""))
+        return s.name if s is not None else str(r.get("host") or "")
+
+    # Per site (2026-12-09, item 58): a Gemini message at the door must not
+    # swallow a ChatGPT send made in the same seconds.
+    seen: dict[str, list[float]] = {}
+    for r in todays:
+        if (r.get("door") in ("system", "deep") and _is_browser(r.get("app"))
+                and _is_message(r) and (t := at(r)) is not None):
+            seen.setdefault(site(r), []).append(t - (r.get("ms") or 0) / 1000)
+    for v in seen.values():
+        v.sort()
     out = []
     for r in todays:
         if r.get("door") != "chrome" or r.get("kind") != "sent":
@@ -983,8 +995,9 @@ def chrome_sends_not_seen(todays: list[dict]) -> list[dict]:
         t = at(r)
         if t is None:
             continue
-        i = bisect.bisect_left(seen, t - 2)
-        if i == len(seen) or seen[i] > t + CHROME_SEND_WINDOW_S:
+        times = seen.get(site(r), [])
+        i = bisect.bisect_left(times, t - 2)
+        if i == len(times) or times[i] > t + CHROME_SEND_WINDOW_S:
             out.append(r)
     return out
 
@@ -1308,7 +1321,8 @@ def cmd_allow(a) -> int:
     from .engine import MaskingSession
 
     MaskingSession().allow(a.value)
-    print(f"omna: will not mask {a.value!r} again (ruleset {config.ruleset_path()}). Restart the proxy to apply.")
+    print(f"omna: added {a.value!r} to Never hide — Omna leaves it visible from now on (ruleset {config.ruleset_path()}). "
+          "Restart the proxy to apply.")
     return 0
 
 
@@ -1327,7 +1341,8 @@ def cmd_mask_always(a) -> int:
     except ValueError as e:
         print(f"omna: {config.ruleset_path()} cannot be read ({e}); nothing changed. Fix or remove that file, then try again", file=sys.stderr)
         return 1
-    print(f"omna: will always mask {value!r} as [{a.label}_n], any capitalisation (ruleset {config.ruleset_path()}). "
+    print(f"omna: added {value!r} to Always mask — Omna hides it as [{a.label}_n], any capitalisation "
+          f"(ruleset {config.ruleset_path()}). "
           "Restart the proxy to apply.")
     return 0
 
@@ -1437,6 +1452,36 @@ def cmd_menubar(a) -> int:
     return menubar.run(a.port)
 
 
+# What Omna made OUTSIDE its own folder in earlier versions (owner item 48,
+# 2026-12-09), each with the plain words `omna uninstall` prints.
+def _leftovers() -> list[tuple[Path, str]]:
+    from . import smart as smart_models
+    home = Path.home()
+    return ([(p, "an old copy of the smart masking models") for p in smart_models.old_model_caches()]
+            + [(home / "Library" / "Application Support" / "Omna", "the retired Mac app's search model"),
+               (home / "Library" / "Caches" / "dev.omna.plugin.app", "the menu bar's web cache")])
+
+
+def _remove_leftovers() -> list[str]:
+    """Delete Omna's leftovers outside ~/.omna. Returns one plain line per
+    folder deleted, or that could not be deleted."""
+    lines = []
+    for path, what in _leftovers():
+        if not path.exists():
+            continue
+        try:
+            shutil.rmtree(path)
+            lines.append(f"omna: Deleted {_tilde(path)} ({what}).")
+        except OSError as e:
+            lines.append(f"omna: WARNING — could not delete {_tilde(path)} ({what}): {e}. Remove it by hand.")
+    return lines
+
+
+def _tilde(path: Path) -> str:
+    s, home = str(path), str(Path.home())
+    return "~" + s[len(home):] if s.startswith(home + os.sep) else s
+
+
 def _remove_local_state() -> str | None:
     """Stop the proxy and delete everything Omna keeps on this computer
     (registry, receipts, settings, keys). Used where there is no Mac set-up
@@ -1509,6 +1554,8 @@ def cmd_uninstall(a) -> int:
 
     installping.send_uninstall()
     rc = 0
+    home = config.home()
+    had_models = (home / "models").exists()
     if sys.platform == "darwin":
         from .mac import setup as mac_setup
 
@@ -1538,8 +1585,14 @@ def cmd_uninstall(a) -> int:
         if err:
             print(f"omna: WARNING — could not delete {config.home()} ({err}); "
                   f"registry/receipts may still hold real values, remove it by hand.")
-        else:
-            print(f"omna: stopped, and {config.home()} (registry, receipts, settings) deleted.")
+    # Owner item 48 (2026-12-09): say plainly what was deleted and what was kept.
+    if not home.exists():
+        print(f"omna: Deleted {_tilde(home)} — Omna's settings, records, the list of hidden values"
+              + (" and the smart masking models." if had_models else "."))
+    for line in _remove_leftovers():
+        print(line)
+    print("omna: Kept: the proof key and the last record's fingerprint in the Keychain, so a reinstall "
+          "continues the same record chain. Reports you saved elsewhere are not touched.")
     # The one thing this command cannot do is delete the program it is.
     print("omna: Omna no longer masks anything on this computer. To remove the program itself: "
           "`brew uninstall omna` if you installed it with Homebrew, otherwise `uv tool uninstall omna-plugin`.")
@@ -1976,9 +2029,16 @@ def cmd_version(a) -> int:
     return 0
 
 
-def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="omna", description="Omna — mask secrets and PII before a prompt leaves your machine.")
-    sub = p.add_subparsers(dest="cmd", required=True)
+# The everyday commands `omna --help` shows (owner item 49, 2026-12-09). Every
+# other command keeps working; `omna --help --all` lists them all.
+EVERYDAY = ("status", "report", "log", "allow", "mask-always", "smart", "stop", "start", "uninstall")
+
+
+def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="omna", description="Omna — mask secrets and PII before a prompt leaves your machine.",
+        epilog=None if show_all else "More commands: omna --help --all")
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
 
     def add_port(sp):
         sp.add_argument("--port", type=int, default=config.DEFAULT_PORT)
@@ -2020,8 +2080,8 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("categories", help="what Omna masks; `categories off PHONE` lets a category through (never secrets)")
     s.add_argument("action", nargs="?", choices=["on", "off"]); s.add_argument("names", nargs="*"); add_port(s)
     s.set_defaults(fn=cmd_categories)
-    s = sub.add_parser("allow", help="never mask this value again"); s.add_argument("value"); s.set_defaults(fn=cmd_allow)
-    s = sub.add_parser("mask-always", help="always mask this value (a client, a project name)")
+    s = sub.add_parser("allow", help="Never hide: leave this word or value visible from now on"); s.add_argument("value"); s.set_defaults(fn=cmd_allow)
+    s = sub.add_parser("mask-always", help="Always mask: hide this word or value every time (a client, a project name)")
     s.add_argument("value"); s.add_argument("--label", default="CLIENT", help="the stand-in name, e.g. CLIENT -> [CLIENT_1]")
     s.set_defaults(fn=cmd_mask_always)
     s = sub.add_parser("forget", help="wipe the token registry"); s.set_defaults(fn=cmd_forget)
@@ -2029,8 +2089,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--project", action="store_true", help="write ./.claude/settings.json instead of ~/.claude/settings.json")
     s.add_argument("--no-system", dest="no_system", action="store_true", help="skip the Mac system-wide proxy + certificate; Claude Code only")
     s.set_defaults(fn=cmd_init)
-    s = sub.add_parser("uninstall", help="undo init (Claude Code + Mac system proxy/certificate)"); s.add_argument("--project", action="store_true"); s.set_defaults(fn=cmd_uninstall)
-    s = sub.add_parser("menubar", help="a status icon: on/off, what's covered, Uninstall"); add_port(s); s.set_defaults(fn=cmd_menubar)
+    s = sub.add_parser("uninstall", help="remove Omna and delete its data on this Mac (keeps the Keychain proof key)",
+                       description="Remove Omna from this Mac. Undoes its settings (Claude Code, the Mac's proxy and "
+                       "certificate) and deletes Omna's data on this Mac: ~/.omna, the smart masking models and "
+                       "old leftovers. Keeps the Keychain proof key, so a reinstall continues the same record chain. "
+                       "Reports you saved elsewhere are not touched.")
+    s.add_argument("--project", action="store_true"); s.set_defaults(fn=cmd_uninstall)
+    s = sub.add_parser("menubar", help="the menu bar icon: on/off, today's counts, pause, settings, Export Proof Report"); add_port(s); s.set_defaults(fn=cmd_menubar)
     s = sub.add_parser("report", help="weekly summary from the receipts (text, --json, --html FILE, --export FILE, --merge FILES)")
     s.add_argument("--days", type=int, default=7); s.add_argument("--json", action="store_true"); s.add_argument("--html", metavar="FILE")
     s.add_argument("--export", metavar="FILE", help="write a counts-only file safe to hand to a company admin")
@@ -2071,7 +2136,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("host", nargs="?")
     s.add_argument("--save", action="store_true", help="actually store the pins that `pin` shows")
     add_port(s); s.set_defaults(fn=cmd_tls)
-    s = sub.add_parser("version"); s.set_defaults(fn=cmd_version)
+    s = sub.add_parser("version", help="the installed version"); s.set_defaults(fn=cmd_version)
+    if not show_all:
+        shown = {a.dest: a for a in sub._choices_actions}
+        sub._choices_actions = [shown[name] for name in EVERYDAY]
     return p
 
 
@@ -2107,16 +2175,21 @@ def maybe_ask_about_crashes(cmd: str) -> None:
 
 PLAIN_HELP = """Omna hides secrets and personal data before any AI sees them.
 
-  omna status              Is Omna on, and what is protected?
-  omna report              Your proof report: what was hidden
-  omna log                 The latest records
-  omna allow "WORD"        Never hide this word or value
-  omna smart on|off        Smart masking (on by default)
-  omna stop                Turn Omna off
-  omna start -d            Turn Omna back on
-  omna uninstall           Remove Omna from this Mac
+  omna status                Is Omna on, and what is protected?
+  omna report                Your proof report: what was hidden
+  omna log                   The latest records
+  omna allow "WORD"          Never hide: leave this word or value visible
+  omna mask-always "WORD"    Always mask: hide this word or value every time
+  omna smart on|off          Smart masking (on by default)
+  omna stop                  Turn Omna off
+  omna start -d              Turn Omna back on
+  omna uninstall             Remove Omna and its data from this Mac
 
-Every command: omna --help"""
+More: omna --help   ·   Every command: omna --help --all"""
+
+
+def _exit_after_help() -> int:
+    raise SystemExit(0)      # like argparse's own --help
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2130,6 +2203,9 @@ def main(argv: list[str] | None = None) -> int:
     if args[:1] == ["help"] and len(args) == 1:
         print(PLAIN_HELP)                  # issue 19: `omna help` said "unknown command"
         return 0
+    if "--all" in args and (args[:1] == ["help"] or "--help" in args or "-h" in args) and len(args) == 2:
+        print(build_parser(show_all=True).format_help())   # item 49: every command, hidden ones too
+        return 0 if args[:1] == ["help"] else _exit_after_help()
     parser = build_parser()
     if args and not args[0].startswith("-"):
         # A typo gets one helpful line, not the whole usage wall (client test 2026-11-21, #21).

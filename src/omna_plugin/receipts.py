@@ -420,7 +420,7 @@ def summary(records: list[dict]) -> dict[str, int]:
 NOT_MASKED_WORDS = {
     "pdf": "a PDF",
     "image": "a picture",
-    "old-office": "an old Word/Excel/PowerPoint file",
+    "old-office": "an old or binary Word/Excel/PowerPoint file (.doc, .xls, .xlsb, .ppt)",
     "pptx": "a PowerPoint file",
     "zip": "a zip file",
     "compressed": "a compressed file",

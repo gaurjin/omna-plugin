@@ -213,7 +213,7 @@ async def test_extension_checkin_updates_health(env):
 
     r = await client.post("/omna/extension-checkin", auth=EXT, json={"version": "0.6.0"})
     assert r.status_code == 200
-    assert r.json() == {"ok": True}
+    assert r.json()["ok"] is True and set(r.json()) == {"ok", "ruleset", "lists"}   # item 47: the two lists
 
     r = await client.get("/omna/health")
     body = r.json()
@@ -226,7 +226,7 @@ async def test_extension_checkin_without_version_key_reports_none(env):
     up, session, client = env
     r = await client.post("/omna/extension-checkin", auth=EXT, json={})
     assert r.status_code == 200
-    assert r.json() == {"ok": True}
+    assert r.json()["ok"] is True and set(r.json()) == {"ok", "ruleset", "lists"}   # item 47: the two lists
 
     r = await client.get("/omna/health")
     body = r.json()
@@ -248,7 +248,7 @@ async def test_extension_checkin_rejects_non_dict_json_without_500(env, malforme
         auth=EXT, headers={"content-type": "application/json"},
     )
     assert r.status_code == 200
-    assert r.json() == {"ok": True}
+    assert r.json()["ok"] is True and set(r.json()) == {"ok", "ruleset", "lists"}   # item 47: the two lists
 
     r = await client.get("/omna/health")
     body = r.json()

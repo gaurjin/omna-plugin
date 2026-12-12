@@ -695,6 +695,10 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
             c["_pii"] = c.get("_pii", 0) + r.pii
         if r.validated:
             c["_validated"] = c.get("_validated", 0) + r.validated
+        if r.left_visible:
+            c["_left_visible"] = c.get("_left_visible", 0) + r.left_visible
+        if r.always_masked:
+            c["_always_masked"] = c.get("_always_masked", 0) + r.always_masked
         for layer, n in r.by_layer.items():
             k = f"_layer_{layer}"
             c[k] = c.get(k, 0) + n
@@ -758,7 +762,8 @@ def _merged(a: MaskResult, b: MaskResult) -> MaskResult:
     for k, n in b.by_layer.items():
         layers[k] = layers.get(k, 0) + n
     return MaskResult(b.masked, counts, a.secrets + b.secrets, a.pii + b.pii, layers, b.validated,
-                      a.labels + b.labels, b.finds)
+                      a.labels + b.labels, b.finds, a.left_visible + b.left_visible,
+                      a.always_masked + b.always_masked)
 
 
 def is_tool_call(obj: dict) -> bool:

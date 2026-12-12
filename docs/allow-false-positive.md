@@ -69,7 +69,7 @@ omna start -d
 `omna status --details` lists what you have allowed:
 
 ```text
-              never mask:  support@ourshop.example
+              Never hide:  support@ourshop.example
 ```
 
 Other email addresses are still masked. Only this one is spared.

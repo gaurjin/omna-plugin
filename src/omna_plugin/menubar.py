@@ -45,7 +45,9 @@ _CLIENT: list = []   # one kept-open local connection for the 10-second check (i
 def _health(port: int) -> dict | None:
     try:
         if not _CLIENT:
-            _CLIENT.append(httpx.Client(timeout=1.0, trust_env=False))
+            # Both ends keep it open longer than the gap between checks
+            # (daemon.KEEP_ALIVE_S): httpx's own default dropped it after 5 s.
+            _CLIENT.append(httpx.Client(timeout=1.0, trust_env=False, limits=httpx.Limits(keepalive_expiry=60)))
         r = _CLIENT[0].get(f"{config.base_url(port)}/omna/health")
         if r.status_code == 200:
             return r.json()

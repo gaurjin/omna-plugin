@@ -37,9 +37,11 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import os
+import shutil
 import subprocess
 import sys
 import threading
+from pathlib import Path
 
 import omna_pii_mask
 
@@ -221,8 +223,68 @@ def model_for_chrome(text: str) -> str | None:
     return _choice(text)
 
 
+# Owner item 48 (2026-12-09): everything Omna makes lives in ONE folder,
+# config.home() (~/.omna). The masking engine (omna-pii-mask) keeps its smart
+# models in the Mac's cache folder unless told otherwise; it reads these two
+# settings each time it loads a model (omna-core-py lib.rs ``model_dir``).
+MODEL_VARS = {"OMNA_KIJI_MODEL_DIR": "kiji-pii", "OMNA_MODEL_DIR": "privacy-filter"}
+_SET_BY_US: dict[str, str] = {}
+_FOLDER_DONE: list[str] = []
+_FOLDER_LOCK = threading.Lock()
+
+
+def old_model_caches() -> list[Path]:
+    """Where the masking engine put the models before (macOS, then Linux)."""
+    xdg = os.environ.get("XDG_CACHE_HOME")
+    return [Path.home() / "Library" / "Caches" / "omna", (Path(xdg) if xdg else Path.home() / ".cache") / "omna"]
+
+
+def models_dir() -> Path:
+    from . import config
+    return config.home() / "models"
+
+
+def use_omna_folder() -> None:
+    """Point the masking engine at ~/.omna/models/{kiji-pii,privacy-filter},
+    before it first loads a model, in every process that masks. A model
+    already downloaded to the old cache folder is MOVED there once — never
+    downloaded again. A folder the person set themselves is left alone."""
+    home = str(models_dir())
+    if _FOLDER_DONE == [home]:
+        return
+    with _FOLDER_LOCK:
+        if _FOLDER_DONE != [home]:
+            _use_folder(home)
+
+
+def _use_folder(home: str) -> None:
+    for var, name in MODEL_VARS.items():
+        current = os.environ.get(var)
+        if current and _SET_BY_US.get(var) != current:
+            continue                                  # the person's own choice
+        new = models_dir() / name
+        if not new.exists():
+            for old in old_model_caches():
+                if (old / name).is_dir():
+                    try:
+                        new.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.move(str(old / name), str(new))
+                    except OSError:
+                        pass                          # the engine downloads it again; masking never waits
+                    break
+        os.environ[var] = str(new)
+        _SET_BY_US[var] = str(new)
+    for old in old_model_caches():
+        try:
+            old.rmdir()                               # only when nothing else is left in it
+        except OSError:
+            pass
+    _FOLDER_DONE[:] = [home]
+
+
 def mask(text: str, smart: bool, ruleset: str | None = None) -> dict:
     """omna_pii_mask.mask for the curl command's doors, with this machine's models."""
+    use_omna_folder()
     which = _choice() if smart else None
     key = receipts.fingerprint_key()
     if which is None:
@@ -233,6 +295,7 @@ def mask(text: str, smart: bool, ruleset: str | None = None) -> dict:
 def detect(text: str, smart: bool, ruleset: str | None = None, for_chrome: bool = False) -> list[dict]:
     """omna_pii_mask.detect with this machine's models; ``for_chrome`` uses
     the size rule (the compact model alone above BOTH_UP_TO_CHARS)."""
+    use_omna_folder()
     which = (_choice(text) if for_chrome else _choice()) if smart else None
     key = receipts.fingerprint_key()
     if which is None:
@@ -243,6 +306,7 @@ def detect(text: str, smart: bool, ruleset: str | None = None, for_chrome: bool 
 def download_models() -> None:
     """Fetch this machine's smart models now, compact first. Each file is
     checked against its pinned fingerprint; a model counts as ready only after."""
+    use_omna_folder()
     for name in models_here():
         try:
             omna_pii_mask.download_model(smart_model=name)
@@ -263,6 +327,7 @@ def start_downloads() -> threading.Thread:
 
 def verify_models() -> list[dict]:
     """Every smart-model file re-hashed against its pinned fingerprint, both models."""
+    use_omna_folder()
     rows = []
     for name in (PRIVACY_FILTER, COMPACT):
         for r in omna_pii_mask.verify_model(smart_model=name):

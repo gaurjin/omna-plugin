@@ -110,7 +110,7 @@ it runs. Pass `--no-system` to skip it and wire Claude Code only. `omna uninstal
 On a Mac, `omna init` also starts a menu-bar icon (`omna menubar`). Click it for today's three counts
 (Fields masked, Uploads protected, Sent as-is — the same words as Omna for Chrome), a Recent list, the
 on/off switch (pause for 15 minutes, 1 hour, or until you resume), Settings (File uploads, Restore on
-reply, Launch at login, Exceptions) and Export Proof Report (today, 7 or 30 days, as PDF, CSV or JSON,
+reply, Launch at login, Never hide, Always mask) and Export Proof Report (today, 7 or 30 days, as PDF, CSV or JSON,
 saved where you choose). **A pause switches masking off:** Omna keeps running but masks nothing, so
 browsers, desktop apps and coding tools go to the AI unmasked (an open Claude Code chat keeps working). The icon shows a red dot,
 and a timed pause ends by itself. Nothing is masked or recorded while paused; only the pause's start and end are written,
@@ -195,7 +195,7 @@ omna log --verify
 | `omna stop` / `omna ensure` | Stop the background proxy / start it if it is not running (the Claude Code hook calls this). |
 | `omna help` | The few commands most people need, in plain words. |
 | `omna status` | Running? Claude Code wired? Receipts today. |
-| `omna menubar` | Mac status icon (starts automatically): today's counts, Recent, pause/resume, Settings (**File uploads**, **Restore on reply** — one switch for every app, off by default — Launch at login, Exceptions) and Export Proof Report. Settings take effect on the next request — no restart. |
+| `omna menubar` | Mac status icon (starts automatically): today's counts, Recent, pause/resume, Settings (**File uploads**, **Restore on reply** — one switch for every app, off by default — Launch at login, **Never hide** and **Always mask** — your two word lists) and Export Proof Report. Settings take effect on the next request — no restart. |
 | `omna log [-n 20] [--verify] [--json]` | Local receipts. `--verify` checks the hash chain (e.g., `omna log --verify` → `OK: 3 receipts, chain intact`). |
 | `omna report [--days 7] [--json] [--html FILE]` | Weekly summary from the receipts: requests enabled, distinct secrets kept off the wire, PII tokenised, destinations, chain status, masking cost. |
 | `omna report --export FILE` | Write a **counts-only** copy of that report, safe to hand to a company admin — numbers plus your org/department tags. No prompt text, no real values, no usernames, no file paths, no app names. |
@@ -203,13 +203,14 @@ omna log --verify
 | `omna enroll [--org NAME] [--dept NAME] [--forget]` | Tag this machine so its exports can be grouped. With no arguments, shows the current tags. Nothing is sent anywhere — see below. |
 | `omna mask [TEXT or -]` | Mask a string or stdin. |
 | `omna style [tokens\|realistic]` | How a masked value is written: a numbered token (the default, every door) or a realistic fake value (your browser only — refused for anything that writes files). Prints what changed and which doors it affects. |
-| `omna allow VALUE` | Never mask this exact value again (false positive). Worked example: [docs/allow-false-positive.md](docs/allow-false-positive.md). |
+| `omna allow VALUE` | **Never hide**: leave this exact word or value visible from now on (a false alarm). Same list as Never hide in the menu bar and Omna for Chrome. Worked example: [docs/allow-false-positive.md](docs/allow-false-positive.md). |
+| `omna mask-always VALUE` | **Always mask**: hide this word or value every time, any capitalisation (a client or project name). Same list as Always mask in the menu bar and Omna for Chrome. |
 | `omna forget` | Wipe the token registry and its encryption key (personal-data tokens renumber; a secret's stand-in number is never reused, even after this). |
 | `omna crash [--show N] [--send] [--clear]` | What broke on this machine. Masked by Omna's own engine before it is written to disk, and **never sent anywhere** — `--send` opens a GitHub issue pre-filled with the report you just read, and you submit it or close the tab. |
 | `omna verify-model` | Re-hash both on-device smart models and compare every file to the hash this engine was built against. Does the full check every time, never a cached answer. |
 | `omna dashboard` | Open the live dashboard. It is protected by a local token (`~/.omna/dashboard.token`, owner-only), so another program on your machine cannot read your numbers over HTTP. The token is never part of the address the browser keeps: it rides after a `#` once, then in a header. |
 | `omna mappings` | Open the Mappings Review screen — every value Omna has masked, real values hidden until you click Reveal. Same token as the dashboard. |
-| `omna init [--project] [--no-system]` / `omna uninstall` | Wire / un-wire Claude Code, aider, Codex CLI, VS Code and Continue (each only if already installed), and (on a Mac, unless `--no-system`) the system proxy + certificate. `init` backs up every settings file it touches first and removes only its own keys on uninstall. `uninstall` also stops the proxy and deletes `~/.omna` (settings, the hidden-values list and the record file) and the list's key on every platform — the record chain's key stays in the Keychain so a reinstall continues the chain; the program itself is removed with `brew uninstall omna` or `uv tool uninstall omna-plugin`. |
+| `omna init [--project] [--no-system]` / `omna uninstall` | Wire / un-wire Claude Code, aider, Codex CLI, VS Code and Continue (each only if already installed), and (on a Mac, unless `--no-system`) the system proxy + certificate. `init` backs up every settings file it touches first and removes only its own keys on uninstall. `uninstall` also stops the proxy and deletes `~/.omna` (settings, the hidden-values list, the record file and the smart masking models), the list's key, and the leftovers older versions made outside it (`~/Library/Caches/omna`, `~/Library/Application Support/Omna`, `~/Library/Caches/dev.omna.plugin.app`) on every platform — the record chain's key stays in the Keychain so a reinstall continues the chain; the program itself is removed with `brew uninstall omna` or `uv tool uninstall omna-plugin`. |
 | `omna tools` / `omna enable TOOL` / `omna disable TOOL` | Show, or turn on/off, which tools Omna covers. `enable`/`disable claude-code`, `aider`, `codex`, or `continue` also wire/unwire it (same as `init`/`uninstall`); other tool names (Cursor) just record the policy today. |
 | `omna apps` / `omna bypass app NAME` / `omna mask app NAME` | Show, or set, what happens to an app's traffic through the system proxy: `mask` (default) tokenises it like everything else, `bypass` tunnels it through untouched (still receipted, so you can see what wasn't masked). |
 | `omna capture app NAME` | Stage 3: deep-capture an app that ignores the system proxy, via its own signed network extension. |
@@ -259,7 +260,8 @@ The proxy relays the stream as it arrives (pings included), forwards `anthropic-
 | `registry.json` | token → real value for reversible PII (needed to restore replies), for this session only: it is deleted when you quit Omna, uninstall or reinstall it, or restart your Mac. Secrets are never in it; they live in the running proxy's memory only. For each secret it keeps only its stand-in **number** against a keyed fingerprint (never the secret), so the same secret gets the same stand-in after a restart. | 0600 + **encrypted** |
 | `receipts.jsonl` | one hash-chained record per request: route, status, ms, and what was found (kind, layer, what was done, a keyed fingerprint of each value). No values. Omna for Chrome's records join the same chain while the curl command runs, so `omna report` covers both. | 0600 + **encrypted** |
 | `fingerprint.key` | only on a machine without a Keychain: the secret that keys the value fingerprints (on a Mac it comes from the Keychain). | 0600 |
-| `ruleset.json` | your allowlist and custom patterns (`{"allowlist": [...], "custom_rules": [{"label": "CUSTOMER_ID", "pattern": "ACME-\\d{6}"}]}`). Created with loopback addresses (`127.0.0.1`, `0.0.0.0`, `::1`, `localhost`) allowlisted. An allowlist **pattern** never spares a secret (only an entry naming one exact value does, e.g. via `omna allow`), and a pattern that matches everything (`.+`) is refused and named in `omna status`. The file's fingerprint is on every receipt, so a change to what is not masked shows in `omna report`. | 0600 |
+| `models/` | the smart masking models (`kiji-pii`, `privacy-filter`). Everything Omna makes lives in this one folder; a copy left in `~/Library/Caches/omna` by an older version is moved here once, never downloaded again. | |
+| `ruleset.json` | your two lists — **Never hide** (`allowlist`, `omna allow`) and **Always mask** (`custom_rules`, `omna mask-always`) — (`{"allowlist": [...], "custom_rules": [{"label": "CUSTOMER_ID", "pattern": "ACME-\\d{6}"}]}`). Created with loopback addresses (`127.0.0.1`, `0.0.0.0`, `::1`, `localhost`) allowlisted. An allowlist **pattern** never spares a secret (only an entry naming one exact value does, e.g. via `omna allow`), and a pattern that matches everything (`.+`) is refused and named in `omna status`. The file's fingerprint is on every receipt, so a change to what is not masked shows in `omna report`. | 0600 |
 | `secret_counters.json` | the highest stand-in number given to each kind of secret — numbers only, so a number never comes to mean a second secret, even after a restart or `omna forget`. | 0600 |
 | `paused.json` | only while masking is paused or stopped on purpose: since when, and when the pause ends by itself. | 0600 |
 | `proxy.log`, `omna.pid` | background-process housekeeping | |
@@ -526,7 +528,7 @@ other misses. One exception keeps the browser quick: when Omna for Chrome asks f
 
 The models download **in the background**: starting Omna never waits on a download, and until a model
 has arrived and passed its check, every message still gets fast masking. `omna status` says which
-models are ready. Each downloads once, from its publisher, and every file is checked against a pinned SHA-256 before it
+models are ready. Each downloads once, from its publisher, into `~/.omna/models`, and every file is checked against a pinned SHA-256 before it
 is used (`omna verify-model` re-checks them). Nothing is sent anywhere: the models run on your machine.
 Smart masking uses up to 4 cores, and steps down to 3 after 10 minutes and 2 after 30 minutes of
 non-stop work so a long job does not overheat a fanless Mac; a 2-minute rest brings it back to 4.

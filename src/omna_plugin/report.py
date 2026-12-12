@@ -11,10 +11,11 @@ from __future__ import annotations
 import html
 import json
 import math
+import re
 from collections import Counter
 from datetime import datetime, timedelta
 
-from . import config, receipts, shared
+from . import config, receipts, ruleset, shared
 from .engine import engine_version
 
 SECRET_KINDS_HINT = ("KEY", "TOKEN", "SECRET", "PASSWORD", "JWT", "CONNECTION_STRING", "CREDENTIAL", "WEBHOOK")
@@ -41,10 +42,13 @@ def _pct(values: list[int], pct: float) -> int:
 
 
 def build(days: int = 7) -> dict:
-    """Aggregate the last ``days`` days of receipts into one dict."""
+    """Aggregate the last ``days`` days of receipts into one dict. One day is
+    "Today": since this Mac's midnight, not the last 24 hours (owner item 38,
+    2026-12-09: a Today report showed two dates)."""
     all_recs = receipts.tail(0)
     now = datetime.now().astimezone()
-    since = now - timedelta(days=days)
+    since = (now.replace(hour=0, minute=0, second=0, microsecond=0) if days == 1
+             else now - timedelta(days=days))
     recs = []
     period_recs: list[dict] = []          # every record of the period, in order (the exported report)
     for r in all_recs:
@@ -232,6 +236,11 @@ def build(days: int = 7) -> dict:
         "what_left_the_machine": "masked requests only, to the AI provider you were already using; nothing to Omna",
         # The exported Proof Report's numbers (PDF / CSV / JSON — issue 10).
         "plain": plain_numbers,
+        # Owner item 53: the person's two lists — the counts of words now, and
+        # how often each list was used in this period (never the words).
+        "lists": {k: len(v) for k, v in ruleset.lists().items()},
+        "left_visible": sum(int(r.get("left_visible") or 0) for _, r in recs),
+        "always_masked": sum(int(r.get("always_masked") or 0) for _, r in recs),
     }
 
 
@@ -376,7 +385,7 @@ _HOST_TOOLS = {"chatgpt.com": "ChatGPT (web)", "chat.openai.com": "ChatGPT (web)
 def _tool_name(r: dict) -> str:
     """The AI tool a record belongs to, in plain words."""
     if r.get("door") == "chrome":
-        return f"{r.get('host') or r.get('site') or 'a website'} (Omna for Chrome)"
+        return f"{_site_words(str(r.get('host') or r.get('site') or ''))} (Omna for Chrome)"
     host = str(r.get("host") or r.get("upstream") or "")
     app = str(r.get("app") or "")
     if r.get("door", "api") == "api":
@@ -384,7 +393,7 @@ def _tool_name(r: dict) -> str:
     word = _HOST_TOOLS.get(host)
     if app and word:
         return f"{word} in {app}"
-    return app or word or host or "unknown"
+    return app or word or (_site_words(host) if host else "unknown")
 
 
 _REPORT_CSS = """
@@ -413,10 +422,12 @@ section{margin-top:44px}
 h2{font-family:var(--disp);font-weight:700;font-size:18px;margin-bottom:4px} h3{font-family:var(--disp);font-weight:700;font-size:14px;margin:22px 0 4px}
 .h-sub{font-size:12px;color:var(--gray);margin-bottom:14px;max-width:680px}
 table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line)}
-th{font-family:var(--mono);font-size:10px;text-transform:uppercase;letter-spacing:.09em;color:var(--gray);text-align:left;padding:9px 13px;border-bottom:1px solid var(--line);font-weight:500}
-td{padding:10px 13px;border-bottom:1px solid var(--line);vertical-align:middle} tr:last-child td{border-bottom:none}
+th{white-space:nowrap;font-family:var(--mono);font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--gray);text-align:left;padding:9px 13px;border-bottom:1px solid var(--line);font-weight:500}
+td{padding:10px 11px;border-bottom:1px solid var(--line);vertical-align:middle} tr:last-child td{border-bottom:none}
 .num{font-family:var(--mono);font-size:12px} .toolname{font-weight:600}
-.pill{display:inline-block;font-family:var(--mono);font-size:10px;padding:3px 9px;border-radius:20px;font-weight:500}
+table.tools th,table.tools td{padding-left:6px;padding-right:6px} table.tools th{letter-spacing:0;font-size:9px}
+table.tools .toolname{min-width:130px} table.tools .pill{font-size:9px;padding:3px 6px;letter-spacing:0}
+.pill{white-space:nowrap;display:inline-block;font-family:var(--mono);font-size:10px;padding:3px 9px;border-radius:20px;font-weight:500}
 .pill.fixed{background:var(--teal-soft);color:var(--teal)} .pill.open{background:var(--red-soft);color:var(--red)} .pill.corp{background:#EEF0F5;color:var(--ink)}
 .cat{display:inline-block;padding:2px 8px;border-radius:4px;font-size:10px;font-family:var(--mono)}
 .cat.secret{background:var(--amber-soft);color:var(--amber);font-weight:500} .cat.pii{background:var(--teal-soft);color:var(--teal)}
@@ -602,9 +613,25 @@ _UPPER = {"AWS", "API", "ID", "URL", "SSN", "JWT", "IBAN", "IP", "SSH", "GCP", "
 _SITE_WORDS = {h: name for name, hosts in shared.EXTENSION_SITES.items() for h in hosts} | {
     "api.anthropic.com": "Anthropic", "api.openai.com": "OpenAI", "generativelanguage.googleapis.com": "Gemini API"}
 _APP_WORDS = {"claude": "Claude Code", "node": "Claude Code", "Google Chrome": "Chrome", "Arc": "Arc",
+              "Google Chrome for Testing": "Chrome", "Google Chrome Canary": "Chrome",
+              # Safari's own network process (WebKit), item 55.
+              "com.apple.WebKit.Networking": "Safari", "com.apple.Safari": "Safari",
               "Safari": "Safari", "Firefox": "Firefox", "Microsoft Edge": "Edge", "Brave Browser": "Brave",
               "Claude": "Claude desktop app", "ChatGPT": "ChatGPT desktop app", "Codex": "Codex",
               "python": "a Python program", "python3": "a Python program", "Cursor": "Cursor", "Code": "VS Code"}
+
+
+def _site_words(host: str) -> str:
+    """The AI product a web address belongs to, by name — never the raw address
+    (owner item 39, 2026-12-09: "sdmntprcentralus.oaiusercontent.com" is
+    ChatGPT's file storage). Unknown → a plain "an AI service"."""
+    if host in _SITE_WORDS:
+        return _SITE_WORDS[host]
+    from . import sites
+    s = sites._site(host)
+    if s is not None:
+        return s.name
+    return next((name for h, name in _SITE_WORDS.items() if sites.on(host, h)), "an AI service")
 
 
 def kind_words(kind: str) -> str:
@@ -627,20 +654,45 @@ def _fps(f: dict) -> list:
     return [fps] if isinstance(fps, str) else list(fps or [])
 
 
+# A macOS process or bundle name ("com.apple.WebKit.Networking") is never shown
+# (owner item 55, 2026-12-09): it is named, or called "an app on this Mac".
+_BUNDLE_ID = re.compile(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+){2,}")
+UNNAMED_APP = "an app on this Mac"
+# Claude Code reaches Omna's own API door on this Mac; the Mac-wide door sees
+# that hop as a request to 127.0.0.1 (owner item 56: a second "Claude Code" row).
+_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
+_CODING_TOOLS = ("Claude Code", "Codex", "Cursor", "VS Code")
+
+
+def app_words(raw: str | None) -> str | None:
+    """An app's name in plain words; None when Omna could not tell which app."""
+    raw = str(raw or "")
+    if not raw or raw == "unknown app":
+        return None
+    if raw in _APP_WORDS:
+        return _APP_WORDS[raw]
+    if _BUNDLE_ID.fullmatch(raw):
+        return UNNAMED_APP
+    return raw
+
+
 def tool_words(r: dict) -> tuple[str, str]:
     """(the AI tool, what checked it) for one record, in plain words."""
     host = str(r.get("host") or r.get("upstream") or r.get("site") or "")
-    site = _SITE_WORDS.get(host, host or "an AI service")
+    site = _site_words(host)
     if r.get("door") == "chrome":
         return f"{site} in Chrome", "Omna for Chrome"
-    raw = str(r.get("app") or "")
-    app = _APP_WORDS.get(raw, raw)
-    if r.get("door", "api") == "api" or host in ("api.anthropic.com", "api.openai.com"):
-        if not raw or app in ("Claude Code", "Codex", "Cursor", "VS Code"):
-            name = app or ("Claude Code" if host == "api.anthropic.com" else "A coding tool")
-            return (name if host in ("api.anthropic.com", "") or app == "Codex" else f"{name} → {site}"), "Omna on this Mac"
+    app = app_words(r.get("app"))
+    if r.get("door", "api") == "api" or host in ("api.anthropic.com", "api.openai.com") or host in _LOCAL_HOSTS:
+        if app is None and r.get("door", "api") != "api":
+            return f"{site} (app not identified)", "Omna on this Mac"
+        if app is None or app in _CODING_TOOLS:
+            name = app or ("Claude Code" if host in ("api.anthropic.com", "") or host in _LOCAL_HOSTS
+                           else "A coding tool")
+            same = host in ("api.anthropic.com", "") or host in _LOCAL_HOSTS or app == "Codex"
+            return (name if same else f"{name} → {site}"), "Omna on this Mac"
         return f"{app[0].upper() + app[1:]} → {site}", "Omna on this Mac"
-    if not raw or raw == "unknown app":
+    if app is None:
         return f"{site} (app not identified)", "Omna on this Mac"
     if app.endswith("desktop app"):
         return app, "Omna on this Mac"
@@ -652,8 +704,9 @@ def plain(recs: list[dict], chain: tuple) -> dict:
     A message is counted by the SAME rule as `omna status` and the menu bar
     (cli._is_message: no background pings, no empty or refused requests; an
     Omna for Chrome send only when the door did not see it already)."""
-    from .cli import _is_message, chrome_sends_not_seen
+    from .cli import CHROME_SEND_WINDOW_S, _is_message, chrome_sends_not_seen
     chrome_sends = {id(r) for r in chrome_sends_not_seen(recs)}
+    chrome_last: dict[str, float] = {}       # site → when its last Hide / Send as-is record was made
     seen: set[str] = set()
     kinds: dict[str, dict] = {}
     tools: dict[tuple, dict] = {}
@@ -667,12 +720,13 @@ def plain(recs: list[dict], chain: tuple) -> dict:
         tool, how = tool_words(r)
         note = str(r.get("note") or "")
         if note == "tls-refused":
-            app = _APP_WORDS.get(str(r.get("app") or ""), str(r.get("app") or ""))
-            refused[app if app and app != "unknown app" else "an app Omna could not identify"] += 1
+            app = app_words(r.get("app"))
+            refused[app if app and app != UNNAMED_APP else "an app Omna could not identify"] += 1
             continue
         row = tools.setdefault((tool, how), {"tool": tool, "checked_by": how, "messages": 0, "fields_masked": 0,
                                              "uploads_protected": 0, "sent_as_is": 0})
-        is_msg = (id(r) in chrome_sends) if r.get("door") == "chrome" else _is_message(r)
+        is_msg = _chrome_message(r, chrome_sends, chrome_last, CHROME_SEND_WINDOW_S) if r.get("door") == "chrome" \
+            else _is_message(r)
         if is_msg:
             row["messages"] += 1
         finds = [f for f in (r.get("finds") or []) if isinstance(f, dict)]
@@ -724,6 +778,8 @@ def plain(recs: list[dict], chain: tuple) -> dict:
             errors[_why_failed(st)] += 1
     rows = sorted(tools.values(), key=lambda x: (-x["messages"], -x["fields_masked"], x["tool"]))
     rows = [t for t in rows if t["messages"] or t["fields_masked"] or t["uploads_protected"] or t["sent_as_is"]]
+    for t in rows:
+        t["status"] = _row_status(t)
     kind_rows = sorted(kinds.values(), key=lambda x: (-x["fields_masked"], x["kind"]))
     fields = sum(k["fields_masked"] for k in kind_rows)
     return {
@@ -746,6 +802,68 @@ def plain(recs: list[dict], chain: tuple) -> dict:
     }
 
 
+# Omna for Chrome's records that stand for one message to the AI (owner item 58,
+# 2026-12-09: a row with 9 details hidden and 0 messages): a send, a Hide, a
+# Send as-is, an upload it checked or could not read. Its "sent" note counts
+# unless the door already counted that send, or a Hide / Send as-is record of
+# the same site just before it already did.
+_CHROME_SENDS = frozenset({"typed", "sent_as_is"})
+_CHROME_UPLOADS = frozenset({"file", "picture", "not_read"})
+
+
+def _chrome_message(r: dict, not_seen: set, last: dict, window: int) -> bool:
+    kind, site = r.get("kind"), str(r.get("host") or r.get("site") or "")
+    t = _parse_ts(str(r.get("ts", "")))
+    when = t.timestamp() if t is not None else None
+    if kind in _CHROME_SENDS:
+        if when is not None:
+            last[site] = when
+        return True
+    if kind in _CHROME_UPLOADS:
+        return True
+    if kind == "sent" and id(r) in not_seen:
+        before = last.pop(site, None)
+        return not (before is not None and when is not None and 0 <= when - before <= window)
+    return False
+
+
+def _row_status(t: dict) -> str:
+    """One status for every tool row, the same in the PDF, CSV and JSON (owner
+    item 40, 2026-12-09: a row with only uploads and Sent as-is had none)."""
+    if t["fields_masked"] or t["uploads_protected"]:
+        return "Masked"            # item 57: a protected upload was masked, whatever else went as-is
+    if t["sent_as_is"] and t["sent_as_is"] >= t["messages"]:
+        return "Sent as-is"        # nothing else happened: everything went as it was
+    return "Checked · nothing found"
+
+
+_STATUS_PILL = {"Masked": "fixed", "Checked · nothing found": "corp", "Sent as-is": "open"}
+
+
+def _n(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def list_lines(d: dict) -> list[str]:
+    """The person's two lists, side by side (owner item 53, 2026-12-09): how
+    many words each holds now and how often they were used in this period.
+    Never the words themselves; the built-in entries are not the person's."""
+    lists = d.get("lists") or {}
+    return [f"Never hide: {_n(int(lists.get('never_hide') or 0), 'word')}, "
+            f"left visible {_n(int(d.get('left_visible') or 0), 'time')}.",
+            f"Always mask: {_n(int(lists.get('always_mask') or 0), 'word')}, "
+            f"hidden {_n(int(d.get('always_masked') or 0), 'time')}."]
+
+
+def period_range(d: dict) -> str:
+    """Today: "2026-12-09, until 19:18 EST" — one date (owner item 59). Other
+    periods: "from 2026-12-02 to 2026-12-09 19:18 EST"."""
+    if d.get("period_days") == 1:
+        day, _, clock = str(d["generated"]).partition(" ")
+        return f"{day}, until {clock}" if clock else day
+    return f"from {d['since']} to {d['generated']}"
+
+
 def _blocked_words(n: int) -> str:
     if not n:
         return ", and none was blocked"
@@ -758,34 +876,31 @@ def _notes(d: dict) -> list[str]:
     n = d.get("protection_off_times", 0)
     if n:
         mins = (d.get("protection_off_seconds", 0) + 59) // 60
-        out.append(f"Omna was paused or stopped {n} time{'s' if n != 1 else ''}, about {mins} minutes in total. "
+        out.append(f"Omna was paused or stopped {_n(n, 'time')}, about {_n(mins, 'minute')} in total. "
                    "In that time, messages went to AI without masking.")
     m = p["masking_used"]
     if m.get("smart") or m.get("fast"):
         parts = []
         if m.get("smart"):
-            parts.append(f"smart masking (rules plus small AI models on this Mac) for {m['smart']} messages")
+            parts.append(f"smart masking (rules plus small AI models on this Mac) for {_n(m['smart'], 'message')}")
         if m.get("fast"):
-            parts.append(f"fast masking (rules only) for {m['fast']} messages")
+            parts.append(f"fast masking (rules only) for {_n(m['fast'], 'message')}")
         out.append("Omna used " + " and ".join(parts) + ".")
     if m.get("fast-smart-not-ready"):
-        out.append(f"{m['fast-smart-not-ready']} messages had fast masking only, because the smart masking models "
+        out.append(f"{_n(m['fast-smart-not-ready'], 'message')} had fast masking only, because the smart masking models "
                    "were still downloading.")
     if d.get("avg_mask_ms"):
         out.append(f"Masking took {d['avg_mask_ms']} ms per message on average, on this Mac.")
-    rs = d.get("rulesets") or []
-    if len(rs) > 1:
-        out.append(f"Your list of exceptions (words Omna never hides) changed {len(rs) - 1} "
-                   f"time{'s' if len(rs) > 2 else ''} in this period.")
+    out += list_lines(d)
     if p["errors"]:
         why = ", ".join(f"{k.replace('the provider', 'the AI service').replace('provider', 'AI service')} {v}"
                         for k, v in p["errors"].items())
-        out.append(f"The AI service answered {sum(p['errors'].values())} messages with an error ({why}).")
+        out.append(f"The AI service answered {_n(sum(p['errors'].values()), 'message')} with an error ({why}).")
     closed = p["connections_closed"]
     if closed:
         total = sum(c["count"] for c in closed)
         who = ", ".join(f"{c['app']} {c['count']}" for c in closed)
-        out.append(f"{total} connections were closed by the app before any message was sent ({who}). This happens "
+        out.append(f"{_n(total, 'connection')} {'was' if total == 1 else 'were'} closed by the app before any message was sent ({who}). This happens "
                    "for a few seconds when Omna restarts. An app that does it every time does not let Omna check it.")
     if p["partly_checked"]:
         out.append("Read, with one part not checked: " + ", ".join(f"{u['what']} ×{u['count']}" for u in p["partly_checked"]) + ".")
@@ -825,8 +940,7 @@ def render_html(d: dict) -> str:
     e = html.escape
     p = d["plain"]
     period = PERIOD_TITLE.get(d["period_days"], f"Last {d['period_days']} days")
-    status = lambda t: ("<span class='pill fixed'>MASKED</span>" if t["fields_masked"]  # noqa: E731
-                        else "<span class='pill corp'>CHECKED · NOTHING FOUND</span>" if t["messages"] else "")
+    status = lambda t: f"<span class='pill {_STATUS_PILL[t['status']]}'>{e(t['status'].upper())}</span>"  # noqa: E731
     tools = "".join(
         f"<tr><td class=toolname>{e(t['tool'])}</td><td>{e(t['checked_by'])}</td><td class=num>{t['messages']}</td>"
         f"<td class=num>{t['fields_masked']}</td><td class=num>{t['uploads_protected']}</td>"
@@ -851,18 +965,18 @@ def render_html(d: dict) -> str:
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Omna Proof Report · This Mac · {e(period)}</title><style>{_REPORT_CSS}</style></head><body><div class=wrap>
 <div class=topbar><div class=brand>{LOGO_SVG}<small>MASK IT. PROVE IT.</small></div>
-<div class=scope><b>AI Protection Report · This Mac</b><br>{e(period)} · {e(d['since'])} to {e(d['generated'])}</div></div>
+<div class=scope><b>AI Protection Report · This Mac</b><br>{e(period)} · {e(period_range(d))}</div></div>
 <div class=exec>
 <div><div class=k-label>AI messages checked</div><div class=k-big>{p['messages_checked']}</div><div class=k-sub>in this period · {p['blocked']} blocked</div></div>
-<div><div class=k-label>Fields masked</div><div class=k-big>{p['fields_masked']}</div><div class=k-sub>{p['secrets']} secrets · {p['personal_details']} personal details · each counted once</div></div>
+<div><div class=k-label>Fields masked</div><div class=k-big>{p['fields_masked']}</div><div class=k-sub>{_n(p['secrets'], 'secret')} · {_n(p['personal_details'], 'personal detail')} · each counted once</div></div>
 <div><div class=k-label>Uploads protected</div><div class=k-big>{p['uploads_protected']}</div><div class=k-sub>files and pictures checked</div></div>
 <div><div class=k-label>Sent as-is</div><div class="k-big {'warn' if p['sent_as_is'] else ''}">{p['sent_as_is']}</div><div class=k-sub>you chose to, or Omna could not read it</div></div>
-<div><div class=k-label>Record chain</div><div class="k-big {'ok' if chain_ok else 'bad'}">{'intact' if chain_ok else 'BROKEN'}</div><div class=k-sub>all {p['records_on_this_mac']} records on this Mac{', none changed' if chain_ok else ''}</div></div>
+<div><div class=k-label>Record chain</div><div class="k-big {'ok' if chain_ok else 'bad'}">{'intact' if chain_ok else 'BROKEN'}</div><div class=k-sub>{'all ' if p['records_on_this_mac'] != 1 else ''}{_n(p['records_on_this_mac'], 'record')} on this Mac{', none changed' if chain_ok else ''}</div></div>
 </div>
-<div class=unlock>{p['messages_checked']} messages went from this Mac to AI in this period{_blocked_words(p['blocked'])}. Omna hid {p['fields_masked']} private details on this Mac before they were sent, and every message has a record.</div>
+<div class=unlock>{_n(p['messages_checked'], 'message')} went from this Mac to AI in this period{_blocked_words(p['blocked'])}. Omna hid {_n(p['fields_masked'], 'private detail')} on this Mac before they were sent, and every message has a record.</div>
 <section><span class="sec-tag s1">1 · WHAT WAS USED</span><h2>AI tools on this Mac</h2>
 <p class=h-sub>Every AI tool this Mac sent a message to in this period, and what checked it. Each private detail is counted once, for the first tool that sent it.</p>
-<table><tr><th>Tool</th><th>Checked by</th><th>Messages</th><th>Fields masked</th><th>Uploads protected</th><th>Sent as-is</th><th>Status</th></tr>{tools}</table></section>
+<table class=tools><tr><th>Tool</th><th>Checked by</th><th>Messages</th><th>Fields masked</th><th>Uploads protected</th><th>Sent as-is</th><th>Status</th></tr>{tools}</table></section>
 <section><span class="sec-tag s2">2 · WHAT WAS HIDDEN</span><h2>Private details, by kind</h2>
 <p class=h-sub>Each different detail is counted once. None of them left this Mac, so there is nothing to report as a leak.</p>
 <table><tr><th>Kind</th><th>Category</th><th>Fields masked</th><th>Result</th></tr>{catches}</table>
@@ -889,13 +1003,17 @@ def export_dict(d: dict) -> dict:
         "report": "Omna Proof Report",
         "computer": "This Mac",
         "period": {"name": PERIOD_TITLE.get(d["period_days"], f"Last {d['period_days']} days"),
-                   "from": d["since"], "to": d["generated"]},
+                   "from": d["since"], "to": d["generated"], "shown_as": period_range(d)},
         "summary": {k: p[k] for k in ("messages_checked", "fields_masked", "secrets", "personal_details",
                                       "uploads_protected", "sent_as_is", "record_chain_intact",
                                       "records_on_this_mac")},
         "tools": p["tools"],
         "hidden_by_kind": p["kinds"],
         "sent_as_is": p["sent_as_is_detail"],
+        "your_lists": {"never_hide": {"words": int((d.get("lists") or {}).get("never_hide") or 0),
+                                      "left_visible_times": int(d.get("left_visible") or 0)},
+                       "always_mask": {"words": int((d.get("lists") or {}).get("always_mask") or 0),
+                                       "hidden_times": int(d.get("always_masked") or 0)}},
         "good_to_know": _notes(d),
         "omna": _public_version(),
         "masking_engine": "omna-pii-mask " + str(d["engine"]).split("+")[0],
@@ -914,7 +1032,7 @@ def to_csv(d: dict) -> str:
     x = export_dict(d)
     out = io.StringIO()
     w = csv.writer(out)
-    w.writerow(["Omna Proof Report", "This Mac", x["period"]["name"], f"{x['period']['from']} to {x['period']['to']}"])
+    w.writerow(["Omna Proof Report", "This Mac", x["period"]["name"], x["period"]["shown_as"]])
     w.writerow([])
     w.writerow(["Summary", "Number"])
     words = {"messages_checked": "AI messages checked", "fields_masked": "Fields masked", "secrets": "Secrets",
@@ -924,9 +1042,10 @@ def to_csv(d: dict) -> str:
     for k, v in x["summary"].items():
         w.writerow([words[k], "yes" if v is True else "no" if v is False else v])
     w.writerow([])
-    w.writerow(["Tool", "Checked by", "Messages", "Fields masked", "Uploads protected", "Sent as-is"])
+    w.writerow(["Tool", "Checked by", "Messages", "Fields masked", "Uploads protected", "Sent as-is", "Status"])
     for t in x["tools"]:
-        w.writerow([t["tool"], t["checked_by"], t["messages"], t["fields_masked"], t["uploads_protected"], t["sent_as_is"]])
+        w.writerow([t["tool"], t["checked_by"], t["messages"], t["fields_masked"], t["uploads_protected"], t["sent_as_is"],
+                    t["status"]])
     w.writerow([])
     w.writerow(["Kind", "Category", "Fields masked"])
     for k in x["hidden_by_kind"]:

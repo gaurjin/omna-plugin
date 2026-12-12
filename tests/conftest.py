@@ -40,6 +40,9 @@ def _never_touch_the_real_home_folder(monkeypatch, tmp_path_factory):
     (found 2026-11-14 while checking that uninstall reverses everything).
     The whole suite now has a throwaway home folder."""
     monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+    # The smart models' old cache (smart.old_model_caches) follows HOME, or
+    # XDG_CACHE_HOME when set: never let a test move the real one (item 48).
+    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
 
 
 @pytest.fixture(autouse=True)

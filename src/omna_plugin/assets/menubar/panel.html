@@ -127,22 +127,33 @@ button{cursor:default;font-family:inherit}
       <div class="sect">PROTECTION</div>
       <div class="row"><div><div class="n">File uploads</div><div class="s">On: files are checked and masked before upload. Off: files go as they are.</div></div><button id="s-uploads" class="sw" aria-label="File uploads"></button></div>
       <div class="row"><div><div class="n">Restore on reply<span class="badge">(shield mode)</span></div><div class="s">On: replies show your real values, in every app. Off: they show stand-ins like [PERSON_1].</div></div><button id="s-restore" class="sw"></button></div>
-      <div class="row" id="s-exc"><div><div class="n">Exceptions</div><div class="s">Words and values Omna never hides.</div></div><div class="right"><span id="exc-count">None</span> ›</div></div>
+      <div class="row" id="s-never"><div><div class="n">Never hide</div><div class="s">Words and values Omna always leaves visible.</div></div><div class="right"><span id="never-count">None</span> ›</div></div>
+      <div class="row" id="s-always"><div><div class="n">Always mask</div><div class="s">Words and values Omna always hides.</div></div><div class="right"><span id="always-count">None</span> ›</div></div>
       <div class="sect">SYSTEM</div>
       <div class="row"><div><div class="n">Launch at login</div><div class="s">Start quietly when your Mac starts.</div></div><button id="s-login" class="sw"></button></div>
       <div class="two"><button class="btn" id="logs">&gt;_ Open logs</button><button class="btn red" id="quit">⏻ Quit Omna</button></div>
     </div>
   </div>
 
-  <!-- exceptions -->
-  <div id="v-exc" class="hidden">
+  <!-- the two lists (owner item 50): Never hide / Always mask -->
+  <div id="v-never" class="hidden">
     <div class="sep"></div>
     <div class="body">
-      <div class="sect">EXCEPTIONS</div>
+      <div class="sect">NEVER HIDE</div>
       <p class="p">Omna hides private details by default. Add a word or value below and Omna will never hide it — for example your company's name.</p>
-      <div class="input"><input id="exc-in" placeholder="e.g. Acme Robotics" maxlength="200"><button id="exc-add">Add</button></div>
-      <div class="err" id="exc-err"></div>
-      <div class="list" id="exc-list"></div>
+      <div class="input"><input id="never-in" placeholder="e.g. Acme Robotics" maxlength="200"><button id="never-add">Add</button></div>
+      <div class="err" id="never-err"></div>
+      <div class="list" id="never-list"></div>
+    </div>
+  </div>
+  <div id="v-always" class="hidden">
+    <div class="sep"></div>
+    <div class="body">
+      <div class="sect">ALWAYS MASK</div>
+      <p class="p">Add a word or value below and Omna will always hide it, in any capitalisation — for example a client's or a project's name.</p>
+      <div class="input"><input id="always-in" placeholder="e.g. Project Falcon" maxlength="200"><button id="always-add">Add</button></div>
+      <div class="err" id="always-err"></div>
+      <div class="list" id="always-list"></div>
     </div>
   </div>
 
@@ -173,7 +184,7 @@ function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.
 
 function show(v) {
   view = v;
-  for (const k of ["main", "settings", "exc", "export"]) $("v-" + k).classList.toggle("hidden", k !== v);
+  for (const k of ["main", "settings", "never", "always", "export"]) $("v-" + k).classList.toggle("hidden", k !== v);
   $("nav").innerHTML = v === "main" ? GEAR : BACK;
   $("nav").setAttribute("aria-label", v === "main" ? "Settings" : "Back");
   if (v === "export") send("preview", period);
@@ -199,10 +210,13 @@ function render(s) {
   $("s-restore").classList.toggle("on", s.settings.restore);
   $("s-uploads").classList.toggle("on", s.settings.uploads);
   $("s-login").classList.toggle("on", s.settings.login);
-  $("exc-count").textContent = s.exceptions.length ? String(s.exceptions.length) : "None";
-  const l = $("exc-list"); l.textContent = "";
-  if (!s.exceptions.length) l.append(el("div", "none", "Omna hides every private detail it finds."));
-  for (const v of s.exceptions) { const it = el("div", "item"); const b = el("button", "link", "Remove"); b.onclick = () => send("exc_remove", v); it.append(el("span", null, v), b); l.append(it); }
+  for (const [k, words, empty] of [["never", s.never_hide, "Omna hides every private detail it finds."],
+                                   ["always", s.always_mask, "Nothing extra. Omna hides the private details it finds."]]) {
+    $(k + "-count").textContent = words.length ? String(words.length) : "None";
+    const l = $(k + "-list"); l.textContent = "";
+    if (!words.length) l.append(el("div", "none", empty));
+    for (const v of words) { const it = el("div", "item"); const b = el("button", "link", "Remove"); b.onclick = () => send(k + "_remove", v); it.append(el("span", null, v), b); l.append(it); }
+  }
   $("fdot").className = "d " + s.status[0];
   $("ftext").textContent = s.status[1];
   $("fver").textContent = s.version ? "v" + s.version : "";
@@ -215,10 +229,10 @@ function preview(p) {
   const n = $("pnums"); n.textContent = "";
   p.counts.forEach((v, i) => { const d = el("div"); d.append(el("b", null, String(v)), el("span", null, S ? S.labels[i] : "")); n.append(d); });
 }
-function excError(t) { $("exc-err").textContent = t || ""; if (!t) $("exc-in").value = ""; }
+function listError(k, t) { $(k + "-err").textContent = t || ""; if (!t) $(k + "-in").value = ""; }
 
 $("sw").onclick = () => send("toggle", !(S && S.on));
-$("nav").onclick = () => show(view === "main" ? "settings" : view === "exc" ? "settings" : "main");
+$("nav").onclick = () => show(view === "main" ? "settings" : (view === "never" || view === "always") ? "settings" : "main");
 document.querySelectorAll("[data-pause]").forEach((b) => b.onclick = () => send("pause", b.dataset.pause));
 $("resume").onclick = () => send("resume");
 $("clear").onclick = () => send("clear_recent");
@@ -226,12 +240,15 @@ $("export").onclick = () => show("export");
 $("s-restore").onclick = () => send("restore", !(S && S.settings.restore));
 $("s-uploads").onclick = () => send("uploads", !(S && S.settings.uploads));
 $("s-login").onclick = () => send("login", !(S && S.settings.login));
-$("s-exc").onclick = () => show("exc");
+$("s-never").onclick = () => show("never");
+$("s-always").onclick = () => show("always");
 $("logs").onclick = () => send("logs");
 $("quit").onclick = () => send("quit");
 $("feedback").onclick = () => send("feedback");
-$("exc-add").onclick = () => send("exc_add", $("exc-in").value);
-$("exc-in").addEventListener("keydown", (e) => { if (e.key === "Enter") send("exc_add", $("exc-in").value); });
+for (const k of ["never", "always"]) {
+  $(k + "-add").onclick = () => send(k + "_add", $(k + "-in").value);
+  $(k + "-in").addEventListener("keydown", (e) => { if (e.key === "Enter") send(k + "_add", $(k + "-in").value); });
+}
 for (const [id, set] of [["period", (v) => { period = v; send("preview", v); }], ["format", (v) => { format = v; }]]) {
   $(id).querySelectorAll("button").forEach((b) => b.onclick = () => { $(id).querySelectorAll("button").forEach((x) => x.classList.toggle("sel", x === b)); set(b.dataset.v); });
 }

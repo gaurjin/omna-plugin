@@ -116,7 +116,8 @@ def test_render_html_escapes_a_hostile_app_or_host_name():
     assert "<script>evil</script>" not in page
     assert "&lt;script&gt;evil&lt;/script&gt;" in page
     assert "<img src=x onerror=evil()>" not in page
-    assert "&lt;img src=x onerror=evil()&gt;" in page
+    # Owner item 39 (2026-12-09): a raw web address is never shown as a tool name at all.
+    assert "onerror" not in page
 
 
 # ------------------------------------------------- company rollup (share/merge)

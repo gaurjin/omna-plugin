@@ -166,8 +166,8 @@ def test_mask_always_masks_a_client_value_in_any_case_and_status_shows_both_list
     assert len(json.loads(config.ruleset_path().read_text())["custom_rules"]) == 2
     capsys.readouterr()
     lines = "\n".join(ruleset_file.status_lines())
-    assert "always mask: Acme Corp & Sons, Project Bluebird (as PROJECT)" in lines
-    assert "never mask:  support@ourshop.example" in lines
+    assert "Always mask: Acme Corp & Sons, Project Bluebird (as PROJECT)" in lines
+    assert "Never hide:  support@ourshop.example" in lines
     assert "127.0.0.1" not in lines                                 # the built-in entries are not the person's list
 
 

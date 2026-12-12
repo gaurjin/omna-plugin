@@ -52,6 +52,10 @@ class MaskStats:
     # read at all ("Sent as-is").
     files: int = 0
     files_unread: int = 0
+    # Owner item 53: the person's "Never hide" words left visible, and their
+    # "Always mask" words hidden, in this request (counts only).
+    left_visible: int = 0
+    always_masked: int = 0
 
 
 def _dumps_like(original: bytes, obj, new) -> bytes:
@@ -131,6 +135,8 @@ def _merge(total: MaskStats, st: MaskStats) -> None:
         total.finds = receipts.merge_finds(total.finds, st.finds)
     total.files += st.files
     total.files_unread += st.files_unread
+    total.left_visible += st.left_visible
+    total.always_masked += st.always_masked
 
 
 # A file Omna could not read AT ALL ("Sent as-is", decision 19) — as opposed to
@@ -184,6 +190,8 @@ class Pipeline:
             pii=c.pop("_pii", 0),
             validated=c.pop("_validated", 0),
             finds=c.pop("_finds", []),
+            left_visible=c.pop("_left_visible", 0),
+            always_masked=c.pop("_always_masked", 0),
             not_masked=",".join(c.pop("_not_read", [])),
             by_layer=by_layer,
             counts=c,
@@ -204,7 +212,8 @@ class Pipeline:
         return r.masked, MaskStats(counts=dict(r.counts), secrets=r.secrets, pii=r.pii,
                                     validated=r.validated, by_layer=dict(r.by_layer),
                                     mask_ms=int((time.time() - t0) * 1000), tokens=list(r.labels),
-                                    finds=list(r.finds))
+                                    finds=list(r.finds), left_visible=r.left_visible,
+                                    always_masked=r.always_masked)
 
     def mask_ws_message(self, text: str, style: str = TOKENS, agent: bool = False) -> tuple[str, MaskStats]:
         """One WebSocket message a tool or site sends. An agent's request sent
@@ -761,6 +770,10 @@ class Pipeline:
         if stats.files or stats.files_unread:
             rec["files"] = stats.files               # decision 19: uploads protected
             rec["files_unread"] = stats.files_unread  # decision 19: sent as-is (could not read)
+        if stats.left_visible:
+            rec["left_visible"] = stats.left_visible     # owner item 53: "Never hide" words left visible
+        if stats.always_masked:
+            rec["always_masked"] = stats.always_masked   # owner item 53: "Always mask" words hidden
         if note:
             rec["note"] = note
         if session_id:

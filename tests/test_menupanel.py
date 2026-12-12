@@ -66,13 +66,13 @@ def test_file_uploads_is_a_working_switch_on_by_default():
     assert s["uploads"] is True and "uploads_locked" not in s    # issue 13 (owner 2026-12-08)
 
 
-def test_exceptions_are_the_existing_allowlist():
-    assert menupanel.add_exception("Acme Robotics") is None
-    assert "Acme Robotics" in _state()["exceptions"]
+def test_never_hide_is_the_existing_allowlist():
+    assert menupanel.add_never_hide("Acme Robotics") is None
+    assert "Acme Robotics" in _state()["never_hide"]
     assert "Acme Robotics" in json.loads(config.ruleset_path().read_text())["allowlist"][-1].replace("\\", "")
-    menupanel.remove_exception("Acme Robotics")
-    assert "Acme Robotics" not in _state()["exceptions"]
-    assert menupanel.add_exception("x")
+    menupanel.remove_never_hide("Acme Robotics")
+    assert "Acme Robotics" not in _state()["never_hide"]
+    assert menupanel.add_never_hide("x")
 
 
 def test_export_writes_json_csv_and_a_page(home):

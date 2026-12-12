@@ -49,6 +49,18 @@ def _first_run_notice(smart: bool) -> None:
         pass
 
 
+# Idle CPU (2026-12-09): the menu bar checks every 10 s on one kept-open
+# connection; uvicorn's default closed it after 5 s, so every check opened a
+# new one. Longer than any regular local caller's gap.
+KEEP_ALIVE_S = 60
+
+
+def api_server(app, port: int) -> uvicorn.Server:
+    """The API door's web server."""
+    return uvicorn.Server(uvicorn.Config(app, host=config.DEFAULT_HOST, port=port, log_level="warning",
+                                         access_log=False, ws="wsproto", timeout_keep_alive=KEEP_ALIVE_S))
+
+
 async def serve(api_port: int = config.DEFAULT_PORT, system_port: int = config.SYSTEM_PORT, *,
                 smart: bool = False, restore_secrets: bool = True, stop: asyncio.Event | None = None) -> None:
     policy = Policy.load()
@@ -69,7 +81,7 @@ async def serve(api_port: int = config.DEFAULT_PORT, system_port: int = config.S
     stop = stop or asyncio.Event()
 
     app = create_app(session, pipeline=pipeline, policy=policy, doors_state=policy.doors, system_port=system_port)
-    api = uvicorn.Server(uvicorn.Config(app, host=config.DEFAULT_HOST, port=api_port, log_level="warning", access_log=False, ws="wsproto"))
+    api = api_server(app, api_port)
     api.install_signal_handlers = lambda: None   # one handler for the whole process, below
 
     api_ready = threading.Event()

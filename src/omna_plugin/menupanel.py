@@ -9,8 +9,6 @@ while the panel is open. Nothing here talks to the internet.
 
 from __future__ import annotations
 
-import json
-import re
 import subprocess
 import sys
 import time
@@ -59,9 +57,9 @@ def _login_on() -> bool:
         return False
 
 
-def _exceptions() -> list[str]:
+def _lists() -> dict[str, list[str]]:
     from . import ruleset
-    return list(ruleset.summary().get("never") or [])
+    return ruleset.lists()
 
 
 def state(running: bool, now: float | None = None, login=_login_on) -> dict:
@@ -97,7 +95,8 @@ def state(running: bool, now: float | None = None, login=_login_on) -> dict:
             "restore": bool(pol.restore_browser),
             "login": bool(login()),
         },
-        "exceptions": _exceptions(),
+        # The two lists (owner item 50, 2026-12-09): "Never hide" and "Always mask".
+        **_lists(),
         "status": list(status),
         "version": _version(),
         "proof_line": PROOF_LINE,
@@ -155,29 +154,27 @@ def set_login(on: bool) -> None:
         app_bundle.disable_login_item()
 
 
-def add_exception(value: str) -> str | None:
-    """A value never to mask (the existing allowlist, `omna allow`). Returns an
-    error sentence, or None."""
-    value = (value or "").strip()
-    if len(value) < 2 or len(value) > 200 or "\n" in value:
-        return "Type one value, 2 to 200 characters."
-    from .engine import MaskingSession
-    MaskingSession().allow(value)
-    return None
-
-
-def remove_exception(value: str) -> None:
+def add_never_hide(value: str) -> str | None:
+    """A word Omna never hides (the allowlist, `omna allow`). Returns an error
+    sentence, or None. The same rule as Omna for Chrome (ruleset.change)."""
     from . import ruleset
-    p = config.ruleset_path()
-    try:
-        data = json.loads(p.read_text())
-    except (OSError, ValueError):
-        return
-    if not isinstance(data, dict):
-        return
-    pat = re.escape(value)
-    data["allowlist"] = [x for x in data.get("allowlist") or [] if x not in (pat, value)]
-    ruleset.write(data)
+    return ruleset.change(ruleset.NEVER_HIDE, "add", value or "")
+
+
+def remove_never_hide(value: str) -> None:
+    from . import ruleset
+    ruleset.change(ruleset.NEVER_HIDE, "remove", value or "")
+
+
+def add_always_mask(value: str) -> str | None:
+    """A word Omna always hides (custom rules, `omna mask-always`)."""
+    from . import ruleset
+    return ruleset.change(ruleset.ALWAYS_MASK, "add", value or "")
+
+
+def remove_always_mask(value: str) -> None:
+    from . import ruleset
+    ruleset.change(ruleset.ALWAYS_MASK, "remove", value or "")
 
 
 def clear_recent() -> None:

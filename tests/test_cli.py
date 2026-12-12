@@ -1036,7 +1036,7 @@ def test_uninstall_off_a_mac_stops_the_proxy_and_deletes_what_omna_kept(monkeypa
     assert killed and killed[0][0] == 4242, "the proxy must not be left running"
     assert not home.exists(), "registry.json holds real values: it must not be left on disk"
     out = capsys.readouterr()[0]
-    assert "deleted" in out and "uv tool uninstall omna-plugin" in out and "brew uninstall omna" in out
+    assert "deleted" in out.lower() and "uv tool uninstall omna-plugin" in out and "brew uninstall omna" in out
 
 
 def test_uninstall_unwires_claude_code_in_both_places(monkeypatch, tmp_path, capsys):

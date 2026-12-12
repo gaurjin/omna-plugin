@@ -68,7 +68,7 @@ def summary() -> dict:
     if hit and hit[0] == stamp:
         return hit[1]
     out = {"fingerprint": "", "allowlist": 0, "custom_rules": 0, "mask_off": [], "ignored_allowlist": [], "error": "",
-           "never": [], "always": []}
+           "never": [], "always": [], "always_values": [], "never_patterns": []}
     p = config.ruleset_path()
     if stamp is not None:
         try:
@@ -79,7 +79,10 @@ def summary() -> dict:
                 out["allowlist"] = len(data.get("allowlist") or [])
                 out["custom_rules"] = len(data.get("custom_rules") or [])
                 out["mask_off"] = [str(c) for c in (data.get("mask_off") or [])]
-                out["never"] = [_shown(str(x)) for x in data.get("allowlist") or [] if str(x) not in _BUILT_IN]
+                out["never_patterns"] = [str(x) for x in data.get("allowlist") or [] if str(x) not in _BUILT_IN]
+                out["never"] = [_shown(x) for x in out["never_patterns"]]
+                out["always_values"] = [_shown(str(r.get("pattern", ""))) for r in data.get("custom_rules") or []
+                                        if isinstance(r, dict)]
                 out["always"] = [_shown(str(r.get("pattern", ""))) + ("" if r.get("label") == "CLIENT" else f" (as {r.get('label')})")
                                  for r in data.get("custom_rules") or [] if isinstance(r, dict)]
         except (OSError, ValueError):
@@ -106,6 +109,93 @@ def _shown(pattern: str) -> str:
     return plain if re.escape(plain) == p else pattern
 
 
+# ------------------------------------------------------------------ the two lists
+# "Never hide" (the allowlist, `omna allow`) and "Always mask" (custom rules,
+# `omna mask-always`): the same words and the same rules in the menu bar, the
+# reports and Omna for Chrome (owner items 47, 50, 53 — 2026-12-09).
+NEVER_HIDE, ALWAYS_MASK = "never_hide", "always_mask"
+
+
+def lists() -> dict[str, list[str]]:
+    """The person's own words in each list, as typed. The built-in entries
+    (localhost, 127.0.0.1, 0.0.0.0, ::1) are not the person's and are left out."""
+    s = summary()
+    return {NEVER_HIDE: list(s["never"]), ALWAYS_MASK: list(s["always_values"])}
+
+
+def text() -> str:
+    """The ruleset exactly as the masking engine reads it (the file), or the
+    one every install starts with when there is no file yet."""
+    try:
+        return config.ruleset_path().read_text()
+    except OSError:
+        from .engine import DEFAULT_ALLOWLIST
+        return json.dumps({"allowlist": DEFAULT_ALLOWLIST, "custom_rules": []}, indent=2) + "\n"
+
+
+def check_value(value: str) -> str | None:
+    """The menu bar's rule for a list entry: one line, 2 to 200 characters.
+    Returns the problem as a plain sentence, or None."""
+    if not isinstance(value, str) or "\n" in value or "\r" in value or not 2 <= len(value.strip()) <= 200:
+        return "Type one word or value, 2 to 200 characters, on one line."
+    return None
+
+
+def change(which: str, op: str, value) -> str | None:
+    """Add a word to, or remove it from, one of the two lists. Returns a plain
+    sentence when nothing changed because of a problem, or None."""
+    if which not in (NEVER_HIDE, ALWAYS_MASK) or op not in ("add", "remove"):
+        return "Choose the Never hide or Always mask list, and add or remove."
+    err = check_value(value)
+    if err:
+        return err
+    value = value.strip()
+    from .engine import MaskingSession
+    if op == "add":
+        try:
+            (MaskingSession().allow if which == NEVER_HIDE else MaskingSession().mask_always)(value)
+        except ValueError:
+            return f"Omna's list file cannot be read, so nothing changed. Fix or remove {config.ruleset_path()}."
+        return None
+    p = config.ruleset_path()
+    try:
+        data = json.loads(p.read_text())
+    except (OSError, ValueError):
+        return None if not p.exists() else f"Omna's list file cannot be read, so nothing changed. Fix or remove {p}."
+    if not isinstance(data, dict):
+        return f"Omna's list file cannot be read, so nothing changed. Fix or remove {p}."
+    if which == NEVER_HIDE:
+        data["allowlist"] = [x for x in data.get("allowlist") or []
+                             if str(x) in _BUILT_IN or (_shown(str(x)) != value and x != value)]
+    else:
+        data["custom_rules"] = [r for r in data.get("custom_rules") or []
+                                if not (isinstance(r, dict) and _shown(str(r.get("pattern", ""))) == value)]
+    write(data)
+    return None
+
+
+_SEEN_RX: list = [None, None]   # (patterns, compiled)
+
+
+def never_hide_count(text: str) -> int:
+    """How many times the person's Never hide words appear in ``text`` — each
+    one Omna left visible (owner item 53). Counts only; never a value."""
+    pats = summary()["never_patterns"]
+    if not pats:
+        return 0
+    if _SEEN_RX[0] != pats:
+        parts = []
+        for x in pats:
+            try:
+                re.compile(x)
+                parts.append(f"(?:{x})")
+            except re.error:
+                continue
+        _SEEN_RX[:] = [pats, re.compile("|".join(parts)) if parts else None]
+    rx = _SEEN_RX[1]
+    return sum(1 for m in rx.finditer(text) if m.end() > m.start()) if rx is not None else 0
+
+
 def fingerprint() -> str:
     return summary()["fingerprint"]
 
@@ -120,9 +210,9 @@ def status_lines() -> list[str]:
              + (f", switched off: {', '.join(s['mask_off'])}" if s["mask_off"] else "")
              + f"  ·  fingerprint {s['fingerprint']} (on every receipt)"]
     if s["always"]:
-        lines.append(f"              always mask: {', '.join(s['always'])}")
+        lines.append(f"              Always mask: {', '.join(s['always'])}")
     if s["never"]:
-        lines.append(f"              never mask:  {', '.join(s['never'])}")
+        lines.append(f"              Never hide:  {', '.join(s['never'])}")
     for pat in s["ignored_allowlist"]:
         lines.append(f"              IGNORED allowlist entry {pat!r}: it matches everything, so it would switch masking off. "
                      f"Remove it from {config.ruleset_path()}")

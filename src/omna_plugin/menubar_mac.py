@@ -206,12 +206,14 @@ class Controller(NSObject, protocols=_PROTOCOLS):
         elif action == "clear_recent":
             menupanel.clear_recent()
             self.push()
-        elif action == "exc_add":
-            err = menupanel.add_exception(str(arg or ""))
-            self._js(f"excError({json.dumps(err or '')})")
+        elif action in ("never_add", "always_add"):
+            # The two lists (owner item 50): "Never hide" and "Always mask".
+            add = menupanel.add_never_hide if action == "never_add" else menupanel.add_always_mask
+            err = add(str(arg or ""))
+            self._js(f"listError({json.dumps(action.split('_')[0])}, {json.dumps(err or '')})")
             self.push()
-        elif action == "exc_remove":
-            menupanel.remove_exception(str(arg or ""))
+        elif action in ("never_remove", "always_remove"):
+            (menupanel.remove_never_hide if action == "never_remove" else menupanel.remove_always_mask)(str(arg or ""))
             self.push()
         elif action == "logs":
             menupanel.open_logs()
