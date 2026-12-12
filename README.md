@@ -123,8 +123,22 @@ after every reboot or log-out. Its **Keep Local Reports** toggle turns the recei
 (not just hides it) for anyone who doesn't want even anonymous counts kept on their machine —
 `omna status`/`omna report`/`omna log` still run, they just have nothing new to show while it's off.
 
-Cursor and Cline only offer an in-app setting (paste `http://127.0.0.1:7788` / `/v1` — see the docs
-link above for the exact menu path). Any custom SDK app uses the same address, by hand:
+Cursor and Cline only offer an in-app setting. For Cursor that is four steps:
+
+1. Start the proxy if it isn't running yet: `omna start -d` (it listens on `127.0.0.1:7788`).
+   `omna status` tells you whether it is up before you touch anything in Cursor.
+2. Open Cursor's in-app model/provider settings and find the OpenAI-compatible custom provider section.
+   The exact menu path is in the docs link above — it moves between Cursor versions, so follow the docs
+   rather than a screenshot of an older release.
+3. Paste `http://127.0.0.1:7788/v1` into the base-URL field, keeping the trailing `/v1`: that is the
+   address Omna serves the OpenAI shape of the API on, and the bare `127.0.0.1:7788` is what
+   Anthropic-style clients use instead.
+4. Send one test message. `omna log` then shows the receipt for that request, which is how you know the
+   setting took effect rather than Cursor quietly falling back to its own servers.
+
+Cline asks for the same address in its own in-app setting: `http://127.0.0.1:7788` where it wants an
+Anthropic-style base URL and `http://127.0.0.1:7788/v1` where it wants an OpenAI one. Any custom SDK app
+uses the same address, by hand:
 
 ```sh
 export ANTHROPIC_BASE_URL=http://127.0.0.1:7788   # Anthropic SDK
