@@ -546,8 +546,9 @@ only). They are the AI company's own checks, not anything you wrote; editing the
 Anthropic refuse every request.
 
 ChatGPT checks that an uploaded file is exactly the size it announced. Omna keeps the masked file at
-exactly that size when it can (a shorter one is padded); when the masked file would be larger, the
-upload is refused — it fails, it never goes unmasked.
+exactly that size when it can (a shorter one is padded). When the masked file would be larger, the
+file goes as it is and the record says "Sent as-is" — unless Omna can see a secret in it: then the
+upload is refused, never sent.
 
 ## Honest limits (v1)
 

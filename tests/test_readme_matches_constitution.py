@@ -21,6 +21,7 @@ WRONG = [
     "An upload form that cannot be read is refused",
     "is refused when a piece cannot be checked on its own",
     "793 tests",
+    "upload is refused — it fails, it never goes unmasked",
 ]
 
 
