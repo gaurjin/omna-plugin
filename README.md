@@ -272,6 +272,7 @@ The proxy relays the stream as it arrives (pings included), forwards `anthropic-
 ### Glossary
 
 - **Allowlist:** A list of exact values that are never masked. An allowlist pattern never spares a secret — only an entry naming one exact value does (for example via `omna allow`) — and an allowed value is still written to the receipts.
+*Fingerprint:* A short label Omna makes from something bigger (a value it masked, or your ruleset.json file) so it can tell whether it has seen that exact thing before without keeping the thing itself. The same secret gets the same fingerprint in every request, record and scan, which is how omna report counts different values without storing any of them; the label is keyed to your computer, so it differs on someone else's. Example: the made-up secret sk-fake-example-key always gets the fingerprint 9f2c1a04b7de6538, and changing one character changes the fingerprint.
 
 ### Sample rulesets
 
