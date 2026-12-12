@@ -44,7 +44,7 @@ you get back: "…set SUPPORT_EMAIL to jane.doe@example.com…"   ← restored, 
 - **16 ms** to mask a 68 KB request — measured, not estimated, on an M5 MacBook Air, and it is on top of a
   call that already takes seconds. You will not feel it. ([How it was measured](#speed).)
 
-Same compiled engine as Omna for Chrome and the `omna` Python library.
+Same compiled engine as the Omna Mac app, Omna for Chrome and the `omna` Python library.
 
 ## Install (macOS Apple Silicon, Linux x86_64/aarch64)
 
