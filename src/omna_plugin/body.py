@@ -171,14 +171,18 @@ def _office_file(raw: bytes, visit, detect):
     return out, office.not_read(out, detect)
 
 
-def _packed(prefix: str, payload: str, media: str, visit, detect=None):
+def _packed(prefix: str, payload: str, media: str, visit, detect=None, read: list | None = None):
     """``payload`` claims to be base64. (replacement, receipt word(s) or None):
 
     * not base64 at all  -> it is readable text: masked as text;
     * base64 of text     -> decoded, masked, packed again (byte-identical
                             when nothing in it needed masking);
     * base64 of a Word / Excel / OpenDocument file -> masked inside, stays that file;
-    * base64 of bytes    -> left exactly as it is, and named in the receipt."""
+    * base64 of bytes    -> left exactly as it is, and named in the receipt.
+
+    ``read``: a file Omna opened and checked is added to it (one per file), so
+    the report counts it under "Uploads protected" like a file uploaded the
+    usual way (Constitution 9)."""
     raw = _b64_bytes(payload)
     if raw is None:
         return prefix + visit(payload), None
@@ -186,6 +190,8 @@ def _packed(prefix: str, payload: str, media: str, visit, detect=None):
         office_file = _office_file(raw, visit, detect)
         if office_file is not None:
             out, unread = office_file
+            if read is not None and not set(unread) & receipts.WHOLE_UNREAD:
+                read.append(1)
             if out == raw:
                 return prefix + payload, unread or None
             return prefix + base64.b64encode(out).decode("ascii"), unread or None
@@ -205,6 +211,8 @@ def _packed(prefix: str, payload: str, media: str, visit, detect=None):
         if seen != payload:
             return prefix + seen, None
     masked = visit(text)
+    if read is not None and len(payload) > _SHORT_PAYLOAD:
+        read.append(1)                       # a text file sent as base64, read and checked
     if masked == text:
         return prefix + payload, None
     return prefix + base64.b64encode(masked.encode("utf-8")).decode("ascii"), None
@@ -231,7 +239,7 @@ def _text_in_data_url(value: str, visit) -> str | None:
     return prefix + base64.b64encode(masked.encode("utf-8")).decode("ascii")
 
 
-def _media(parent: dict | None, key: str | None, value: str, visit, detect=None):
+def _media(parent: dict | None, key: str | None, value: str, visit, detect=None, read: list | None = None):
     """A value in a place that carries a FILE (a picture, a PDF, a file as
     base64 or a ``data:`` address). Returns (replacement, receipt word or None).
 
@@ -247,11 +255,11 @@ def _media(parent: dict | None, key: str | None, value: str, visit, detect=None)
         media, prefix, payload = (m[1] or "text/plain"), _data_prefix(m, visit), value[m.end():]
         if not m[3]:
             return prefix + visit(payload), None          # "data:text/plain,the text itself"
-        return _packed(prefix, payload, media, visit, detect)
+        return _packed(prefix, payload, media, visit, detect, read)
     media = str((parent or {}).get("media_type") or (parent or {}).get("mime_type") or "")
     if not media and key in ("image_url", "b64_json"):
         media = "image/"
-    return _packed("", value, media, visit, detect)
+    return _packed("", value, media, visit, detect, read)
 
 
 _MEDIA_KEYS = frozenset({"data", "url", "image_url", "b64_json", "file_data"})
@@ -749,6 +757,7 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
         return masked
 
     not_read: list[str] = []
+    files_read: list[int] = []
 
     def detect(text: str) -> list[dict]:
         """Where the values are, without minting stand-ins (what a file sent as
@@ -756,7 +765,7 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
         return smart_models.detect(text, session.smart, session._ruleset_arg())
 
     def media(parent: dict | None, key: str | None, value: str) -> str:
-        out, word = _media(parent, key, value, lambda text: fn(text, key), detect)
+        out, word = _media(parent, key, value, lambda text: fn(text, key), detect, files_read)
         for w in ([word] if isinstance(word, str) else word or []):
             if w not in not_read:
                 not_read.append(w)
@@ -790,6 +799,8 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
     masked = put_back(masked, unsure_masked)
     if not_read:
         counts["_not_read"] = not_read  # type: ignore[assignment]
+    if files_read:
+        counts["_files"] = len(files_read)
     if finds:
         counts["_finds"] = receipts.merge_finds(*finds)  # type: ignore[assignment]
     return masked, counts, sorted(set(labels))

@@ -230,6 +230,7 @@ class Pipeline:
             left_visible=c.pop("_left_visible", 0),
             always_masked=c.pop("_always_masked", 0),
             not_masked=",".join(c.pop("_not_read", [])),
+            files=c.pop("_files", 0),
             by_layer=by_layer,
             counts=c,
             mask_ms=int((time.time() - t0) * 1000),
