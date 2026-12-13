@@ -19,6 +19,10 @@ from test_engine import _catches  # noqa: F401
 
 from tests.ext_helpers import EXT
 
+needs_names_list = pytest.mark.skipif(
+    not __import__("os").path.exists("/usr/share/dict/propernames"),
+    reason="needs macOS's first-names list: without it a link with a path is kept masked on purpose (engine._first_names)")
+
 SRC = Path(__file__).resolve().parents[1] / "src" / "omna_plugin"
 EMAIL_FIND = [{"entity": "EMAIL", "layer": "L1", "risk": "direct_identifier", "action": "tokenized",
                "n": 1, "fp": ["aaaaaaaaaaaaaaaa"]}]
@@ -90,6 +94,7 @@ NORMAL_LINKS = [
 ]
 
 
+@needs_names_list
 @pytest.mark.parametrize("url", NORMAL_LINKS)
 def test_41_a_normal_link_is_left_alone(monkeypatch, url):
     text = f"Please read {url} and tell me what it says."

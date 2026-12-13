@@ -14,6 +14,9 @@ import pytest
 from omna_plugin import claude_code, cli, config, trash
 from omna_plugin.mac import app_bundle
 
+# Handing tools back runs launchctl: a Mac-only step (the app and its Trash are Mac-only too).
+mac_only = pytest.mark.skipif(__import__("sys").platform != "darwin", reason="launchctl is macOS-only")
+
 
 @pytest.fixture
 def mac(tmp_path, monkeypatch):
@@ -46,6 +49,7 @@ class _A:
     port, smart = 1, False
 
 
+@mac_only
 def test_claude_code_is_handed_back_when_the_app_is_in_the_trash(mac, monkeypatch):
     home, app, told = mac
     assert "HTTPS_PROXY" in _claude_env(home)
@@ -72,6 +76,7 @@ def test_a_machine_that_never_had_the_app_is_left_alone(mac, monkeypatch):
     assert not trash.app_removed()
 
 
+@mac_only
 def test_it_happens_once(mac, monkeypatch):
     home, app, told = mac
     _drag_to_trash(home, app)
@@ -79,6 +84,7 @@ def test_it_happens_once(mac, monkeypatch):
     assert trash.handle() is True and len(told) == 1
 
 
+@mac_only
 def test_setting_omna_up_again_clears_it(mac, monkeypatch):
     home, app, told = mac
     _drag_to_trash(home, app)

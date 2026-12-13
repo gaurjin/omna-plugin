@@ -7,8 +7,14 @@ false alarm has a twin that must STAY masked, so the filters stay narrow.
 
 from __future__ import annotations
 
+import pytest
+
 from omna_plugin import ext_l3
 from omna_plugin.engine import MaskingSession
+
+needs_names_list = pytest.mark.skipif(
+    not __import__("os").path.exists("/usr/share/dict/propernames"),
+    reason="needs macOS's first-names list: without it a link with a path is kept masked on purpose (engine._first_names)")
 
 
 def _catches(monkeypatch, text, found, layer="L3"):
@@ -50,6 +56,7 @@ def test_15_twins_stay_masked(tmp_path, monkeypatch):
 
 # --- Issue 17: public web pages are no private data ---------------------------
 
+@needs_names_list
 def test_17_public_pages_are_not_masked(tmp_path, monkeypatch):
     _home(tmp_path, monkeypatch)
     cases = [
@@ -90,6 +97,7 @@ def test_17_only_model_catches_are_judged(tmp_path, monkeypatch):
     assert "every.io" not in _catches(monkeypatch, text, [("every.io/incorporation", "URL")], layer="L2")
 
 
+@needs_names_list
 def test_17_chrome_gets_the_same_filter():
     # Omna for Chrome's smart masking (ext_l3) used to skip every false-alarm
     # filter: the Gemini links were underlined there too.
@@ -231,6 +239,7 @@ def _model_catch(text: str, start_at: str, end_after: str) -> dict:
     return {"start": a, "end": e, "entity": "PERSONAL_URL", "layer": "L3", "confidence": 0.9}
 
 
+@needs_names_list
 def test_owner_1213_a_catch_over_several_public_links_is_dropped():
     cases = [
         # the two catches the model really returned for _LIST
@@ -255,6 +264,7 @@ def test_owner_1213_a_run_with_a_profile_link_stays_masked():
     assert len(ext_l3.model_spans(text3, lambda t, model=False, ruleset=None: found3)) == 1
 
 
+@needs_names_list
 def test_owner_1213_curl_doors_drop_it_too(tmp_path, monkeypatch):
     _home(tmp_path, monkeypatch)
     from omna_plugin import smart as smart_models
