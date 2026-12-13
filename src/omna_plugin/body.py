@@ -778,7 +778,10 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
 
     def media(parent: dict | None, key: str | None, value: str) -> str:
         out, word = _media(parent, key, value, lambda text: fn(text, key), detect, files_read,
-                           getattr(session, "file_cache", None), style)
+                           getattr(session, "file_cache", None),
+                           # The smart model in use is part of the file cache's key, like
+                           # plain text's: smart masking switched on re-reads a resent file.
+                           f"{style}\x00{smart_models.model_now(session.smart)}")
         for w in ([word] if isinstance(word, str) else word or []):
             if w not in not_read:
                 not_read.append(w)

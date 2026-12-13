@@ -294,3 +294,16 @@ def test_a_resent_file_follows_a_new_always_mask_word(pipe):
     pipe.session.mask_always(word)
     again = all_parts(_decoded_file(pipe.mask_bytes(body, "application/json").body, "anthropic"))
     assert word.encode() not in again
+
+
+def test_a_resent_file_is_read_again_when_the_smart_model_changes(pipe, monkeypatch):
+    # Fresh review 2026-12-13: the file cache did not know which smart model read it.
+    from omna_plugin import smart
+    body = _api_body("anthropic", _docx_with_values())
+    calls = []
+    real = office.mask_office
+    monkeypatch.setattr(office, "mask_office", lambda *a, **k: calls.append(1) or real(*a, **k))
+    pipe.mask_bytes(body, "application/json")
+    monkeypatch.setattr(smart, "model_now", lambda on: "compact")
+    pipe.mask_bytes(body, "application/json")
+    assert len(calls) == 2

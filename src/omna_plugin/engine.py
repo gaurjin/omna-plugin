@@ -121,6 +121,7 @@ DEFAULT_ALLOWLIST = [r"127\.0\.0\.1", r"0\.0\.0\.0", r"::1", r"localhost"]
 
 
 _ANSI_CODE = re.compile(protobuf.COLOUR_CODE)
+_ANSI_CODE_WHOLE = re.compile(protobuf.COLOUR_CODE_WHOLE)
 
 # Kinds where capitals never make a different value: an email address, an "Always mask" word.
 _ANY_CASE = frozenset({"EMAIL", "CUSTOM"})
@@ -1055,6 +1056,13 @@ class MaskingSession:
         # stays where it was (owner item 8 test found it, 2026-12).
         seen = _ANSI_CODE.sub(lambda m: " " * len(m.group()), text) if "\x1b" in text else text
         raw = smart_models.mask(seen, self.smart, self._ruleset_arg())
+        if "\x1b" in text:
+            # The other reading: a numberless code's letter is the code's end
+            # ("ESC[m" + a key). Same length, so the places line up; its finds
+            # that overlap none of the first reading's are added.
+            other = _ANSI_CODE_WHOLE.sub(lambda m: " " * len(m.group()), text)
+            if other != seen:
+                raw = _union(raw, smart_models.mask(other, self.smart, self._ruleset_arg()))
         audit = raw.get("audit") or []
         if raw["spans"]:
             # Catches that are provably not the person's data (client test
@@ -1518,6 +1526,22 @@ def _not_a_phone_or_address(value: str, entity: str | None) -> bool:
     if entity == "ADDRESS":
         return not re.search(r"\d", v) and not _STREET_WORD.search(v)
     return False
+
+
+def _union(a: dict, b: dict) -> dict:
+    """``a`` plus ``b``'s catches that overlap none of ``a``'s, in text order;
+    the audit events stay one to one with the spans."""
+    pa = list(zip(a["spans"], a.get("audit") or [None] * len(a["spans"])))
+    taken = [(sp["start"], sp["end"]) for sp, _ in pa]
+    for sp, ev in zip(b["spans"], b.get("audit") or [None] * len(b["spans"])):
+        if all(sp["end"] <= s0 or sp["start"] >= e0 for s0, e0 in taken):
+            pa.append((sp, ev))
+            taken.append((sp["start"], sp["end"]))
+    pa.sort(key=lambda x: x[0]["start"])
+    out = {**a, "spans": [sp for sp, _ in pa]}
+    if a.get("audit") is not None or b.get("audit") is not None:
+        out["audit"] = [ev for _, ev in pa if ev is not None]
+    return out
 
 
 def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:

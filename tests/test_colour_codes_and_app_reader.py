@@ -92,3 +92,42 @@ def test_a_key_right_after_a_bare_escape_is_masked_in_app_bytes(pipe, text):
     body = _f(1, text)
     out = protobuf.rewrite(body, lambda t: pipe.mask_text(t)[0]) or body
     assert AWS.encode() not in out and GH.encode() not in out
+
+
+# Fresh review 2026-12-13: the first bare-escape fix let a key out after a REAL
+# numberless code ("ESC[m" is git's reset): its "m" stuck to "AKIA…". Both
+# readings must be checked: the letter as the code's end, and as the key's start.
+REAL_CODES = [ESC + "[m" + AWS, ESC + "[J" + AWS, ESC + "[u" + AWS, ESC + "[K" + GH, ESC + "[m" + GH + ESC + "[m",
+              "ok " + ESC + "[mAKIA" + AWS[4:] + " " + ESC + "[" + GH]
+
+
+@pytest.mark.parametrize("text", REAL_CODES)
+def test_a_key_right_after_a_numberless_colour_code_is_masked(pipe, text):
+    out = pipe.mask_text(text)[0]
+    assert AWS[4:] not in out and GH not in out
+    assert out.count(ESC) == text.count(ESC)
+
+
+@pytest.mark.parametrize("text", REAL_CODES)
+def test_a_key_right_after_a_numberless_colour_code_is_masked_in_app_bytes(pipe, text):
+    body = _f(1, text)
+    out = protobuf.rewrite(body, lambda t: pipe.mask_text(t)[0]) or body
+    assert AWS[4:].encode() not in out and GH.encode() not in out
+
+
+# Second fresh review 2026-12-13 (older shapes, in 1.12 too): `tput sgr0` prints
+# "ESC(B" (character-set reset), and codes may use < = > in their numbers.
+OTHER_CODES = [ESC + "(B" + AWS, ESC + "(B" + ESC + "[m" + AWS, ESC + "[>c" + AWS, ESC + "[=5h" + GH, ESC + "(" + AWS]
+
+
+@pytest.mark.parametrize("text", OTHER_CODES)
+def test_a_key_after_a_character_set_or_private_code_is_masked(pipe, text):
+    out = pipe.mask_text(text)[0]
+    assert AWS[4:] not in out and GH not in out
+    assert out.count(ESC) == text.count(ESC)
+
+
+@pytest.mark.parametrize("text", OTHER_CODES)
+def test_a_key_after_a_character_set_or_private_code_is_masked_in_app_bytes(pipe, text):
+    out = protobuf.rewrite(_f(1, text), lambda t: pipe.mask_text(t)[0]) or _f(1, text)
+    assert AWS[4:].encode() not in out and GH.encode() not in out

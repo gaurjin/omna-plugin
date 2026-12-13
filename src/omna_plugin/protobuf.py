@@ -97,11 +97,20 @@ def _text(raw: bytes) -> str | None:
 # A colour code ("\x1b[32m") is taken out WHOLE: split at the escape byte alone,
 # its tail "[32m" stayed glued to the next word and a key right after it
 # ("[32msk-ant-…") no longer read as a key (the Claude app reader test, owner item 8).
-# A code WITHOUT a number ("ESC[m", "ESC[K") ends at its letter only when no
-# letter or digit follows: in "ESC[AKIA…" the "A" may be a key's first letter, so
-# then only "ESC[" is taken (security review 2026-12-13: the key went out).
-COLOUR_CODE = r"\x1b\[(?:[0-9;?]+[ -/]*[@-~]|[ -/]*[@-~](?![A-Za-z0-9_])|)"
-_CONTROLS = re.compile(r"(?:" + COLOUR_CODE + r"|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f])+")
+# A code WITHOUT a number ("ESC[m", "ESC[K") followed by a letter or digit has
+# two readings: "ESC[m" + "AKIA…" (git's reset, then a key) or "ESC[" + "AKIA…"
+# (the key's first letter). Security review + fresh review 2026-12-13: each single
+# reading let a key out. COLOUR_CODE / COLOUR_CODE_WHOLE are the two readings;
+# the masking engine reads the text both ways (engine.MaskingSession). Here such
+# a code is NOT split off: it stays in the piece, so the engine sees both.
+# Numbers may use 0-9 ; < = > ? ("ESC[>c"); "ESC(B" is the character-set reset
+# `tput sgr0` prints (second fresh review 2026-12-13: a key after either went out).
+COLOUR_CODE_WHOLE = r"\x1b(?:\[[0-?]*[ -/]*[@-~]|[()*+][0-9A-Za-z])"
+COLOUR_CODE = (r"\x1b(?:\[(?:[0-?]+[ -/]*[@-~]|[ -/]*[@-~](?![A-Za-z0-9_])|)"
+               r"|[()*+](?:[0-9A-Za-z](?![A-Za-z0-9_])|))")
+_CONTROLS = re.compile(r"(?:\x1b\[(?:[0-?]+[ -/]*[@-~]|[ -/]*[@-~](?![ -/@-~A-Za-z0-9_]))"
+                       r"|\x1b[()*+][0-9A-Za-z](?![A-Za-z0-9_])"
+                       r"|\x1b(?![\[()*+])|[\x00-\x08\x0b\x0c\x0e-\x1a\x1c-\x1f\x7f])+")
 
 
 def _mask_around_controls(raw: bytes, visit: Visit) -> bytes | None:
