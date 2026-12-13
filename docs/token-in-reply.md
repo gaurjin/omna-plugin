@@ -15,9 +15,8 @@ reply is a separate switch, **Restore on reply**, and it is off by default. With
 the stand-in everywhere, which is the safe default: an answer you can read is also one a screen
 share, a screenshot or a support bundle can show without your client's address in it.
 
-Turn it on in the menu bar: **Settings…** (⌘,) → **Show real details in AI replies (browsers)**.
-It is one switch for every app. In Omna for Chrome the same setting is **Restore on reply (shield
-mode)**.
+Turn it on in the menu bar: **Settings…** (⌘,) → **Restore on reply**. It is one switch for every
+app. In Omna for Chrome it is the same switch, **Restore on reply (shield mode)**.
 
 At the API and deep doors the text of a reply is always put back, because a stand-in there reaches
 the tool as text and breaks it. What goes back into a tool's commands and files is a separate
