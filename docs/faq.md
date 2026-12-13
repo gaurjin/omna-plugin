@@ -26,4 +26,4 @@ By default, Omna restores real secrets only in the text replies you read — not
 
 ## Why does an answer say `[EMAIL_1]` instead of the email address?
 
-Because Omna masked the address on the way out and did not put it back on the way in. Putting values back is the **Restore on reply** switch, and it is off by default. Turn it on in the menu bar (**Settings…** → **Show real details in AI replies (browsers)**), or read the value in `omna mappings`. When a stand-in stays even with the switch on, the reason is one of four cases, all covered in [A stand-in came back in the AI's answer](token-in-reply.md).
+Because Omna masked the address on the way out and did not put it back on the way in. Putting values back is the **Restore on reply** switch, and it is off by default. Turn it on in the menu bar (**Settings…** → **Restore on reply**), or read the value in `omna mappings`. When a stand-in stays even with the switch on, the reason is one of four cases, all covered in [A stand-in came back in the AI's answer](token-in-reply.md).
