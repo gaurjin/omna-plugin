@@ -71,3 +71,24 @@ def test_claude_code_tool_output_with_colour_codes_is_masked(pipe, text):
 def test_plain_coloured_output_with_nothing_private_is_untouched(pipe):
     text = ESC + "[32mOK" + ESC + "[0m 12 passed"
     assert pipe.mask_text(text)[0] == text
+
+
+# Security review 2026-12-13: a bare "ESC[" (no number) right before a key — the
+# key's first letter is NOT a colour code's end. 1.12 masked these; the first
+# colour-code fix ate the "A" of "AKIA…" / the "g" of "ghp_…" and let the key out.
+AWS = "AK" + "IA" + "".join(_R.choice(string.ascii_uppercase + string.digits) for _ in range(16))
+BARE = [ESC + "[" + AWS + " end", ESC + "[" + GH + " end", ESC + "[ " + GH + " end", "log " + ESC + "[" + AWS]
+
+
+@pytest.mark.parametrize("text", BARE)
+def test_a_key_right_after_a_bare_escape_is_masked(pipe, text):
+    out = pipe.mask_text(text)[0]
+    assert AWS not in out and GH not in out
+    assert out.count(ESC) == text.count(ESC)
+
+
+@pytest.mark.parametrize("text", BARE)
+def test_a_key_right_after_a_bare_escape_is_masked_in_app_bytes(pipe, text):
+    body = _f(1, text)
+    out = protobuf.rewrite(body, lambda t: pipe.mask_text(t)[0]) or body
+    assert AWS.encode() not in out and GH.encode() not in out

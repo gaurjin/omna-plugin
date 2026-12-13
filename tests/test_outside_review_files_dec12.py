@@ -277,3 +277,20 @@ def test_a_few_random_bytes_are_never_read_as_windows_text(pipe):
     blob = bytes(range(0xa0, 0xa0 + 40))          # no zero byte, not UTF-8, every byte a Windows-1252 letter
     out, st = pipe.mask_file(blob, "application/octet-stream")
     assert out == blob and st.not_masked == "unknown"
+
+
+def test_a_resent_file_follows_a_new_always_mask_word(pipe):
+    # Security review 2026-12-13: the file cache did not know the rules. A Word
+    # file resent after the person added an "Always mask" word went out the old
+    # way, the new word visible. Plain text already re-reads on a rule change.
+    word = "blue" + "bird"
+    data = docx()
+    p = parts(data)
+    p["word/document.xml"] = p["word/document.xml"].replace(
+        b"<w:sectPr/>", f"<w:p><w:r><w:t>the plan is called {word} here</w:t></w:r></w:p>".encode() + b"<w:sectPr/>")
+    body = _api_body("anthropic", zip_of(p))
+    first = all_parts(_decoded_file(pipe.mask_bytes(body, "application/json").body, "anthropic"))
+    assert word.encode() in first                       # not a value yet
+    pipe.session.mask_always(word)
+    again = all_parts(_decoded_file(pipe.mask_bytes(body, "application/json").body, "anthropic"))
+    assert word.encode() not in again

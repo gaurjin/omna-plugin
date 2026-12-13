@@ -19,6 +19,7 @@ import hashlib
 import re
 
 from . import office, receipts, sites
+from . import ruleset as ruleset_file
 from . import smart as smart_models
 from .engine import MaskingSession, MaskResult, sending_site
 from .engine import learn_names as engine_learn_names
@@ -167,8 +168,10 @@ def _office_file(raw: bytes, visit, detect, cache=None, style: str = ""):
     if doc is None:
         return None
     # Claude Code resends the whole chat every turn: a file already done this
-    # session is not unzipped and scanned again (fresh review).
-    key = style + "\x00" + hashlib.sha256(raw).hexdigest()
+    # session is not unzipped and scanned again (fresh review). The rules are in
+    # the key: after a new "Always mask" or "Never hide" word the file is read
+    # again (security review 2026-12-13), the same as plain text.
+    key = style + "\x00" + ruleset_file.fingerprint() + "\x00" + hashlib.sha256(raw).hexdigest()
     if cache is not None and key in cache:
         return cache[key]
     out = office.mask_office(raw, visit)

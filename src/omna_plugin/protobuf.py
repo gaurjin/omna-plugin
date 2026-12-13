@@ -97,7 +97,11 @@ def _text(raw: bytes) -> str | None:
 # A colour code ("\x1b[32m") is taken out WHOLE: split at the escape byte alone,
 # its tail "[32m" stayed glued to the next word and a key right after it
 # ("[32msk-ant-…") no longer read as a key (the Claude app reader test, owner item 8).
-_CONTROLS = re.compile(r"(?:\x1b\[[0-9;?]*[ -/]*[@-~]|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f])+")
+# A code WITHOUT a number ("ESC[m", "ESC[K") ends at its letter only when no
+# letter or digit follows: in "ESC[AKIA…" the "A" may be a key's first letter, so
+# then only "ESC[" is taken (security review 2026-12-13: the key went out).
+COLOUR_CODE = r"\x1b\[(?:[0-9;?]+[ -/]*[@-~]|[ -/]*[@-~](?![A-Za-z0-9_])|)"
+_CONTROLS = re.compile(r"(?:" + COLOUR_CODE + r"|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f])+")
 
 
 def _mask_around_controls(raw: bytes, visit: Visit) -> bytes | None:

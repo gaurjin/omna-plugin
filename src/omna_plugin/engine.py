@@ -52,7 +52,7 @@ try:
 except ImportError:  # Windows: no shared lock; one program at a time, as before
     fcntl = None  # type: ignore[assignment]
 
-from . import config, disguise, fakes, receipts, shape, vault
+from . import config, disguise, fakes, protobuf, receipts, shape, vault
 from . import ruleset as ruleset_file
 from . import smart as smart_models
 from .style import REALISTIC, TOKENS
@@ -120,7 +120,7 @@ _ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_.\- ]{0,63}?\s*[:=]\s*)(\S.*)$",
 DEFAULT_ALLOWLIST = [r"127\.0\.0\.1", r"0\.0\.0\.0", r"::1", r"localhost"]
 
 
-_ANSI_CODE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+_ANSI_CODE = re.compile(protobuf.COLOUR_CODE)
 
 # Kinds where capitals never make a different value: an email address, an "Always mask" word.
 _ANY_CASE = frozenset({"EMAIL", "CUSTOM"})
