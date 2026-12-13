@@ -96,6 +96,11 @@ DOSE_LEAKS = [
     ("Patient " + "Pri" + "ya 40 units insulin", "Pri" + "ya"),
     ("Gave " + "Rah" + "ul 2 g of the sample", "Rah" + "ul"),
     ("Mr " + "Jon" + "es 20 mg daily", "Jon" + "es"),
+    # Security review: names that end like a drug and are not on the Mac's names list.
+    ("Gave " + "Jas" + "vir 40 units of insulin at 9pm", "Jas" + "vir"),
+    ("Nurse note: " + "Kul" + "vir 10 mg morphine given", "Kul" + "vir"),
+    ("Gave " + "Emma" + "line 5 mg", "Emma" + "line"),
+    ("Gave " + "Ap" + "ril 5 mg", "Ap" + "ril"),
 ]
 
 
