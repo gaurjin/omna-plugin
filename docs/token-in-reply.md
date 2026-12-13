@@ -18,9 +18,8 @@ share, a screenshot or a support bundle can show without your client's address i
 Turn it on in the menu bar: **Settings…** (⌘,) → **Restore on reply**. It is one switch for every
 app. In Omna for Chrome it is the same switch, **Restore on reply (shield mode)**.
 
-At the API and deep doors the text of a reply is always put back, because a stand-in there reaches
-the tool as text and breaks it. What goes back into a tool's commands and files is a separate
-rule, below.
+The switch covers every door: browsers, desktop apps and coding tools (the API and deep doors
+too). What goes back into a tool's commands and files is a separate rule, below.
 
 ## When a stand-in stays even with Restore on
 
