@@ -1,0 +1,19 @@
+{
+  "_comment": "Starter ruleset for a support team. Copy to ~/.omna/ruleset.json. It masks customer names, email addresses, phone numbers and addresses by default, and it keeps ticket IDs visible on purpose: the ticket ID is how an agent finds the conversation again. The allowlist entry below spares the invented ticket shape TKT-000123 while everything else about the customer is masked; an allowlist pattern never spares a secret. Emails, phones, cards, keys and tokens are already covered by the built-in detectors, so the custom rules below only add what has no built-in detector: names written behind a support label, and addresses written after an address label. All example values in this file are invented.",
+  "allowlist": [
+    "\\bTKT-\\d{6}\\b"
+  ],
+  "custom_rules": [
+    {
+      "label": "CUSTOMER_NAME",
+      "pattern": "(?i)\\b(?:(?:customer|contact|caller)(?:[ \\t]+(?:full[ \\t]+)?name)?|(?:full|first|middle|last|given|family)[ \\t]+name)[ \\t]*[:=][ \\t]*[^\\r\\n;|]+",
+      "note": "Masks names written behind a support label, such as 'customer name: Alex Example'. Names in ordinary sentences are covered by the built-in detectors."
+    },
+    {
+      "label": "CUSTOMER_ADDRESS",
+      "pattern": "(?i)\\b(?:(?:(?:customer|home|mailing|street|residential|postal|billing|shipping)[ \\t]+)?address(?:[ \\t]+line[ \\t]*[12])?[ \\t]*[:=][ \\t]*[^\\r\\n;|]+|[0-9]{1,6}[A-Z]?[ \\t]+(?:[\\w.'’-]+[ \\t]+){1,6}(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|boulevard|blvd|court|ct|way|place|pl|terrace|ter)\\b\\.?(?:[ \\t]+(?:apt|unit|suite|#)\\.?[ \\t]*[A-Z0-9-]+)?)",
+      "note": "Masks addresses written after a support label and street addresses that start with a building number, such as the invented 12 Example Street."
+    }
+  ],
+  "mask_off": []
+}
