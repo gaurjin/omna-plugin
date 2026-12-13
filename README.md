@@ -39,8 +39,8 @@ like `[EMAIL_1]` until you turn it on. Then real values come back in browsers, d
   prompt caching keeps working.
 - **Only what you send is checked.** Your messages, the files you add and the earlier turns of the chat are
   masked; the app's own parts — its instructions, its tool list, its settings and sign-in — go exactly as they
-  came. Covered and tested live: claude.ai, the Claude desktop app, Claude Code, chatgpt.com, the ChatGPT
-  desktop app, Codex, gemini.google.com, Antigravity CLI and grok.com.
+  came. Covered and tested live: claude.ai, the Claude desktop app, Claude Code, chatgpt.com (signed in or
+  signed out), the ChatGPT desktop app, Codex, gemini.google.com, Antigravity CLI and grok.com.
 - **Nothing you type is sent to Omna.** Your requests go only to the provider you were already using.
   Omna counts installs, uninstalls and, once a day, how many of each kind of value were hidden (a random id + version + counts, never the text — [details](#what-omna-sends-and-to-whom); off with `OMNA_NO_TELEMETRY=1`).
   A local receipt log (no values, hash-chained) shows what was caught — Omna for Chrome's too.
