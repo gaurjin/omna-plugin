@@ -1606,6 +1606,8 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
                                             or _public_page(text, a, b, sp.get("entity"))
                                             or _public_links_only(text, a, b, sp.get("entity"))
                                             or _code_name(text, a, b, sp.get("entity"))
+                                            or _code_output_word(text, a, b, sp.get("entity"))
+                                            or _file_paths_only(text, a, b, sp.get("entity"))
                                             or _tool_name_catch(text, a, b, sp.get("entity"))):
                 continue
             if _in_claude_code_dir(text, a, b) or (sp.get("layer") == "L3" and _in_claude_code_id(text, a, b)):
@@ -1782,7 +1784,9 @@ def _public_page(text: str, a: int, b: int, entity) -> bool:
     if not m or a < wa or re.search(r"[,;]", text[wa:wb]):
         return False
     labels = [label.lower() for label in m.group("host").split(".")]
-    path = [seg for seg in m.group("path").split("/") if seg]
+    # "https://x.com/*" (a match pattern, overnight QA 2026-12-13): a path part
+    # with no letter or digit names no one.
+    path = [seg for seg in m.group("path").split("/") if any(c.isalnum() for c in seg)]
     if not (m.group("scheme") or m.group("www") or path) and labels[-1] not in _COMMON_ENDINGS:
         return False
     if any(seg.startswith("@") or _key_shaped(seg) for seg in path):
@@ -1883,6 +1887,77 @@ def _code_name(text: str, a: int, b: int, entity) -> bool:
         e += 1
     words = text[s:e].split()
     return bool(words) and all(_code_word(w) for w in words)
+
+
+# Overnight QA bug 2 (owner's own Claude Code chat, 2026-12-13; exact texts in
+# tests/test_false_alarms_dec13.py): the compact model hid "openpyxl" in
+# "No module named 'openpyxl'", "pdf"/"pptx"/"image" in a JSON list, "file" and
+# "restore" inside the identifiers file_uploads / restore_browser and Python's
+# False as names, and "TEXTAREA" / "ChatGPT" as secrets. Each check only DROPS
+# a model catch; a first name, a capital letter or a secret label keeps it.
+_PY_LITERALS = frozenset({"True", "False", "None"})
+_HTML_TAGS = frozenset("textarea input button div span form select option label iframe body html head "
+                       "script style section article header footer nav main img svg canvas video audio".split())
+# Owner 2026-12-05 (issue 16): no guessing whether a word in code is a name —
+# "poll_forever" stays an accepted false alarm. Only these exact words (file
+# kinds and setting words) are let through, plus TECH_WORDS; nothing else.
+_SETTING_WORDS = frozenset("""
+pdf pptx ppt docx doc xlsx xls csv tsv rtf odt png jpg jpeg gif webp heic svg mp3 mp4 mov wav zip image images
+photo photos picture pictures video videos audio upload uploads download downloads restore restored enabled
+disabled browser browsers count counts size limit timeout retry retries
+""".split())
+_ORDINARY = TECH_WORDS | _SETTING_WORDS
+_NO_MODULE = re.compile(r"No module named ['\"]([A-Za-z_][A-Za-z0-9_.]*)['\"]")
+
+
+def _code_output_word(text: str, a: int, b: int, entity) -> bool:
+    seg = text[a:b].strip()
+    if not seg:
+        return False
+    a = text.index(seg, a)
+    b = a + len(seg)
+    if entity == "PERSON":
+        if seg in _PY_LITERALS:
+            return True
+        if any(m.start(1) <= a and b <= m.end(1) for m in _NO_MODULE.finditer(text)):
+            return True            # Python's own error names a module, never a person
+        s, e = a, b
+        while s > 0 and (text[s - 1].isalnum() or text[s - 1] == "_"):
+            s -= 1
+        while e < len(text) and (text[e].isalnum() or text[e] == "_"):
+            e += 1
+        # Lowercase code only ("restore" in restore_browser, "\"pdf\"" in a JSON
+        # list): a capitalised word is how a name is written ("Kiji Watanabe").
+        word = text[s:e]
+        quoted = 0 < s and e < len(text) and text[s - 1] == text[e] and text[e] in "'\"`"
+        if word != word.lower() or not ("_" in word or quoted):
+            return False
+        parts = [x for x in word.split("_") if x]
+        return bool(parts) and all(x in _ORDINARY for x in parts)
+    if entity in ("GENERIC_SECRET", "SECRET", "PASSWORD"):
+        if not seg.isalpha() or _SECRET_LABEL.search(text[max(0, a - 40):b + 40]):
+            return False
+        return seg.lower() in _HTML_TAGS or seg.lower() in shape._AI_PRODUCTS
+    return False
+
+
+def _file_paths_only(text: str, a: int, b: int, entity) -> bool:
+    """A link catch that is only absolute file paths and short plain words
+    ("ok\n/System/Library/Fonts/Supplemental/Arial.ttf"): no scheme, no @,
+    no query, no first name in it."""
+    if entity not in ("PERSONAL_URL", "URL"):
+        return False
+    words = text[a:b].split()
+    paths = [w for w in words if w.startswith("/")]
+    if not paths or not _first_names():
+        return False
+    for w in words:
+        if w.startswith("/"):
+            if re.search(r"://|[@?=&#]", w) or _first_name_in(w) or _key_shaped(w.rsplit("/", 1)[-1].split(".")[0]):
+                return False
+        elif not re.fullmatch(r"[A-Za-z]{1,4}[:.]?", w):
+            return False
+    return True
 
 
 # Issue 16 (owner 2026-12-05, final rule): text Claude Code makes ITSELF is
