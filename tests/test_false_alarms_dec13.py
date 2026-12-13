@@ -50,7 +50,7 @@ LEAKS = [
     ("Mr. False Brightwater called", [("False Brightwater", "PERSON")], "Brightwater"),
     ("uploads_priya = 1", [("priya", "PERSON")], "priya"),            # a name next to a setting word
     ("rani_shah = load()", [("rani", "PERSON")], "rani"),              # a name in an identifier (issue 16 review)
-    ("assign(owner='[PERSON_270]')", [("[PERSON_270]", "PERSON")], "[PERSON_270]"),        # a quoted name, not on the names list
+    ("assign(owner='" + "dar" + "shan" + "')", [("dar" + "shan", "PERSON")], "dar" + "shan"),        # a quoted name, not on the names list
     ("No module named " + "x; ask priya", [("priya", "PERSON")], "priya"),  # only the module name itself is spared
 ]
 
@@ -58,4 +58,34 @@ LEAKS = [
 @needs_word_lists
 @pytest.mark.parametrize("text,found,value", LEAKS, ids=[r[2] for r in LEAKS])
 def test_a_real_value_in_the_same_shape_stays_masked(monkeypatch, text, found, value):
+    assert value not in _catches(monkeypatch, text, found)
+
+
+# Overnight QA bug 4: normal text the smart model hid (master QA tracker Tab 3).
+WEATHER = "Batt" + "ery 84% | " + "Sun" + "ny 48F"
+MEDS = "Type 2 diabetes, " + "Met" + "formin 500 mg, zip " + "073" + "02"
+XCOM = "x." + "com removed without"
+NORMAL = [
+    (WEATHER, [("Sun" + "ny", "PERSON")]),
+    (MEDS, [("Met" + "formin", "PERSON"), ("073" + "02", "ADDRESS")]),
+    (XCOM, [("com", "EMAIL")]),
+]
+
+
+@pytest.mark.parametrize("text,found", NORMAL, ids=["weather", "drug-dose-zip", "x-com"])
+def test_widget_health_and_link_text_is_left_alone(monkeypatch, text, found):
+    assert _catches(monkeypatch, text, found) == text
+
+
+BUG4_LEAKS = [
+    ("Sun" + "ny Deol called about the refund", [("Sun" + "ny Deol", "PERSON")], "Deol"),   # a name, no temperature after it
+    ("Sun" + "ny called, said 48F was too cold", [("Sun" + "ny", "PERSON")], "Sun" + "ny"),
+    ("Dr " + "Pat" + "el prescribed it", [("Pat" + "el", "PERSON")], "Pat" + "el"),
+    ("ship to 12 Elm Street, Austin 787" + "01", [("12 Elm Street, Austin 787" + "01", "ADDRESS")], "Elm"),
+    ("mail ana.ruiz" + "@" + "example.com", [("ana.ruiz" + "@" + "example.com", "EMAIL")], "ana.ruiz"),
+]
+
+
+@pytest.mark.parametrize("text,found,value", BUG4_LEAKS, ids=[r[2] for r in BUG4_LEAKS])
+def test_bug4_real_values_stay_masked(monkeypatch, text, found, value):
     assert value not in _catches(monkeypatch, text, found)

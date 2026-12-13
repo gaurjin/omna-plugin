@@ -1528,6 +1528,40 @@ def _not_a_phone_or_address(value: str, entity: str | None) -> bool:
     return False
 
 
+# Overnight QA bug 4 (2026-12-13, Tab 3 of the master QA tracker): smart masking
+# hid "Sunny" in a weather widget ("Battery 84% | Sunny 48F"), "Metformin" in
+# "Metformin 500 mg" and the lone zip in "Type 2 diabetes, … zip 07302" (owner
+# rule for health data: hide WHO, not WHAT — medical facts, dates and zips stay
+# visible), and "com" in "x.com" as an email. Model guesses only; the rules
+# still catch real names, addresses and emails.
+_WEATHER = re.compile(r"(?i)(?:sunny|cloudy|partly cloudy|mostly sunny|mostly cloudy|clear|rain|rainy|showers|"
+                      r"windy|snow|snowy|fog|foggy|overcast|storms?|stormy|drizzle|haze|hazy|thunderstorms?)")
+_TEMP_READING = re.compile(r"\s*-?\d{1,3}\s*°?\s*[FC]\b")
+_WHERE_SOMEONE_IS = re.compile(r"(?i)\b(?:live[sd]?|living|reside[sd]?|home|house|address|addr|ship(?:ping)?|deliver(?:y|ed)?|"
+                               r"mail(?:ing)?|send|sent|moved?|stay(?:s|ing)?|at|in|near)\b")
+_DOSE = re.compile(r"\s+\d+(?:\.\d+)?\s*(?:mg|mcg|µg|g|ml|mL|units?|IU|iu)\b")
+_ZIP_ALONE = re.compile(r"\d{5}(?:-\d{4})?|\d{6}|[A-Z]\d[A-Z] ?\d[A-Z]\d")
+
+
+def _not_its_kind(text: str, a: int, b: int, value: str, entity) -> bool:
+    seg = text[a:b].strip()
+    if not seg:
+        return False
+    a = text.index(seg, a)
+    b = a + len(seg)
+    if entity == "PERSON":
+        if _WEATHER.fullmatch(seg) and _TEMP_READING.match(text[b:]):
+            return True                      # "Sunny 48F": the weather, not a person
+        return seg.isalpha() and bool(_DOSE.match(text[b:]))   # "Metformin 500 mg": a drug and its dose
+    if entity == "ADDRESS":
+        # A zip alone, with no word saying someone lives or gets mail there
+        # ("lives at 60201" stays masked).
+        return bool(_ZIP_ALONE.fullmatch(value.strip())) and not _WHERE_SOMEONE_IS.search(text[max(0, a - 40):a])
+    if entity == "EMAIL":
+        return "@" not in seg and "＠" not in seg             # an email always has an @
+    return False
+
+
 def _union(a: dict, b: dict) -> dict:
     """``a`` plus ``b``'s catches that overlap none of ``a``'s, in text order;
     the audit events stay one to one with the spans."""
@@ -1602,6 +1636,8 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
                 continue
             if sp.get("layer") == "L3" and _not_a_phone_or_address(whole.get(idx, text[a:b]), sp.get("entity")):
                 continue       # calendar days as phones, a lone city as an address (owner 2026-12-12)
+            if sp.get("layer") == "L3" and _not_its_kind(text, a, b, whole.get(idx, text[a:b]), sp.get("entity")):
+                continue       # weather, a drug and its dose, a lone zip, an email with no @ (overnight QA 2026-12-13)
             if sp.get("layer") == "L3" and (_work_code(text, a, b) or _known_not_value(text, a, b, sp.get("entity"))
                                             or _public_page(text, a, b, sp.get("entity"))
                                             or _public_links_only(text, a, b, sp.get("entity"))
