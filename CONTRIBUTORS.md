@@ -6,9 +6,9 @@ Thank you to everyone who has contributed to Omna. Every merged pull request bel
 |---|---|
 | @somdipto | #58, #59, #72, #74, #88, #91 |
 | @s1reyash | #55, #66, #67, #68, #69, #70 |
-| @Rishet11 | #94, #102, #103, #104, #122 |
+| @Rishet11 | #94, #102, #103, #104, #122, #155 |
 | @joaoalexbm-prog | #47, #54, #95 |
-| @manishoutr | #107, #108 |
+| @manishoutr | #107, #108, #156 |
 | @tony88pisa | #92, #93 |
 | @chatertea-prog | #101 |
 | @hamids-ai-automations | #96 |

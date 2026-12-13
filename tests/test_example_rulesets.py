@@ -1,10 +1,19 @@
-"""Validate the sample ruleset JSON files under examples/."""
+"""Validate the sample ruleset JSON files under examples/.
+
+The JSON checks are cheap; the behaviour tests below load a sample the way
+the proxy does (as ``~/.omna/ruleset.json``) and mask a sentence with it, so
+a file cannot claim something in its comment that the engine does not do.
+Every value in them is invented.
+"""
 
 from __future__ import annotations
 
 import json
 import re
 from pathlib import Path
+
+from omna_plugin import ruleset as ruleset_file
+from omna_plugin.engine import MaskingSession
 
 EXAMPLES_DIR = Path(__file__).resolve().parent.parent / "examples"
 VALID_CATEGORIES = {
@@ -21,12 +30,28 @@ VALID_CATEGORIES = {
 }
 
 
+SAMPLE_RULESETS = (
+    "ruleset-fintech-strict.json",
+    "ruleset-solo-relaxed.json",
+    "ruleset-legal.json",
+)
+
+
 def _load(name: str) -> dict:
     return json.loads((EXAMPLES_DIR / name).read_text(encoding="utf-8"))
 
 
+def _session(tmp_path, monkeypatch, name: str) -> MaskingSession:
+    """Load one sample the way the proxy does: as the person's ruleset.json."""
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    ruleset_file.write(_load(name))
+    session = MaskingSession()
+    session._cache.clear()
+    return session
+
+
 def test_sample_rulesets_are_valid_json_and_schema() -> None:
-    for filename in ("ruleset-fintech-strict.json", "ruleset-solo-relaxed.json"):
+    for filename in SAMPLE_RULESETS:
         data = _load(filename)
         assert isinstance(data, dict)
         assert isinstance(data.get("_comment"), str) and data["_comment"].strip()
@@ -57,3 +82,54 @@ def test_solo_relaxed_ruleset_tradeoffs() -> None:
     assert "GOV_ID" not in relaxed["mask_off"]
     assert len(relaxed["mask_off"]) > 0
     assert any(rule.get("label") == "API_KEY" for rule in relaxed["custom_rules"])
+
+
+# ----------------------------------------------- the legal sample (new issue)
+# A legal team needs the matter number to stay readable and nothing else about
+# the client. Invented values only.
+LEGAL_TEXT = (
+    "Client Alex Example (alex.example@example.org, +1 555 010 0199) at "
+    "12 Example Street asked about matter MAT-2026-0142, client ref CL-2026-0187."
+)
+
+
+def test_legal_ruleset_keeps_the_matter_number_and_masks_the_client(tmp_path, monkeypatch):
+    masked = _session(tmp_path, monkeypatch, "ruleset-legal.json").mask_text(LEGAL_TEXT).masked
+    assert "MAT-2026-0142" in masked
+    for value in ("alex.example@example.org", "+1 555 010 0199", "12 Example Street", "CL-2026-0187"):
+        assert value not in masked, f"{value} must be masked in the legal sample"
+
+
+def test_legal_ruleset_allowlist_entry_is_accepted_not_ignored(tmp_path, monkeypatch):
+    _session(tmp_path, monkeypatch, "ruleset-legal.json")
+    summary = ruleset_file.summary()
+    assert summary["allowlist"] == 1
+    assert summary["ignored_allowlist"] == []
+
+
+def test_legal_ruleset_still_masks_a_card_next_to_a_matter_number(tmp_path, monkeypatch):
+    masked = _session(tmp_path, monkeypatch, "ruleset-legal.json").mask_text(
+        "Matter MAT-2026-0142, the retainer card is 4111 1111 1111 1111."
+    ).masked
+    assert "MAT-2026-0142" in masked
+    assert "4111" not in masked
+
+
+def test_legal_ruleset_works_in_any_capitalisation(tmp_path, monkeypatch):
+    """A pasted note is not always typed in capitals; the rule and the allowlist both ignore case."""
+    masked = _session(tmp_path, monkeypatch, "ruleset-legal.json").mask_text(
+        "matter mat-2026-0142, client ref cl-2026-0187"
+    ).masked
+    assert "mat-2026-0142" in masked
+    assert "cl-2026-0187" not in masked
+
+
+def test_legal_ruleset_handles_empty_unicode_and_long_input(tmp_path, monkeypatch):
+    session = _session(tmp_path, monkeypatch, "ruleset-legal.json")
+    assert session.mask_text("").masked == ""
+    unicode_masked = session.mask_text("Matter MAT-2026-0142, client जॉन डो, alex@example.org.").masked
+    assert "MAT-2026-0142" in unicode_masked
+    assert "alex@example.org" not in unicode_masked
+    long_masked = session.mask_text(("filler " * 20000) + "MAT-2026-0142 " + ("filler " * 20000) + "CL-2026-0187").masked
+    assert "MAT-2026-0142" in long_masked
+    assert "CL-2026-0187" not in long_masked
