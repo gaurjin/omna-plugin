@@ -12,6 +12,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 from omna_plugin import ruleset as ruleset_file
 from omna_plugin.engine import MaskingSession
 
@@ -34,6 +36,7 @@ SAMPLE_RULESETS = (
     "ruleset-fintech-strict.json",
     "ruleset-solo-relaxed.json",
     "ruleset-legal.json",
+    "ruleset-healthcare-strict.json",
 )
 
 
@@ -133,3 +136,42 @@ def test_legal_ruleset_handles_empty_unicode_and_long_input(tmp_path, monkeypatc
     long_masked = session.mask_text(("filler " * 20000) + "MAT-2026-0142 " + ("filler " * 20000) + "CL-2026-0187").masked
     assert "MAT-2026-0142" in long_masked
     assert "CL-2026-0187" not in long_masked
+
+
+# ----------------------------------------------- the healthcare sample
+# Patient details behind a label or field name must be masked with the rules
+# alone (smart masking off). Invented values only.
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("Patient Alex Example was seen today.", "Alex Example"),
+        ("patient name: alex example", "alex example"),
+        ('{"last_name": "Example"}', "Example"),
+        ("D.O.B. 3-Mar-75", "3-Mar-75"),
+        ('"birthDate": "1980-02-01"', "1980-02-01"),
+        ("address: Flat 3, Example Nagar", "Example Nagar"),
+        ("ZIP: 00000", "00000"),
+        ("PO Box 000", "PO Box 000"),
+        ("tel 020 7946 0000", "020 7946 0000"),
+        ("MRN-000000", "000000"),
+        ('"mrn": "000000"', "000000"),
+        ("UHID: 000000", "000000"),
+        ("Health plan beneficiary number: 1EG4-TE5-MK73", "1EG4-TE5-MK73"),
+    ],
+)
+def test_healthcare_ruleset_masks_patient_details(tmp_path, monkeypatch, text, value):
+    masked = _session(tmp_path, monkeypatch, "ruleset-healthcare-strict.json").mask_text(text).masked
+    assert value not in masked, f"{value} must be masked in the healthcare sample"
+
+
+def test_healthcare_ruleset_leaves_ordinary_text_alone(tmp_path, monkeypatch):
+    session = _session(tmp_path, monkeypatch, "ruleset-healthcare-strict.json")
+    text = "name: my-service\nThe patient was stable. Mobile app 2026 release."
+    assert session.mask_text(text).masked == text
+
+
+def test_healthcare_ruleset_lets_nothing_through_on_purpose() -> None:
+    data = _load("ruleset-healthcare-strict.json")
+    assert data["allowlist"] == [] and data["mask_off"] == []
+    assert all(rule.get("note") for rule in data["custom_rules"])
+    assert "not medical or legal advice" in data["_comment"]

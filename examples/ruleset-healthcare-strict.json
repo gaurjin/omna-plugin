@@ -1,0 +1,42 @@
+{
+  "_comment": "Strict starter ruleset for healthcare teams that handle patient data. It is a starting point, not medical or legal advice, and using it does not make a team compliant with HIPAA or any other law. Copy to ~/.omna/ruleset.json and keep smart masking on (omna smart on): the rules below catch values that follow a label or field name, while names written in ordinary sentences depend on smart masking and can still be missed. The allowlist and mask_off are empty on purpose, so nothing is deliberately let through. Test it with invented records shaped like yours before relying on it, and add your own record number formats. All example values in this file are invented.",
+  "allowlist": [],
+  "custom_rules": [
+    {
+      "label": "PERSON",
+      "pattern": "(?i:\\b(?:patient|first|last|middle|full|given|family|guardian)[ _-]?name)[\"']?[ \\t]*[:=][ \\t]*[\"']?[^\\W\\d_](?:[^\\W\\d_]|['.-])*(?:,?[ \\t]+[^\\W\\d_](?:[^\\W\\d_]|['.-])*){0,3}",
+      "note": "Masks a name given in a name field, such as 'patient name: Alex Example' or \"first_name\": \"Alex\"."
+    },
+    {
+      "label": "PERSON",
+      "pattern": "\\b(?:(?:Patient|PATIENT)[ \\t]*:?|Name:)[ \\t]+[A-ZÀ-ÖØ-Þ](?:[^\\W\\d_]|['-])+,?[ \\t]+[A-ZÀ-ÖØ-Þ](?:[^\\W\\d_]|['-])+",
+      "note": "Masks two capitalised words after 'Patient' or 'Name:', such as 'Patient Alex Example'."
+    },
+    {
+      "label": "BIRTH",
+      "pattern": "(?i)\\b(?:d\\.o\\.b\\.?|dob|date[ _-]?of[ _-]?birth|birth[ _-]?date)[\"']?\\s*[:=#-]?\\s*[\"']?(?:\\d{4}[-/.]?\\d{2}[-/.]?\\d{2}|\\d{1,2}[-/. ](?:\\d{1,2}|[a-z]{3,9})[-/., ]+\\d{2,4}|[a-z]{3,9}\\.? \\d{1,2},? \\d{4})",
+      "note": "Masks a date of birth written after DOB, date of birth or a birthDate field, such as 'D.O.B. 3-Mar-75'."
+    },
+    {
+      "label": "ADDRESS",
+      "pattern": "(?i)\\baddress(?:[ _-]?line[ _-]?\\d)?[\"']?[ \\t]*[:=][ \\t]*[\"']?[^\"'\\n]*\\d[^\"'\\n]*",
+      "note": "Masks the rest of a line or quoted value after an address label when it contains a number, such as 'address: Flat 3, Example Nagar'."
+    },
+    {
+      "label": "ADDRESS",
+      "pattern": "(?i)\\b(?:zip(?:[ _-]?code)?|postal[ _-]?code|post[ _-]?code|pin[ _-]?code)[\"']?\\s*[:=#]\\s*[\"']?[a-z0-9][a-z0-9 -]{2,8}[a-z0-9]\\b|\\bp\\.?[ ]?o\\.?[ ]?box[ ]+\\d+\\b",
+      "note": "Masks a labelled ZIP, postal or PIN code, or a PO Box, such as 'ZIP: 00000'."
+    },
+    {
+      "label": "PHONE",
+      "pattern": "(?i)\\b(?:phone|telephone|tel|mobile|cell|fax|contact)(?:[ _-]?(?:number|no\\.?))?[\"']?\\s*[:=#]?\\s*[\"']?\\+?\\(?\\d[\\d ().-]{5,18}\\d\\b",
+      "note": "Masks a phone or fax number written after a label, in local or international form, such as 'tel 020 7946 0000'."
+    },
+    {
+      "label": "HEALTH",
+      "pattern": "(?i)\\b(?:mrn|uhid|medical[ _-]?record|health[ _-]?record|patient[ _-]?id|member[ _-]?id|health[ _-]?plan[ _-]?beneficiary)(?:[ _-]?(?:number|no\\.?|id))?[\"']?\\s*[:=#-]?\\s*[\"']?(?:[a-z]{1,4}-?)?\\d[a-z0-9-]{3,}\\b",
+      "note": "Masks a medical record, patient, member or health plan number written after its label, such as MRN-000000."
+    }
+  ],
+  "mask_off": []
+}
