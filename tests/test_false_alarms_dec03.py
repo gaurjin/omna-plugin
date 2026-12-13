@@ -210,3 +210,76 @@ def test_path_right_after_a_secret_label_stays_with_the_model(tmp_path, monkeypa
     for text, value in [("router login admin/Ab12x", "admin/Ab12x"),
                         ("use password=/tmp/Qx7pLm2 now", "/tmp/Qx7pLm2")]:
         assert value not in _catches(monkeypatch, text, [(value, "PERSON")]), text
+
+
+# --- Owner 2026-12-13: a list of public repo links underlined in Chrome ------
+# Real compact-model output (curl command 1.14, omna-pii-mask 0.2.34): ONE link
+# catch that starts inside a link ("//github.com…", "https:" cut off) and runs
+# over several lines, list dashes included. Each link is a normal public page.
+
+_REPOS = ("https://github.com/newmean-ai/pii", "https://github.com/dataiku/kiji-proxy",
+          "https://github.com/rehydra-ai/rehydra-sdk", "https://github.com/mongodb/kingfisher",
+          "https://github.com/praetorian-inc/titus", "https://www.oconeerruntime.com/#product")
+_LIST = "Review these against our CONSTITUTION.md and tell me what we can learn:\n" + "\n".join("- " + u for u in _REPOS)
+
+
+def _model_catch(text: str, start_at: str, end_after: str) -> dict:
+    """A link catch from the first `start_at` to the end of the first `end_after` after it, in bytes."""
+    b = text.encode()
+    a = b.index(start_at.encode())
+    e = b.index(end_after.encode(), a) + len(end_after.encode())
+    return {"start": a, "end": e, "entity": "PERSONAL_URL", "layer": "L3", "confidence": 0.9}
+
+
+def test_owner_1213_a_catch_over_several_public_links_is_dropped():
+    cases = [
+        # the two catches the model really returned for _LIST
+        (_LIST, [("//github.com/newmean", "kingfisher\n-"), ("//github.com/praetorian", "#product")]),
+        # one line, " - " between links: "/github.com/praetorian-inc/titus -"
+        ("Competitors - " + " - ".join(_REPOS), [("//github.com/praetorian", "titus -")]),
+    ]
+    for text, catches in cases:
+        found = [_model_catch(text, s, e) for s, e in catches]
+        assert ext_l3.model_spans(text, lambda t, model=False, ruleset=None: found) == [], text
+
+
+def test_owner_1213_a_run_with_a_profile_link_stays_masked():
+    text = "Look at these:\n- https://github.com/dataiku/kiji-proxy\n- https://linkedin.com/in/priya-raman\n- done"
+    found = [_model_catch(text, "//github.com/dataiku", "priya-raman")]
+    assert len(ext_l3.model_spans(text, lambda t, model=False, ruleset=None: found)) == 1
+    text2 = "see https://github.com/dataiku/kiji-proxy - https://acme.com/reset?token=Zk29fQpL3x now"
+    found2 = [_model_catch(text2, "//github.com/dataiku", "Zk29fQpL3x")]
+    assert len(ext_l3.model_spans(text2, lambda t, model=False, ruleset=None: found2)) == 1
+    text3 = "the key - sk-live-Zk29fQpL3xRtYw8 - https://github.com/dataiku/kiji-proxy"
+    found3 = [_model_catch(text3, "sk-live", "kiji-proxy")]
+    assert len(ext_l3.model_spans(text3, lambda t, model=False, ruleset=None: found3)) == 1
+
+
+def test_owner_1213_curl_doors_drop_it_too(tmp_path, monkeypatch):
+    _home(tmp_path, monkeypatch)
+    from omna_plugin import smart as smart_models
+    fake = {"spans": [dict(_model_catch(_LIST, "//github.com/newmean", "kingfisher\n-"), token="[" + "DIGI" + "TAL_1]")],
+            "audit": []}
+    monkeypatch.setattr(smart_models, "mask", lambda t, sm, r=None: fake if t == _LIST else {"spans": [], "audit": []})
+    assert MaskingSession().mask_text(_LIST).masked == _LIST
+
+
+def test_owner_1213_a_value_glued_to_a_public_link_stays_masked():
+    # Fresh reviewer 2026-12-13: a key or email glued on with "," or ";" made
+    # the whole word look like one public link, and the catch on it was dropped.
+    for glued in ("sk-live-Zk29fQpL3xRtYw8", "maria.lopez" + "@" + "acme.com"):
+        for sep in (",", ";"):
+            text = f"see https://github.com/mongodb/kingfisher{sep}{glued} now"
+            found = [_model_catch(text, glued, glued)]
+            assert len(ext_l3.model_spans(text, lambda t, model=False, ruleset=None: found)) == 1, text
+
+
+def test_owner_1213_one_word_link_with_a_glued_value_or_signed_query_stays_masked():
+    # Fresh reviewer 2026-12-13, the older one-word check: "link,key" read as
+    # one public link, and an S3 signed link ("X-Amz-Signature=") as a page.
+    for value in ("https://github.com/mongodb/kingfisher,sk-live-Zk29fQpL3xRtYw8",
+                  "https://github.com/mongodb/kingfisher;ghp_Zk29fQpL3xRtYw8aBcDe1234567890ab",
+                  "https://bucket.s3.amazonaws.com/x.pdf?X-Amz-Signature=abcdef0123456789abcdef"):
+        text = f"see {value} now"
+        found = [_model_catch(text, value, value)]
+        assert len(ext_l3.model_spans(text, lambda t, model=False, ruleset=None: found)) == 1, value

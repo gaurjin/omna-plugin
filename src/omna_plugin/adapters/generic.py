@@ -91,6 +91,13 @@ class GenericAdapter:
                 if out.refused:
                     return _let_go(pipeline, req)
                 return MaskOutcome(None if out.body is req.body or out.body == req.body else out.body, out.stats)
+        form = sites.form_field(req.host, req.path) if req.body and "x-www-form-urlencoded" in ct else None
+        if form:
+            # Signed-out ChatGPT's send: only its message field (sites.form_sends).
+            out = pipeline.mask_form_field(req.body, form, style)
+            if out.refused:
+                return _let_go(pipeline, req)
+            return MaskOutcome(None if out.body is req.body else out.body, out.stats)
         if req.body and protobuf.is_packed(ct) and sites.packed(req.host, req.path):
             # The Claude desktop app's messages (5.x).
             out = pipeline.mask_proto(req.body, ct, style)

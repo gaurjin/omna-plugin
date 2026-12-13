@@ -411,6 +411,30 @@ class Pipeline:
         out = _CD_FILENAME_STAR_RE.sub(star, _CD_FILENAME_RE.sub(plain, value))
         return out, total
 
+    def mask_form_field(self, body: bytes, field: str, style: str = TOKENS) -> MaskedBody:
+        """A chat send posted as a web form (``sites.form_sends``): only ``field``
+        is masked; every other byte goes exactly as sent (the site's own
+        security tokens included — never touched)."""
+        try:
+            parts = body.decode("utf-8").split("&")
+        except UnicodeDecodeError:
+            return MaskedBody(None, MaskStats(), refused="unparseable")
+        total, changed = MaskStats(), False
+        try:
+            for i, part in enumerate(parts):
+                k, eq, v = part.partition("=")
+                if not eq or unquote(k.replace("+", " ")) != field:
+                    continue
+                text = unquote(v.replace("+", " "), errors="strict")
+                masked, st = self.mask_text(text, style)
+                _merge(total, st)
+                if masked != text:
+                    parts[i] = k + "=" + quote(masked, safe="").replace("%20", "+")
+                    changed = True
+        except (ValueError, UnicodeDecodeError, UnicodeEncodeError):
+            return MaskedBody(None, MaskStats(), refused="mask-failed")
+        return MaskedBody("&".join(parts).encode("utf-8") if changed else body, total)
+
     def mask_bytes(self, body: bytes, content_type: str, style: str = TOKENS, careful: bool = False) -> MaskedBody:
         """Mask a request body by content type. Never forwarded unmasked.
 

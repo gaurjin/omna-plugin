@@ -1604,6 +1604,7 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
                 continue       # calendar days as phones, a lone city as an address (owner 2026-12-12)
             if sp.get("layer") == "L3" and (_work_code(text, a, b) or _known_not_value(text, a, b, sp.get("entity"))
                                             or _public_page(text, a, b, sp.get("entity"))
+                                            or _public_links_only(text, a, b, sp.get("entity"))
                                             or _code_name(text, a, b, sp.get("entity"))
                                             or _tool_name_catch(text, a, b, sp.get("entity"))):
                 continue
@@ -1748,7 +1749,8 @@ _HOSTING_IO = frozenset({"github", "gitlab"})
 # A path word after which the link opens something private ("acme.com/reset/<code>").
 _SECRET_PATHS = frozenset("reset token tokens invite invites invitation verify confirm activate magic auth share "
                           "s password unsubscribe".split())
-_SECRET_QUERY = re.compile(r"(?i)[?&#;](?:[a-z_]*(?:token|key|secret|pass|pwd|auth|code|sig|session|email|mail))=")
+_SECRET_QUERY = re.compile(r"(?i)[?&#;](?:[a-z_-]*(?:token|key|secret|pass|pwd|auth|code|sig|session|email|mail)[a-z_-]*)=")
+# ("X-Amz-Signature=": the word may go on after "sig" — over-matching only masks more.)
 # A first path word that introduces a person ("acme.com/team/jane").
 _PERSON_PATHS = frozenset("in u user users profile profiles people person team author authors member members "
                           "view staff about-me me cv resume patient patients doctor doctors physician physicians "
@@ -1776,7 +1778,8 @@ def _public_page(text: str, a: int, b: int, entity) -> bool:
     while wb > b and text[wb - 1] in "?!.,;:)\"'":
         wb -= 1
     m = _PUBLIC_PAGE.fullmatch(text[wa:wb])
-    if not m or a < wa:
+    # "link,sk-live-…": a value glued on with "," or ";" is no part of the link (fresh reviewer 2026-12-13).
+    if not m or a < wa or re.search(r"[,;]", text[wa:wb]):
         return False
     labels = [label.lower() for label in m.group("host").split(".")]
     path = [seg for seg in m.group("path").split("/") if seg]
@@ -1805,6 +1808,35 @@ def _public_page(text: str, a: int, b: int, entity) -> bool:
         if hosting and i > 0 and labels[0] != "www":
             return False
     return True
+
+
+# Owner 2026-12-13 (Chrome): the compact model gave ONE link catch that starts
+# inside a link ("//github.com/…", the "https:" cut off) and runs over a whole
+# list of public repo links, dashes and line breaks included. _public_page
+# judges one word, so it kept it. Dropped only when EVERY word the catch
+# touches is a normal public page (_public_page on that whole word) or a list
+# sign between links; one personal link, key or other word keeps it masked.
+_LINK_GLUE = frozenset("- * • – — | ,".split())
+
+
+def _public_links_only(text: str, a: int, b: int, entity) -> bool:
+    if entity not in ("PERSONAL_URL", "URL"):
+        return False
+    links = 0
+    for m in re.finditer(r"\S+", text):
+        s, e = m.span()
+        if e <= a:
+            continue
+        if s >= b:
+            break
+        if m.group(0) in _LINK_GLUE:
+            continue
+        word = m.group(0).rstrip(".,;:)")
+        # "link,sk-live-…": a value glued on is no part of the link (fresh reviewer).
+        if "," in word or ";" in word or not _is_link(word) or not _public_page(text, s, e, entity):
+            return False
+        links += 1
+    return links > 0
 
 
 # Issue 14 (owner's Claude Code chat, 2026-12-02): the model called code names

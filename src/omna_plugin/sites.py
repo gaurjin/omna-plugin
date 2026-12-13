@@ -79,6 +79,9 @@ class Site:
     # goes byte for byte except uploads and the person's fields (golden rule,
     # owner 2026-12-05: "like claude.ai"). Not recorded = masked as before.
     sends: tuple[tuple[str, str], ...] = ()
+    # A send posted as a web form: (host, path pattern, the ONE field that is
+    # the typed message). Only that field is masked; every other byte as sent.
+    form_sends: tuple[tuple[str, str, str], ...] = ()
     # The site seals what the person typed inside its own anti-abuse token:
     # ANY change to the message is refused. Changing it back would mean
     # rebuilding or removing the company's token (owner rule: never touch an
@@ -193,10 +196,17 @@ SITES: tuple[Site, ...] = (
         # the message (messages[].content.parts); every other field of the
         # request is the site's — ids, time zone, its own function names.
         person_text=("parts",),
+        # Signed out (live 2026-12-13, overnight QA bug 1): the message is the
+        # web form's "prompt" field, at this one address only (fresh reviewer:
+        # never "prompt" on every ChatGPT address); every other field byte for byte.
+        form_sends=(("chatgpt.com", r"^/unauth-mweb/conversation/updates$", "prompt"),),
         # The chat send (decision 1): the website and the desktop app post the
         # message here (the 422 of 2026-12-07 was on /backend-api/f/conversation).
         sends=(("chatgpt.com", r"^/backend-api/(?:f/)?conversation$"),
-               ("chat.openai.com", r"^/backend-api/(?:f/)?conversation$"))),
+               ("chat.openai.com", r"^/backend-api/(?:f/)?conversation$"),
+               # Signed out: a web form, sent once on Enter ("…/prepare" before it
+               # carries no typed text — checked live the same night).
+               ("chatgpt.com", r"^/unauth-mweb/conversation/updates$"))),
     Site("Gemini", (
         "gemini.google.com",
         "push.clients6.google.com",   # Gemini -> Google's upload server (MASTER #157)
@@ -534,6 +544,12 @@ def sends(host: str, path: str) -> bool:
     """Is this the address where a site sends the person's chat message (``Site.sends``)?"""
     p = (path or "").split("?", 1)[0]
     return any(on(host, h) and re.search(rx, p) for s in SITES for h, rx in s.sends)
+
+
+def form_field(host: str, path: str) -> str | None:
+    """The web-form field that holds the typed message at this address (``Site.form_sends``), or None."""
+    p = (path or "").split("?", 1)[0]
+    return next((f for s in SITES for h, rx, f in s.form_sends if on(host, h) and re.search(rx, p)), None)
 
 
 def packed(host: str, path: str) -> bool:
