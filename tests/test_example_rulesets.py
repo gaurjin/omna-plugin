@@ -37,6 +37,7 @@ SAMPLE_RULESETS = (
     "ruleset-solo-relaxed.json",
     "ruleset-legal.json",
     "ruleset-healthcare-strict.json",
+    "ruleset-support.json",
 )
 
 
@@ -175,3 +176,34 @@ def test_healthcare_ruleset_lets_nothing_through_on_purpose() -> None:
     assert data["allowlist"] == [] and data["mask_off"] == []
     assert all(rule.get("note") for rule in data["custom_rules"])
     assert "not medical or legal advice" in data["_comment"]
+
+
+# ----------------------------------------------- the support sample
+# A support team needs the ticket ID readable and everything else about the
+# customer masked. Invented values only.
+SUPPORT_TEXT = (
+    "customer name: Alex Example\n"
+    "Reach them at alex.example@example.org or +1 555 010 0199, 12 Example Street, about ticket TKT-000123."
+)
+
+
+def test_support_ruleset_keeps_the_ticket_id_and_masks_the_customer(tmp_path, monkeypatch):
+    masked = _session(tmp_path, monkeypatch, "ruleset-support.json").mask_text(SUPPORT_TEXT).masked
+    assert "TKT-000123" in masked
+    for value in ("Alex Example", "alex.example@example.org", "+1 555 010 0199", "12 Example Street"):
+        assert value not in masked, f"{value} must be masked in the support sample"
+
+
+def test_support_ruleset_allowlist_entry_is_accepted_not_ignored(tmp_path, monkeypatch):
+    _session(tmp_path, monkeypatch, "ruleset-support.json")
+    summary = ruleset_file.summary()
+    assert summary["allowlist"] == 1
+    assert summary["ignored_allowlist"] == []
+
+
+def test_support_ruleset_still_masks_a_card_next_to_a_ticket_id(tmp_path, monkeypatch):
+    masked = _session(tmp_path, monkeypatch, "ruleset-support.json").mask_text(
+        "Ticket TKT-000123, the customer's card is 4111 1111 1111 1111."
+    ).masked
+    assert "TKT-000123" in masked
+    assert "4111" not in masked
