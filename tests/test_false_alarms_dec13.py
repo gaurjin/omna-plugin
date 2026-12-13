@@ -89,3 +89,22 @@ BUG4_LEAKS = [
 @pytest.mark.parametrize("text,found,value", BUG4_LEAKS, ids=[r[2] for r in BUG4_LEAKS])
 def test_bug4_real_values_stay_masked(monkeypatch, text, found, value):
     assert value not in _catches(monkeypatch, text, found)
+
+
+# Fresh reviewer, 2026-12-13: a name right before a dose is still a person.
+DOSE_LEAKS = [
+    ("Patient " + "Pri" + "ya 40 units insulin", "Pri" + "ya"),
+    ("Gave " + "Rah" + "ul 2 g of the sample", "Rah" + "ul"),
+    ("Mr " + "Jon" + "es 20 mg daily", "Jon" + "es"),
+]
+
+
+@pytest.mark.parametrize("text,name", DOSE_LEAKS, ids=[r[1] for r in DOSE_LEAKS])
+def test_a_name_before_a_dose_stays_masked(monkeypatch, text, name):
+    assert name not in _catches(monkeypatch, text, [(name, "PERSON")])
+
+
+@pytest.mark.parametrize("drug", ["Met" + "formin", "Ator" + "vastatin", "Lisin" + "opril", "Amox" + "icillin"])
+def test_a_drug_before_its_dose_is_left_alone(monkeypatch, drug):
+    text = drug + " 500 mg twice a day"
+    assert _catches(monkeypatch, text, [(drug, "PERSON")]) == text

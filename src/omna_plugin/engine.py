@@ -1539,6 +1539,10 @@ _WEATHER = re.compile(r"(?i)(?:sunny|cloudy|partly cloudy|mostly sunny|mostly cl
 _TEMP_READING = re.compile(r"\s*-?\d{1,3}\s*°?\s*[FC]\b")
 _WHERE_SOMEONE_IS = re.compile(r"(?i)\b(?:live[sd]?|living|reside[sd]?|home|house|address|addr|ship(?:ping)?|deliver(?:y|ed)?|"
                                r"mail(?:ing)?|send|sent|moved?|stay(?:s|ing)?|at|in|near)\b")
+_DRUG_ENDING = re.compile(r"(?i)(?:formin|statin|pril|olol|sartan|azole|cillin|mycin|cycline|floxacin|prazole|"
+                          r"tidine|dipine|oxetine|aline|pram|zepam|zolam|profen|fenac|triptan|gliptin|gliflozin|"
+                          r"glitazone|semide|thiazide|mab|nib|vir|parin|xaban|lukast|tadine|codone|morphine|sone|"
+                          r"olone|lamine|idone|amine|tropin|insulin)$")
 _DOSE = re.compile(r"\s+\d+(?:\.\d+)?\s*(?:mg|mcg|µg|g|ml|mL|units?|IU|iu)\b")
 _ZIP_ALONE = re.compile(r"\d{5}(?:-\d{4})?|\d{6}|[A-Z]\d[A-Z] ?\d[A-Z]\d")
 
@@ -1552,7 +1556,10 @@ def _not_its_kind(text: str, a: int, b: int, value: str, entity) -> bool:
     if entity == "PERSON":
         if _WEATHER.fullmatch(seg) and _TEMP_READING.match(text[b:]):
             return True                      # "Sunny 48F": the weather, not a person
-        return seg.isalpha() and bool(_DOSE.match(text[b:]))   # "Metformin 500 mg": a drug and its dose
+        # "Metformin 500 mg": a drug and its dose. Only a word that ends like a
+        # drug name and is not a first name ("Priya 40 units" stays masked).
+        return (seg.isalpha() and bool(_DOSE.match(text[b:])) and bool(_DRUG_ENDING.search(seg))
+                and seg.lower() not in _first_names() and bool(_first_names()))
     if entity == "ADDRESS":
         # A zip alone, with no word saying someone lives or gets mail there
         # ("lives at 60201" stays masked).
