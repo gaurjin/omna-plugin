@@ -1,5 +1,11 @@
 # Troubleshooting
 
+## A stand-in like `[EMAIL_1]` came back in the answer
+
+The AI's answer contains `[EMAIL_1]` or `[PERSON_2]` where you expected an email address or a name. That is Omna's stand-in for a real value, and the reply did not have the real value put back. It is the safe default rather than a bug: **Restore on reply** is off unless you turn it on.
+
+Turn it on in the menu bar (**Settings…** → **Restore on reply**) and send again, or read the value in `omna mappings`. The four cases where a stand-in stays even with the switch on are in [A stand-in came back in the AI's answer](token-in-reply.md).
+
 ## Port 7788 is already in use
 
 Omna listens on `127.0.0.1:7788` by default. If something else already holds that port, `omna start` cannot bind to it.
