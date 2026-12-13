@@ -230,3 +230,34 @@ def test_a_word_added_to_never_hide_by_another_program_applies_to_text_already_s
     assert value in running.mask_text(text).masked
     other.mask_always("Project Falcon", "PROJECT")
     assert "Project Falcon" not in running.mask_text("we call it Project Falcon here").masked
+
+
+# ------------------------------- an allowlist entry that carries a global flag
+# Found 2026-12-13: `(?i)acme` in the allowlist made masking raise
+# `re.error: global flags not at the start of the expression`, because every
+# entry was joined into one alternation. The engine honours the flag, so the
+# entry has to work, and the count has to survive the entries after it.
+def test_an_allowlist_entry_with_an_inline_flag_works_instead_of_raising(home):
+    s = MaskingSession()
+    _set(["(?i)acme"])
+    s._cache.clear()
+    out = s.mask_text("Acme Corp and alex@example.com").masked
+    assert "Acme" in out
+    assert "alex@example.com" not in out
+    assert ruleset_file.never_hide_count("Acme Corp and Acme Ltd") == 2
+
+
+def test_an_inline_flag_entry_does_not_hide_the_entries_after_it(home):
+    s = MaskingSession()
+    _set(["(?i)acme", r"\bZephyr Labs\b"])
+    s._cache.clear()
+    out = s.mask_text("Acme Corp, Zephyr Labs, alex@example.com").masked
+    assert "Acme" in out
+    assert "Zephyr Labs" in out
+    assert "alex@example.com" not in out
+    assert ruleset_file.never_hide_count("Acme and Zephyr Labs") == 2
+
+
+def test_an_entry_that_cannot_compile_is_skipped_by_the_count_not_raised(home):
+    _set(["(", "acme"])
+    assert ruleset_file.never_hide_count("acme and acme") == 2
