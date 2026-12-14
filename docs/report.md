@@ -426,10 +426,43 @@ The export deliberately omits everything that is not in that allowlist. It has:
 - no example record and no receipt hash chain;
 - no ruleset fingerprint and no refused app/host table.
 
-The `device_id` is random and local. It exists only so two exports can be told apart and the
-same machine collected twice can be counted once. `omna enroll --forget` clears the tags and
-that id. Exports can be added up with `omna report --merge machine.json other.json`; a machine
-whose file is collected twice is counted once.
+### Merge three exports from two machines
+
+Suppose Support sends an updated file after you already collected the first one. Which
+total should you use? For each nonempty `device_id`, Omna keeps the export with the latest
+`generated` timestamp. The newer file replaces the older one in full. If the timestamps
+match, the last file listed for that device wins. Use the same reporting period and time
+zone across machines so the totals and timestamps are comparable.
+
+Try these shortened, invented exports in an empty directory. For a real collection, use
+`omna report --export FILE` on each machine. A local `omna report --json` report can include
+destinations and app names, and `--merge` rejects it.
+
+```sh
+cat > support-new.json <<'JSON'
+{"format":"omna-share-1","org":"Example Co","dept":"Support",
+ "device_id":"demo-a","generated":"2026-12-10 15:00 IST","requests":6}
+JSON
+cat > support-old.json <<'JSON'
+{"format":"omna-share-1","org":"Example Co","dept":"Support",
+ "device_id":"demo-a","generated":"2026-12-10 09:00 IST","requests":3}
+JSON
+cat > sales.json <<'JSON'
+{"format":"omna-share-1","org":"Example Co","dept":"Sales",
+ "device_id":"demo-b","generated":"2026-12-10 15:00 IST","requests":4}
+JSON
+omna report --merge support-new.json support-old.json sales.json
+```
+
+The report shows **2 machines reporting** and **1 duplicate file ignored**. Support has
+6 requests and Sales has 4, so the company total is **10**. The older Support file adds
+nothing even though it comes second. Append `--json` to the merge command to check
+`files_read` (3), `duplicates_dropped` (1) and `company.requests` (10).
+
+**Missing device ID?** Omna counts every file with a missing or empty ID separately.
+If both Support files lacked an ID, the total would be 13. Collect only one export per
+unenrolled machine for the period. The ID is random and local. `omna enroll --forget`
+clears it along with the tags.
 
 ### Who is it safe to share with?
 
