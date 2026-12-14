@@ -130,6 +130,12 @@ def test_a_path_inside_a_sentence_in_a_picture_is_left_alone(monkeypatch, catch)
 
 
 @needs_word_lists
-def test_a_profile_path_inside_a_sentence_stays_masked(monkeypatch):
-    text = "Footer link to /in/" + "maria-" + "lopez - easy wiring"
-    assert "lopez" not in _catches(monkeypatch, text, [(text, "PERSONAL_URL")])
+@pytest.mark.parametrize("text,value", [
+    ("Footer link to /in/" + "maria-" + "lopez - easy wiring", "lopez"),
+    ("Visit /in/" + "garcia", "garcia"),                      # no first name in it (fresh reviewer)
+    ("my profile /in/" + "jsmith1987", "jsmith1987"),
+    ("see /u/" + "lopez and smith", "lopez"),
+    ("contact jdoe at /var/mail/" + "jdoe", "/var/mail/jdoe"),
+])
+def test_a_profile_path_inside_a_sentence_stays_masked(monkeypatch, text, value):
+    assert value not in _catches(monkeypatch, text, [(text, "PERSONAL_URL")])

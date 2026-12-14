@@ -2008,6 +2008,8 @@ def _file_paths_only(text: str, a: int, b: int, entity) -> bool:
         if w.startswith("/"):
             if re.search(r"://|[@?=&#]", w) or _first_name_in(w) or _key_shaped(w.rsplit("/", 1)[-1].split(".")[0]):
                 return False
+            if any(seg.lower() in _PERSON_PATHS or seg.lower() in ("home", "mail") for seg in w.split("/")[:-1]):
+                return False             # "/in/garcia", "/var/mail/jdoe": a person's page or box (fresh reviewer 2026-12-14)
         elif w in _LINK_GLUE:
             continue
         # A plain word around the path: short, or lowercase, or the sentence's first
