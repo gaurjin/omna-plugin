@@ -88,6 +88,40 @@ def test_solo_relaxed_ruleset_tradeoffs() -> None:
     assert any(rule.get("label") == "API_KEY" for rule in relaxed["custom_rules"])
 
 
+@pytest.mark.parametrize(
+    ("ruleset", "keep_contact_details"),
+    [
+        ("ruleset-fintech-strict.json", False),
+        ("ruleset-solo-relaxed.json", True),
+    ],
+)
+def test_fintech_and_solo_mask_the_same_card_but_differ_on_contact_details(
+    tmp_path, monkeypatch, ruleset, keep_contact_details
+):
+    text = "Email dev@example.org about order ORD-0042 on 127.0.0.1. Test card: 4111 1111 1111 1111."
+    masked = _session(tmp_path, monkeypatch, ruleset).mask_text(text).masked
+
+    assert ("dev@example.org" in masked) is keep_contact_details
+    assert ("127.0.0.1" in masked) is keep_contact_details
+    assert "4111" not in masked
+    assert "ORD-0042" in masked
+
+
+def test_fintech_masks_bank_details_but_keeps_the_order_reference(tmp_path, monkeypatch):
+    session = _session(tmp_path, monkeypatch, "ruleset-fintech-strict.json")
+    # The same digits in a separate order message have no banking context.
+    order = "Order 70000123456789."
+    assert session.mask_text(order).masked == order
+
+    text = "Order ORD-0042, account number 70000123456789, IFSC TEST0001234."
+    masked = session.mask_text(text).masked
+    assert "70000123456789" not in masked
+    assert "TEST0001234" not in masked
+    assert "[BANK_ACCOUNT_" in masked
+    assert "[IFSC_" in masked
+    assert "ORD-0042" in masked
+
+
 # ----------------------------------------------- the legal sample (new issue)
 # A legal team needs the matter number to stay readable and nothing else about
 # the client. Invented values only.
