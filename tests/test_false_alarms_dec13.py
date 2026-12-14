@@ -142,3 +142,20 @@ def test_a_path_inside_a_sentence_in_a_picture_is_left_alone(monkeypatch, catch)
 ])
 def test_a_profile_path_inside_a_sentence_stays_masked(monkeypatch, text, value):
     assert value not in _catches(monkeypatch, text, [(text, "PERSONAL_URL")])
+
+
+# Live on claude.ai (2026-12-14, 6 of 6 sends): claude.ai shrinks the photo, the
+# picture reader splits the cell in two lines, and the catch starts mid-word.
+SPLIT = "Footer link to /api/exten" + "sion/feedback\n- easy wiring once backend is ready"
+
+
+def test_a_catch_starting_mid_word_in_a_path_is_left_alone(monkeypatch):
+    assert _catches(monkeypatch, SPLIT, [("sion/feedback\n- easy wiring o", "PERSONAL_URL")]) == SPLIT
+
+
+@pytest.mark.parametrize("text,catch,value", [
+    ("Visit /in/" + "garcia", "n/" + "garcia", "garcia"),
+    ("see /u/" + "lopez and smith", "u/" + "lopez and", "lopez"),
+])
+def test_a_profile_path_caught_mid_word_stays_masked(monkeypatch, text, catch, value):
+    assert value not in _catches(monkeypatch, text, [(catch, "PERSONAL_URL")])

@@ -2000,6 +2000,10 @@ def _file_paths_only(text: str, a: int, b: int, entity) -> bool:
     no query, no first name in it."""
     if entity not in ("PERSONAL_URL", "URL"):
         return False
+    while a > 0 and not text[a - 1].isspace():      # a catch that starts or ends mid-word: judge whole words
+        a -= 1                                       # ("sion/feedback - easy wiring o", a shrunk photo, 2026-12-14)
+    while b < len(text) and not text[b].isspace():
+        b += 1
     words = text[a:b].split()
     paths = [w for w in words if w.startswith("/")]
     if not paths or not _first_names():
