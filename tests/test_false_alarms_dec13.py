@@ -153,6 +153,11 @@ def test_a_catch_starting_mid_word_in_a_path_is_left_alone(monkeypatch):
     assert _catches(monkeypatch, SPLIT, [("sion/feedback\n- easy wiring o", "PERSONAL_URL")]) == SPLIT
 
 
+def test_a_path_in_quote_marks_is_left_alone(monkeypatch):   # fresh reviewer 2026-12-14
+    text = "Footer link to `/api/extension/" + "feedback` - easy wiring"
+    assert _catches(monkeypatch, text, [("/api/extension/" + "feedback` - easy wiring", "PERSONAL_URL")]) == text
+
+
 @pytest.mark.parametrize("text,catch,value", [
     ("Visit /in/" + "garcia", "n/" + "garcia", "garcia"),
     ("see /u/" + "lopez and smith", "u/" + "lopez and", "lopez"),

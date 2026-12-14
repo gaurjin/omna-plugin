@@ -2004,7 +2004,7 @@ def _file_paths_only(text: str, a: int, b: int, entity) -> bool:
         a -= 1                                       # ("sion/feedback - easy wiring o", a shrunk photo, 2026-12-14)
     while b < len(text) and not text[b].isspace():
         b += 1
-    words = text[a:b].split()
+    words = [w.strip("`'\"()[]<>") for w in text[a:b].split()]   # "`/api/x`" is a path in quote marks
     paths = [w for w in words if w.startswith("/")]
     if not paths or not _first_names():
         return False
