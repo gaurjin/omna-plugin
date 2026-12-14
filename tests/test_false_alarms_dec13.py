@@ -149,10 +149,12 @@ def test_a_profile_path_inside_a_sentence_stays_masked(monkeypatch, text, value)
 SPLIT = "Footer link to /api/exten" + "sion/feedback\n- easy wiring once backend is ready"
 
 
+@needs_word_lists
 def test_a_catch_starting_mid_word_in_a_path_is_left_alone(monkeypatch):
     assert _catches(monkeypatch, SPLIT, [("sion/feedback\n- easy wiring o", "PERSONAL_URL")]) == SPLIT
 
 
+@needs_word_lists
 def test_a_path_in_quote_marks_is_left_alone(monkeypatch):   # fresh reviewer 2026-12-14
     text = "Footer link to `/api/extension/" + "feedback` - easy wiring"
     assert _catches(monkeypatch, text, [("/api/extension/" + "feedback` - easy wiring", "PERSONAL_URL")]) == text
@@ -175,6 +177,7 @@ def test_a_path_next_to_a_secret_word_stays_masked(monkeypatch, text, value):   
     assert value not in _catches(monkeypatch, text, [(text, "PERSONAL_URL")])
 
 
+@needs_word_lists
 @pytest.mark.parametrize("text", [
     "see code in /src/app/main", "shopping cart at /api/cart/items", "author page /docs/guide/intro",
     "access /var/log/system", "backup to /opt/data/archive",
