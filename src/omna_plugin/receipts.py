@@ -264,6 +264,15 @@ def _scan_last_hash(path) -> str:
     return GENESIS
 
 
+def _ends_mid_line(path) -> bool:
+    try:
+        with open(path, "rb") as f:
+            f.seek(-1, os.SEEK_END)
+            return f.read(1) != b"\n"
+    except OSError:          # empty or missing file
+        return False
+
+
 def chain_start() -> str:
     """Where this computer's chain starts: the last fingerprint saved in the
     Keychain by an earlier uninstall (decision 17), or GENESIS."""
@@ -312,7 +321,9 @@ def append(record: dict) -> dict:
                 rec["hash"] = _hash(rec["prev"], rec)
                 line = (vault.seal(rec, key) if key
                         else json.dumps(rec, sort_keys=True, separators=(",", ":")))
-                f.write(line + "\n")
+                # #171: a crash mid-write leaves a last line with no newline;
+                # start on a fresh line so this receipt is not glued onto it.
+                f.write(("\n" if _ends_mid_line(path) else "") + line + "\n")
                 f.flush()
             finally:
                 fcntl.flock(f.fileno(), fcntl.LOCK_UN)
