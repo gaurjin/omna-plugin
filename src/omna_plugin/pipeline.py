@@ -715,8 +715,15 @@ class Pipeline:
                     # The file's NAME is in this part's own header (finding 12).
                     head, st = self.mask_content_disposition(head, style)
                     _merge(total, st)
-                masked, st = self.mask_file(data, part_ct, style)
-                if not is_file:
+                if is_file:
+                    masked, st = self.mask_file(data, part_ct, style)
+                else:
+                    # The form's own fields (claude.ai: client_upload_id, a fresh random
+                    # id; found live 2026-12-14): fast masking only, like a site's own
+                    # JSON fields. The smart model read the id as a secret on every
+                    # clean file, so "Fields masked" went up for nothing.
+                    with smart_models.rules_only():
+                        masked, st = self.mask_file(data, part_ct, style)
                     st.files = st.files_unread = 0   # a form's text field is not an upload (decision 19)
                 _merge(total, st)
                 out.append(head + sep + masked)

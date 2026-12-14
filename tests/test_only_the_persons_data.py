@@ -147,3 +147,33 @@ def test_claude_ai_file_ids_are_never_masked(tmp_path, monkeypatch):
     got = json.loads(out)
     assert got["files"] == files
     assert EMAIL not in got["prompt"] and EMAIL not in got["attachments"][0]["extracted_content"]
+
+
+def test_an_upload_forms_own_fields_get_fast_masking_only(monkeypatch):
+    # Found live 2026-12-14: claude.ai's upload form is the file plus
+    # client_upload_id (a fresh random id) and reuse_first_upload ("true"). The
+    # smart model read the id as a secret, so every clean file raised "Fields
+    # masked". Stand in for that catch: a smart check that hides every UUID.
+    import re
+    import uuid
+    from omna_plugin import smart
+    from omna_plugin.engine import MaskingSession as MS
+    from omna_plugin.pipeline import Pipeline
+    real = MS.mask_text
+    uuid_re = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+    def smart_hides_uuids(self, text, *a, **k):
+        r = real(self, text, *a, **k)
+        if not smart._rules_only.get() and uuid_re.search(r.masked):
+            r.masked = uuid_re.sub("[GENERIC_SECRET_1]", r.masked)
+            r.counts = {**r.counts, "GENERIC_SECRET": 1}
+        return r
+    monkeypatch.setattr(MS, "mask_text", smart_hides_uuids)
+    b, u = "----WebKitFormBoundaryHozCzTnq2APFRLmE", str(uuid.uuid4())
+    body = (f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="notes.txt"\r\n'
+            f'Content-Type: text/plain\r\n\r\nMeeting notes for the launch plan.\r\n'
+            f'--{b}\r\nContent-Disposition: form-data; name="client_upload_id"\r\n\r\n{u}\r\n'
+            f'--{b}\r\nContent-Disposition: form-data; name="reuse_first_upload"\r\n\r\ntrue\r\n--{b}--\r\n').encode()
+    r = Pipeline(MS())._mask_multipart(body, f"multipart/form-data; boundary={b}", "tokens")
+    assert r.body == body and not r.stats.counts
+    assert r.stats.files == 1                      # the clean file still counts as checked
