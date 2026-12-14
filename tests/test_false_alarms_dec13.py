@@ -136,6 +136,9 @@ def test_a_path_inside_a_sentence_in_a_picture_is_left_alone(monkeypatch, catch)
     ("my profile /in/" + "jsmith1987", "jsmith1987"),
     ("see /u/" + "lopez and smith", "lopez"),
     ("contact jdoe at /var/mail/" + "jdoe", "/var/mail/jdoe"),
+    ("Homepage: /~" + "jsmith/papers", "jsmith"),               # second fresh reviewer
+    ("personal page at /~" + "garcia/cv.pdf", "garcia"),
+    ("Profile /linkedin/" + "garcia-lopez", "garcia"),
 ])
 def test_a_profile_path_inside_a_sentence_stays_masked(monkeypatch, text, value):
     assert value not in _catches(monkeypatch, text, [(text, "PERSONAL_URL")])
