@@ -236,6 +236,32 @@ def test_assignment_keeps_the_name_outside_the_secret_token(home):
     assert r.secrets == 2 and r.pii == 0
 
 
+def test_a_padded_base64_secret_is_masked_whole_not_split_at_its_padding(home):
+    # Issue #184: "dXNlcjpwYXNzd29yZA==" was read as NAME "dXNl…ZA" + "=" + VALUE "=",
+    # so the base64 text (user:password) went out in the clear beside a token.
+    import base64
+    s = MaskingSession()
+    for creds in ("user:password", "admin:hunter2Secret", "foobar:barfoo"):
+        b = base64.b64encode(creds.encode()).decode()
+        assert b.endswith("=")
+        for text in ("Authorization: Basic " + b, "cookie: session=" + b):
+            r = s.mask_text(text)
+            assert b.rstrip("=") not in r.masked, text
+            assert s.restore_text(r.masked) == text
+
+
+def test_a_secret_found_in_disguise_reaches_the_receipt(home):
+    # Issue #185: the disguised copy was masked and counted, but its finds were
+    # empty, so the receipt and report said 0 secrets.
+    from omna_plugin import receipts
+    s = MaskingSession()
+    key = "AKIA" + "IOSFODNN7" + "EXAMPLE"
+    s.mask_text("my key is " + key)
+    for text in ("my key is " + key[::-1], "my key is " + key.encode().hex(), "my key is " + " ".join(key)):
+        r = s.mask_text(text)
+        assert receipts.totals_of(r.finds)["secrets"] == r.secrets == 1, text
+
+
 # ---------------------------------------------------------------- realistic style
 
 def test_realistic_style_substitutes_a_fake_value_and_restores_it(home):

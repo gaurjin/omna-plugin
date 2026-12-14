@@ -855,7 +855,8 @@ def _status_details(a) -> int:
     ok, n, msg = receipts.verify()
     off_note = "  (OFF — nothing new is being logged)" if not pol.reports_enabled else ""
     total, bad = receipts.bad_receipts()
-    print(f"receipts:     {total} total, {msg if ok else f'{len(bad)} don' + chr(39) + f't check out (first at {bad[0][0]}: {msg})'}; today: {_fmt_counts(_today_counts())}{off_note}")
+    print(f"receipts:     {total} total, {msg if ok else f'{len(bad)} don' + chr(39) + f't check out (first at {bad[0][0]}: {msg})'}; today: {_fmt_counts(_today_counts())}{off_note}"
+          + (f"; ⚠ {receipts.missed().get('n', 0)} could not be written" if receipts.missed() else ""))
     print(_style_line(pol))
     print(tool_calls_line(pol))
     reg = extension_auth.registered()
@@ -1167,10 +1168,18 @@ def cmd_status(a) -> int:
     if refused:
         out.append(f"{IND}{_n(refused)} connection{'' if refused == 1 else 's'} closed by an app before sending (see --details)")
     total, bad = receipts.bad_receipts()
+    gap = receipts.missed()
+    if gap:
+        n = int(gap.get("n", 0))
+        out.append(f"  {'Proof':<17}⚠ {_n(n)} receipt{'' if n == 1 else 's'} could not be written "
+                   f"(last: {_when(gap.get('last', ''))}). Masking still works.")
+        out.append(f"{IND}Check that {config.receipts_path()} can be written to")
     if not total:
-        out.append(f"  {'Proof':<17}Nothing yet — a receipt is written for every message")
+        if not gap:
+            out.append(f"  {'Proof':<17}Nothing yet — a receipt is written for every message")
     elif not bad:
-        out.append(f"  {'Proof':<17}{_n(total)} receipt{'' if total == 1 else 's'} on {config.this_computer()}, none changed ✓")
+        if not gap:
+            out.append(f"  {'Proof':<17}{_n(total)} receipt{'' if total == 1 else 's'} on {config.this_computer()}, none changed ✓")
     else:
         out.append(f"  {'Proof':<17}⚠ {_n(len(bad))} of {_n(total)} receipts don't check out")
         out.append(f"{IND}(first: {_when(bad[0][1])}). All others do. Masking still works.")

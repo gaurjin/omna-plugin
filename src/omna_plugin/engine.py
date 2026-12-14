@@ -112,7 +112,8 @@ _FAKE_ATTEMPTS = 8
 # A secret span that starts with an assignment ("STRIPE_KEY=sk_…", "password: x",
 # "?token=…"): keep the NAME and separator outside the token so the model still
 # knows WHICH secret a line holds (omna-workspace MASTER #126).
-_ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_.\- ]{0,63}?\s*[:=]\s*)(\S.*)$", re.DOTALL)
+# The value may not start with "=": base64 padding ("dXNl…ZA==") is not an assignment (#184).
+_ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_.\- ]{0,63}?\s*[:=]\s*)([^\s=].*)$", re.DOTALL)
 
 # Values that are never worth masking on a developer machine. Written into a
 # fresh ``ruleset.json`` so the user can see and edit them. Allowlist regexes
@@ -929,7 +930,9 @@ class MaskingSession:
         counts, labels = dict(result.counts), list(result.labels)
         secrets, pii = result.secrets, result.pii
         by_layer = dict(result.by_layer)
+        extra: list[dict] = []        # what the receipt is built from must count these too (#185)
         for r in dumps:
+            extra += r.finds
             for k, n in r.counts.items():
                 counts[k] = counts.get(k, 0) + n
             labels += r.labels
@@ -938,15 +941,20 @@ class MaskingSession:
         for tok in used:
             m = TOKEN_RE.fullmatch(tok)
             kind = m.group(1) if m else "VALUE"
-            if kind.startswith(SECRET_PREFIX):
+            secret = kind.startswith(SECRET_PREFIX)
+            if secret:
                 kind, secrets = kind[len(SECRET_PREFIX):], secrets + 1
             else:
                 pii += 1
             counts[kind] = counts.get(kind, 0) + 1
             labels.append(tok[1:-1])
             by_layer["DISGUISE"] = by_layer.get("DISGUISE", 0) + 1
+            # A secret is what L2 caught (receipts.totals_of): the disguised copy is that same secret.
+            extra.append({"entity": kind, "layer": "L2" if secret else "DISGUISE", "risk": "secret" if secret else "pii",
+                          "action": "redacted", "n": 1, "fp": []})
+        finds = receipts.merge_finds(result.finds, extra) if extra else result.finds
         return MaskResult(result.masked, counts, secrets, pii, by_layer,
-                          result.validated, labels, result.finds, result.left_visible, result.always_masked)
+                          result.validated, labels, finds, result.left_visible, result.always_masked)
 
     def _found_alone(self, text: str, value: str, only: frozenset[str] | None = None) -> bool:
         """Does the masking engine find ``value`` in ``text`` as a value of its own?
@@ -1994,6 +2002,10 @@ def _code_output_word(text: str, a: int, b: int, entity) -> bool:
     return False
 
 
+# Whole words only: _SECRET_LABEL finds "code"/"pin"/"auth" inside "shopping", "author".
+_SECRET_WORD = re.compile(r"(?i)(?:secrets?|tokens?|passwords?|passwd|pass|pwd|login|logins|credentials?|keys?|api.?keys?)[:=]?")
+
+
 def _file_paths_only(text: str, a: int, b: int, entity) -> bool:
     """A link catch that is only absolute file paths and short plain words
     ("ok\n/System/Library/Fonts/Supplemental/Arial.ttf", "link to /api/x - easy"): no scheme, no @,
@@ -2017,6 +2029,8 @@ def _file_paths_only(text: str, a: int, b: int, entity) -> bool:
                 return False             # "/in/garcia", "/var/mail/jdoe": a person's page or box (fresh reviewer 2026-12-14)
         elif w in _LINK_GLUE:
             continue
+        elif _SECRET_WORD.fullmatch(w):
+            return False                 # "my secret token is /x/q8w7…": a secret, not a path (fresh reviewer 2026-12-14)
         # A plain word around the path: short, or lowercase, or the sentence's first
         # word ("Footer link to /api/extension/feedback - easy wiring", a photo's
         # table cell, owner 2026-12-14). A capitalised word later on may be a surname.

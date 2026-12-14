@@ -164,3 +164,20 @@ def test_a_path_in_quote_marks_is_left_alone(monkeypatch):   # fresh reviewer 20
 ])
 def test_a_profile_path_caught_mid_word_stays_masked(monkeypatch, text, catch, value):
     assert value not in _catches(monkeypatch, text, [(catch, "PERSONAL_URL")])
+
+
+@pytest.mark.parametrize("text,value", [
+    ("my secret token is /x/" + "q8w7e6r5t4y3u2i1o0", "q8w7e6r5t4y3u2i1o0"),
+    ("login: /x/" + "zq9w8e7r6t5y", "zq9w8e7r6t5y"),
+    ("the password is /vault/" + "hunterhunter", "hunterhunter"),
+])
+def test_a_path_next_to_a_secret_word_stays_masked(monkeypatch, text, value):   # fresh reviewer 2026-12-14
+    assert value not in _catches(monkeypatch, text, [(text, "PERSONAL_URL")])
+
+
+@pytest.mark.parametrize("text", [
+    "see code in /src/app/main", "shopping cart at /api/cart/items", "author page /docs/guide/intro",
+    "access /var/log/system", "backup to /opt/data/archive",
+])
+def test_a_path_next_to_an_ordinary_word_is_left_alone(monkeypatch, text):   # fresh reviewer 2026-12-14
+    assert _catches(monkeypatch, text, [(text, "PERSONAL_URL")]) == text

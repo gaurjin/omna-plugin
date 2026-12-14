@@ -174,7 +174,9 @@ def test_an_upload_forms_own_fields_get_fast_masking_only(monkeypatch):
             f'Content-Type: text/plain\r\n\r\nMeeting notes for the launch plan.\r\n'
             f'--{b}\r\nContent-Disposition: form-data; name="client_upload_id"\r\n\r\n{u}\r\n'
             f'--{b}\r\nContent-Disposition: form-data; name="reuse_first_upload"\r\n\r\ntrue\r\n--{b}--\r\n').encode()
-    r = Pipeline(MS())._mask_multipart(body, f"multipart/form-data; boundary={b}", "tokens")
+    ms = MS()
+    with ms.sending_to("Claude"):
+        r = Pipeline(ms)._mask_multipart(body, f"multipart/form-data; boundary={b}", "tokens")
     assert r.body == body and not r.stats.counts
     assert r.stats.files == 1                      # the clean file still counts as checked
 
@@ -194,6 +196,33 @@ def test_words_typed_into_an_upload_form_still_get_smart_masking(monkeypatch):
     b = "----b"
     body = (f'--{b}\r\nContent-Disposition: form-data; name="prompt"\r\n\r\nMeeting with the launch team\r\n'
             f'--{b}\r\nContent-Disposition: form-data; name="model"\r\n\r\nwhisper-1\r\n--{b}--\r\n').encode()
-    Pipeline(MS())._mask_multipart(body, f"multipart/form-data; boundary={b}", "tokens")
+    ms = MS()
+    with ms.sending_to("Claude"):
+        Pipeline(ms)._mask_multipart(body, f"multipart/form-data; boundary={b}", "tokens")
     assert ("Meeting with the launch team", False) in seen    # smart allowed
     assert ("whisper-1", True) in seen                       # the form's own field: fast only
+
+
+@pytest.mark.parametrize("site,field,smart_on", [
+    (None, 'name="description"', True),        # a developer API: the whole form is the agent's data
+    (None, 'name="instructions"', True),
+    ("Claude", 'name="Prompt"', True),         # capitals do not matter
+    ("Claude", "name=message", True),          # nor quote marks
+    ("Claude", 'name="client_upload_id"', False),
+])
+def test_which_upload_form_fields_keep_smart_masking(monkeypatch, site, field, smart_on):
+    # Fresh reviewer 2026-12-14: only the general list kept smart, on every site and API.
+    from omna_plugin import smart
+    from omna_plugin.engine import MaskingSession as MS
+    real, seen = MS.mask_text, []
+
+    def spy(self, text, *a, **k):
+        seen.append((text.strip(), smart._rules_only.get()))
+        return real(self, text, *a, **k)
+    monkeypatch.setattr(MS, "mask_text", spy)
+    b = "----b"
+    body = f'--{b}\r\nContent-Disposition: form-data; {field}\r\n\r\nWrite to the launch team\r\n--{b}--\r\n'.encode()
+    ms = MS()
+    with ms.sending_to(site):
+        Pipeline(ms)._mask_multipart(body, f"multipart/form-data; boundary={b}", "tokens")
+    assert ("Write to the launch team", not smart_on) in seen
