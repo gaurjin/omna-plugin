@@ -113,3 +113,23 @@ def test_a_name_before_a_dose_stays_masked(monkeypatch, text, name):
 def test_a_drug_before_its_dose_is_left_alone(monkeypatch, drug):
     text = drug + " 500 mg twice a day"
     assert _catches(monkeypatch, text, [(drug, "PERSON")]) == text
+
+
+# Owner's photo on claude.ai (2026-12-14): the compact model called a line of a
+# pending-items table a personal link and the picture's cell was blacked out.
+# Exact OCR line from the photo; the catch's exact edges were not recorded,
+# so every plausible edge is tried. A plain path in a sentence is not private.
+LINE = "Footer link to /api/extension/" + "feedback - easy wiring once backend is ready"
+PHOTO = [LINE[i:j] for i, j in ((0, len(LINE)), (7, 37), (15, 37), (15, len(LINE)))]
+
+
+@needs_word_lists
+@pytest.mark.parametrize("catch", PHOTO)
+def test_a_path_inside_a_sentence_in_a_picture_is_left_alone(monkeypatch, catch):
+    assert _catches(monkeypatch, LINE, [(catch, "PERSONAL_URL")]) == LINE
+
+
+@needs_word_lists
+def test_a_profile_path_inside_a_sentence_stays_masked(monkeypatch):
+    text = "Footer link to /in/" + "maria-" + "lopez - easy wiring"
+    assert "lopez" not in _catches(monkeypatch, text, [(text, "PERSONAL_URL")])

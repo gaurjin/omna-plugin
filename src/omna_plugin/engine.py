@@ -1996,7 +1996,7 @@ def _code_output_word(text: str, a: int, b: int, entity) -> bool:
 
 def _file_paths_only(text: str, a: int, b: int, entity) -> bool:
     """A link catch that is only absolute file paths and short plain words
-    ("ok\n/System/Library/Fonts/Supplemental/Arial.ttf"): no scheme, no @,
+    ("ok\n/System/Library/Fonts/Supplemental/Arial.ttf", "link to /api/x - easy"): no scheme, no @,
     no query, no first name in it."""
     if entity not in ("PERSONAL_URL", "URL"):
         return False
@@ -2004,11 +2004,17 @@ def _file_paths_only(text: str, a: int, b: int, entity) -> bool:
     paths = [w for w in words if w.startswith("/")]
     if not paths or not _first_names():
         return False
-    for w in words:
+    for i, w in enumerate(words):
         if w.startswith("/"):
             if re.search(r"://|[@?=&#]", w) or _first_name_in(w) or _key_shaped(w.rsplit("/", 1)[-1].split(".")[0]):
                 return False
-        elif not re.fullmatch(r"[A-Za-z]{1,4}[:.]?", w):
+        elif w in _LINK_GLUE:
+            continue
+        # A plain word around the path: short, or lowercase, or the sentence's first
+        # word ("Footer link to /api/extension/feedback - easy wiring", a photo's
+        # table cell, owner 2026-12-14). A capitalised word later on may be a surname.
+        elif not (re.fullmatch(r"[A-Za-z]{1,4}[:.]?", w)
+                  or (re.fullmatch(r"[A-Za-z][a-z]*[:.,]?", w) and (i == 0 or w.islower()) and not _first_name_in(w))):
             return False
     return True
 
