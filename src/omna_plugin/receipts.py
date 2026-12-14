@@ -73,6 +73,15 @@ _TAIL_BYTES = 64 * 1024
 
 FORMAT = 1
 
+
+class ReceiptChainError(OSError):
+    """The existing receipt tail is unreadable or fails its record hash.
+
+    Refusing to append preserves the damaged file for inspection instead of
+    silently extending a chain whose head cannot be established.
+    """
+
+
 # The secret behind every L6 value fingerprint on this computer (#184). An
 # unkeyed hash of a short value (a 9-digit ID) can be reversed by hashing every
 # possible value; keyed, it cannot without this key. Derived from the receipts
@@ -234,34 +243,52 @@ def _iter(path) -> Iterator[dict]:
 
 
 def _scan_last_hash(path) -> str:
-    """The hash of the last record that has one, reading the file from its end."""
+    """Read and validate the actual last record, never fall back past damage."""
     try:
         with open(path, "rb") as f:
             f.seek(0, os.SEEK_END)
             size = f.tell()
             f.seek(max(0, size - _TAIL_BYTES))
             chunk = f.read()
-    except OSError:
+    except FileNotFoundError:
         return GENESIS
+    except OSError:
+        raise
     lines = chunk.decode("utf-8", "replace").splitlines()
     if size > _TAIL_BYTES:
         lines = lines[1:]   # the first one may be cut in half
-    key = None
-    for line in reversed(lines):
-        line = line.strip()
+    line = next((line.strip() for line in reversed(lines) if line.strip()), "")
+    if not line:
+        if size > _TAIL_BYTES:
+            # The final record may itself exceed the tail window. Read the full
+            # file only for this uncommon case so its real tail is validated.
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    line = next((row.strip() for row in reversed(f.readlines()) if row.strip()), "")
+            except (OSError, UnicodeError) as e:
+                raise ReceiptChainError("cannot read the final receipt") from e
         if not line:
-            continue
-        if key is None and vault.is_sealed(line):
-            key = _key(cached=True)
-        h = _open_line(line, key).get("hash")
-        if h:
-            return h
-    if size > _TAIL_BYTES:
-        h = GENESIS   # nothing usable at the end: the slow, whole-file answer
-        for rec in _iter(path):
-            h = rec.get("hash", h)
-        return h
-    return GENESIS
+            return GENESIS
+    key = _key(cached=True) if vault.is_sealed(line) else None
+    rec = _open_line(line, key)
+    h = rec.get("hash")
+    if "_corrupt" in rec or not isinstance(h, str) or len(h) != 64 or any(c not in "0123456789abcdef" for c in h):
+        # A long final line can be cut at the start of this tail window. Retry
+        # from the full line before deciding that the stored record is damaged.
+        if size > _TAIL_BYTES:
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    line = next((row.strip() for row in reversed(f.readlines()) if row.strip()), "")
+            except (OSError, UnicodeError) as e:
+                raise ReceiptChainError("cannot read the final receipt") from e
+            key = _key(cached=True) if vault.is_sealed(line) else None
+            rec = _open_line(line, key)
+            h = rec.get("hash")
+        if "_corrupt" in rec or not isinstance(h, str) or len(h) != 64 or any(c not in "0123456789abcdef" for c in h):
+            raise ReceiptChainError("the final receipt is unreadable; refusing to extend the chain")
+    if rec.get("hash") != _hash(str(rec.get("prev", "")), rec):
+        raise ReceiptChainError("the final receipt hash does not match; refusing to extend the chain")
+    return h
 
 
 def chain_start() -> str:

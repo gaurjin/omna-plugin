@@ -299,3 +299,32 @@ def test_several_processes_writing_at_once_keep_the_chain(tmp_path):
     out = subprocess.run([sys.executable, "-c", "from omna_plugin import receipts; print(receipts.verify())"],
                          env=env, capture_output=True, text=True).stdout.strip()
     assert out.startswith("(True, 180"), out
+
+
+def test_append_refuses_to_extend_a_malformed_receipt_tail(home):
+    receipts.append({"route": "/first"})
+    path = home / "receipts.jsonl"
+    with path.open("a", encoding="utf-8") as f:
+        f.write("{\n")
+    before = path.read_bytes()
+
+    with pytest.raises(receipts.ReceiptChainError, match="final receipt is unreadable"):
+        receipts.append({"route": "/next"})
+
+    assert path.read_bytes() == before, "a failed append must leave the damaged evidence untouched"
+    assert receipts.verify()[0] is False
+
+
+def test_append_refuses_a_final_receipt_with_a_bad_hash(home):
+    first = receipts.append({"route": "/first"})
+    path = home / "receipts.jsonl"
+    line = json.loads(path.read_text().splitlines()[-1])
+    line["route"] = "/tampered"
+    path.write_text(json.dumps(line, sort_keys=True, separators=(",", ":")) + "\n")
+    before = path.read_bytes()
+
+    with pytest.raises(receipts.ReceiptChainError, match="final receipt hash does not match"):
+        receipts.append({"route": "/next"})
+
+    assert path.read_bytes() == before
+    assert receipts._hash(line["prev"], line) != line["hash"]
