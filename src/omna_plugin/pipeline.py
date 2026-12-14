@@ -715,8 +715,9 @@ class Pipeline:
                     # The file's NAME is in this part's own header (finding 12).
                     head, st = self.mask_content_disposition(head, style)
                     _merge(total, st)
-                if is_file:
-                    masked, st = self.mask_file(data, part_ct, style)
+                field = re.search(rb'name="([^"]*)"', head)
+                if is_file or (field and field.group(1).decode("latin-1") in sites.DEFAULT_PERSON_TEXT):
+                    masked, st = self.mask_file(data, part_ct, style)   # a file, or words typed into the form ("prompt", finding 7)
                 else:
                     # The form's own fields (claude.ai: client_upload_id, a fresh random
                     # id; found live 2026-12-14): fast masking only, like a site's own

@@ -177,3 +177,23 @@ def test_an_upload_forms_own_fields_get_fast_masking_only(monkeypatch):
     r = Pipeline(MS())._mask_multipart(body, f"multipart/form-data; boundary={b}", "tokens")
     assert r.body == body and not r.stats.counts
     assert r.stats.files == 1                      # the clean file still counts as checked
+
+
+def test_words_typed_into_an_upload_form_still_get_smart_masking(monkeypatch):
+    # A transcription form's "prompt" is typed by the person (finding 7): the
+    # smart check must still see it after the 2026-12-14 upload-form fix.
+    from omna_plugin import smart
+    from omna_plugin.engine import MaskingSession as MS
+    from omna_plugin.pipeline import Pipeline
+    real, seen = MS.mask_text, []
+
+    def spy(self, text, *a, **k):
+        seen.append((text.strip(), smart._rules_only.get()))
+        return real(self, text, *a, **k)
+    monkeypatch.setattr(MS, "mask_text", spy)
+    b = "----b"
+    body = (f'--{b}\r\nContent-Disposition: form-data; name="prompt"\r\n\r\nMeeting with the launch team\r\n'
+            f'--{b}\r\nContent-Disposition: form-data; name="model"\r\n\r\nwhisper-1\r\n--{b}--\r\n').encode()
+    Pipeline(MS())._mask_multipart(body, f"multipart/form-data; boundary={b}", "tokens")
+    assert ("Meeting with the launch team", False) in seen    # smart allowed
+    assert ("whisper-1", True) in seen                       # the form's own field: fast only
