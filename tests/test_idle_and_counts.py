@@ -108,3 +108,14 @@ def test_concurrent_processes_do_not_lose_daily_total_updates(tmp_path, monkeypa
     assert all(process.exitcode == 0 for process in processes)
     assert set(json.loads(totals.path().read_text())["fps"]) == {"1" * 16, "2" * 16}
     assert totals.read()["fields_masked"] == 2
+
+
+def test_a_clean_file_counts_as_protected_and_reads_checked(tmp_path, monkeypatch):
+    # Golden chart (owner 2026-12-14): a file checked before it went out counts,
+    # even when nothing private was found. Recent must not claim it was masked.
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    totals.add({"product": "chrome", "door": "chrome", "kind": "file", "host": "claude.ai",
+                "ts": time.strftime("%Y-%m-%dT10:00:00%z"), "finds": []})
+    t = totals.read()
+    assert t["uploads_protected"] == 1 and t["fields_masked"] == 0, t
+    assert t["recent"][0]["what"] == "File checked", t["recent"]

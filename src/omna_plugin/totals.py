@@ -92,7 +92,9 @@ def _what(rec: dict) -> str | None:
     if rec.get("files_unread") or (rec.get("kind") == "not_read") or "could-not-read" in str(rec.get("note") or ""):
         return "Sent as-is (could not read)"
     if rec.get("files") or rec.get("kind") in ("file", "picture"):
-        return "File masked" if rec.get("kind") != "picture" else "Picture masked"
+        word = "Picture" if rec.get("kind") == "picture" else "File"
+        # Golden chart (2026-12-14): a clean file still counts; say what happened.
+        return f"{word} masked" if rec.get("finds") or rec.get("masked") else f"{word} checked"
     masked = rec.get("masked") or {}
     if not isinstance(masked, dict) or not masked:
         return None

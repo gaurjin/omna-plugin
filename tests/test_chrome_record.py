@@ -125,3 +125,15 @@ async def test_a_chrome_record_says_which_masking_was_used(c):
     assert r.status_code == 200 and receipts.tail(1)[0]["masking"] == "smart"
     await c.post("/omna/record", auth=EXT, json={"kind": "typed", "site": "claude.ai", "finds": FINDS, "masking": "<b>"})
     assert "masking" not in receipts.tail(1)[0]              # only the two known words are kept
+
+
+@pytest.mark.anyio
+async def test_a_paused_curl_command_keeps_no_chrome_record(c, monkeypatch):
+    # Golden chart (2026-12-13): plug-in paused, extension on -> saved in the
+    # extension only; the menu bar and the report do not go up.
+    from omna_plugin import pause, totals
+    monkeypatch.setattr(pause, "masking_off", lambda now=None: True)
+    r = await c.post("/omna/record", auth=EXT, json={"kind": "file", "site": "claude.ai", "finds": FINDS})
+    assert r.status_code == 200 and r.json()["kept"] is False, r.json()
+    assert receipts.count() == 0
+    assert totals.read()["fields_masked"] == 0 and totals.read()["uploads_protected"] == 0
