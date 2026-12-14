@@ -1637,6 +1637,7 @@ def test_status_says_when_a_receipt_could_not_be_written(capsys, monkeypatch, tm
     from omna_plugin import receipts as receipts_mod
     from omna_plugin.engine import MaskingSession
     from omna_plugin.pipeline import MaskStats, Pipeline
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: _fake_health(None))   # never this Mac's real proxy
     p = Pipeline(MaskingSession())
     rec = dict(door="api", route="/v1/messages", host="api.anthropic.com", status=200,
                stats=MaskStats(counts={"EMAIL": 1}), nbytes=10, ms=5, stream=False, app=None, note=None, session_id=None)
