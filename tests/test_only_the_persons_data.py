@@ -121,3 +121,29 @@ def test_a_captcha_token_in_a_web_form_is_never_touched(tmp_path, monkeypatch):
                        ct="application/x-www-form-urlencoded")
     got = parse_qs(out.decode())
     assert got["h-captcha-response"] == [tok] and got["g-recaptcha-response"] == [tok]
+
+
+def test_claude_ai_file_ids_are_never_masked(tmp_path, monkeypatch):
+    # Found live 2026-12-14: with a picture attached, the smart model read the
+    # picture's id in "files" as a secret, swapped it, and claude.ai refused the
+    # message ("files.0: Input should be a valid UUID"). Stand in for that catch:
+    # a masker that hides every UUID it is given.
+    import re
+    import uuid
+    from omna_plugin.engine import MaskingSession as MS
+    real = MS.mask_text
+    uuid_re = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+    def hides_uuids(self, text, *a, **k):
+        r = real(self, text, *a, **k)
+        r.masked = uuid_re.sub("[GENERIC_SECRET_1]", r.masked)
+        return r
+    monkeypatch.setattr(MS, "mask_text", hides_uuids)
+    files = [str(uuid.uuid4()), str(uuid.uuid4())]
+    obj = {"prompt": f"Email {EMAIL}", "files": files,
+           "attachments": [{"file_name": "notes.txt", "extracted_content": f"Call {EMAIL}",
+                            "origin": "user_upload", "file_uuid": str(uuid.uuid4())}]}
+    _sent, out = _send(tmp_path, monkeypatch, "claude.ai", f"{ORG}/chat_conversations/c1/completion", obj, "Claude")
+    got = json.loads(out)
+    assert got["files"] == files
+    assert EMAIL not in got["prompt"] and EMAIL not in got["attachments"][0]["extracted_content"]
