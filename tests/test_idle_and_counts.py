@@ -6,6 +6,8 @@
   files checked and masked; Sent as-is = could not read (or the person chose it).
 """
 import json
+import multiprocessing
+import time
 
 import httpx
 import pytest
@@ -74,3 +76,35 @@ def test_the_same_detail_resent_counts_once_and_files_and_unread_are_counted(tmp
     assert t["fields_masked"] == 2, t
     assert t["sent_as_is"] == 1, t
     assert t["recent"] and t["recent"][0]["what"].startswith("Sent as-is")
+
+
+def _add_total_in_child(home, barrier, fingerprint):
+    import os
+    os.environ["OMNA_HOME"] = str(home)
+    from omna_plugin import totals as child_totals
+    barrier.wait(timeout=10)
+    child_totals.add({
+        "door": "api",
+        "ts": time.strftime("%Y-%m-%dT10:00:00%z"),
+        "finds": [{"entity": "EMAIL", "n": 1, "fp": [fingerprint]}],
+    })
+
+
+def test_concurrent_processes_do_not_lose_daily_total_updates(tmp_path, monkeypatch):
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    totals._save(totals._empty(time.strftime("%Y-%m-%d")))
+    barrier = multiprocessing.get_context("fork").Barrier(2)
+    processes = [
+        multiprocessing.get_context("fork").Process(
+            target=_add_total_in_child,
+            args=(tmp_path, barrier, fingerprint),
+        )
+        for fingerprint in ("1" * 16, "2" * 16)
+    ]
+    for process in processes:
+        process.start()
+    for process in processes:
+        process.join(10)
+    assert all(process.exitcode == 0 for process in processes)
+    assert set(json.loads(totals.path().read_text())["fps"]) == {"1" * 16, "2" * 16}
+    assert totals.read()["fields_masked"] == 2
