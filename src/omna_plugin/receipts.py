@@ -264,6 +264,15 @@ def _scan_last_hash(path) -> str:
     return GENESIS
 
 
+def _ends_mid_line(path) -> bool:
+    try:
+        with open(path, "rb") as f:
+            f.seek(-1, os.SEEK_END)
+            return f.read(1) != b"\n"
+    except OSError:          # empty or missing file
+        return False
+
+
 def chain_start() -> str:
     """Where this computer's chain starts: the last fingerprint saved in the
     Keychain by an earlier uninstall (decision 17), or GENESIS."""
@@ -290,7 +299,38 @@ def last_hash() -> str:
     return h
 
 
+def _missed_path():
+    return config.home() / "receipts_missed.json"
+
+
+def missed() -> dict | None:
+    """{"n", "last", "error"} when a receipt could not be written (#186), else None."""
+    try:
+        return json.loads(_missed_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
 def append(record: dict) -> dict:
+    """Append ``record``; a write that fails is noted for ``omna status`` and re-raised."""
+    try:
+        rec = _append(record)
+    except OSError as e:
+        m = missed() or {"n": 0}
+        try:
+            _missed_path().write_text(json.dumps({"n": int(m.get("n", 0)) + 1, "error": str(e),
+                                                  "last": time.strftime("%Y-%m-%dT%H:%M:%S%z")}), encoding="utf-8")
+        except OSError:
+            pass                     # the disk itself is gone: the caller still gets the error
+        raise
+    if missed() is not None:
+        # shortcut: writing works again, so the warning is dropped and the lost receipts
+        # are no longer named anywhere; keep a lasting count if a client asks for one.
+        _missed_path().unlink(missing_ok=True)
+    return rec
+
+
+def _append(record: dict) -> dict:
     """Append ``record`` (a dict of counts/metadata) and return it with the chain fields."""
     config.ensure_home()
     path = config.receipts_path()
@@ -312,7 +352,9 @@ def append(record: dict) -> dict:
                 rec["hash"] = _hash(rec["prev"], rec)
                 line = (vault.seal(rec, key) if key
                         else json.dumps(rec, sort_keys=True, separators=(",", ":")))
-                f.write(line + "\n")
+                # #171: a crash mid-write leaves a last line with no newline;
+                # start on a fresh line so this receipt is not glued onto it.
+                f.write(("\n" if _ends_mid_line(path) else "") + line + "\n")
                 f.flush()
             finally:
                 fcntl.flock(f.fileno(), fcntl.LOCK_UN)

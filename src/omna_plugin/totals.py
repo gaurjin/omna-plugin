@@ -22,10 +22,12 @@ the same as in the records.
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import threading
 import time
+from contextlib import contextmanager
 
 from . import config, receipts
 
@@ -67,6 +69,19 @@ def _save(data: dict) -> None:
     os.replace(tmp, p)
 
 
+@contextmanager
+def _process_lock():
+    """Serialize the read-modify-write cycle across Omna processes."""
+    lock_path = path().with_name("totals.lock")
+    fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+    with os.fdopen(fd, "a") as f:
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+
+
 def _what(rec: dict) -> str | None:
     """One plain line for Recent: what was hidden. No file names (fast-masking
     question flagged for the owner, decision 22)."""
@@ -77,7 +92,9 @@ def _what(rec: dict) -> str | None:
     if rec.get("files_unread") or (rec.get("kind") == "not_read") or "could-not-read" in str(rec.get("note") or ""):
         return "Sent as-is (could not read)"
     if rec.get("files") or rec.get("kind") in ("file", "picture"):
-        return "File masked" if rec.get("kind") != "picture" else "Picture masked"
+        word = "Picture" if rec.get("kind") == "picture" else "File"
+        # Golden chart (2026-12-14): a clean file still counts; say what happened.
+        return f"{word} masked" if rec.get("finds") or rec.get("masked") else f"{word} checked"
     masked = rec.get("masked") or {}
     if not isinstance(masked, dict) or not masked:
         return None
@@ -95,7 +112,8 @@ def add(rec: dict) -> None:
     if rec.get("door") == "control":
         return                                   # a Pause's own start/end line
     day = str(rec.get("ts") or time.strftime("%Y-%m-%dT"))[:10]
-    with _LOCK:
+    config.ensure_home()
+    with _LOCK, _process_lock():
         data = _load()
         if data is None or data.get("day") != day:
             keep = (data or {}).get("recent", [])
@@ -171,7 +189,8 @@ def clear_recent() -> None:
     three numbers again from 0. Only the panel's view: the records and the
     proof report keep everything, and a detail already seen today (a chat
     resends its history) still does not count twice."""
-    with _LOCK:
+    config.ensure_home()
+    with _LOCK, _process_lock():
         data = _load()
         if data is not None:
             data["recent"] = []

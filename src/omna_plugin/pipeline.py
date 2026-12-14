@@ -697,6 +697,10 @@ class Pipeline:
         chunks = body.split(b"\r\n" + delim)
         first = chunks[0][len(delim):]          # b"\r\n<headers>\r\n\r\n<data>"
         total, out = MaskStats(), [chunks[0][:len(delim)]]
+        # A website's form: its own fields (ids, flags) get fast masking only; the
+        # person's fields and every field of a developer API keep smart (fresh reviewer 2026-12-14).
+        site_fields = sites.person_text(sending_site())
+        person = None if site_fields is None else {f.lower() for f in site_fields | sites.DEFAULT_PERSON_TEXT}
         try:
             for i, chunk in enumerate([first] + chunks[1:]):
                 if chunk.startswith(b"--"):     # the closing delimiter and whatever trails it
@@ -715,8 +719,17 @@ class Pipeline:
                     # The file's NAME is in this part's own header (finding 12).
                     head, st = self.mask_content_disposition(head, style)
                     _merge(total, st)
-                masked, st = self.mask_file(data, part_ct, style)
-                if not is_file:
+                field = re.search(rb'(?<![A-Za-z])name="?([^";\r\n]*)', head)
+                name = field.group(1).decode("latin-1").strip().lower() if field else ""
+                if is_file or person is None or name in person:
+                    masked, st = self.mask_file(data, part_ct, style)   # a file, or words typed into the form ("prompt", finding 7)
+                else:
+                    # The form's own fields (claude.ai: client_upload_id, a fresh random
+                    # id; found live 2026-12-14): fast masking only, like a site's own
+                    # JSON fields. The smart model read the id as a secret on every
+                    # clean file, so "Fields masked" went up for nothing.
+                    with smart_models.rules_only():
+                        masked, st = self.mask_file(data, part_ct, style)
                     st.files = st.files_unread = 0   # a form's text field is not an upload (decision 19)
                 _merge(total, st)
                 out.append(head + sep + masked)

@@ -121,3 +121,108 @@ def test_a_captcha_token_in_a_web_form_is_never_touched(tmp_path, monkeypatch):
                        ct="application/x-www-form-urlencoded")
     got = parse_qs(out.decode())
     assert got["h-captcha-response"] == [tok] and got["g-recaptcha-response"] == [tok]
+
+
+def test_claude_ai_file_ids_are_never_masked(tmp_path, monkeypatch):
+    # Found live 2026-12-14: with a picture attached, the smart model read the
+    # picture's id in "files" as a secret, swapped it, and claude.ai refused the
+    # message ("files.0: Input should be a valid UUID"). Stand in for that catch:
+    # a masker that hides every UUID it is given.
+    import re
+    import uuid
+    from omna_plugin.engine import MaskingSession as MS
+    real = MS.mask_text
+    uuid_re = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+    def hides_uuids(self, text, *a, **k):
+        r = real(self, text, *a, **k)
+        r.masked = uuid_re.sub("[GENERIC_SECRET_1]", r.masked)
+        return r
+    monkeypatch.setattr(MS, "mask_text", hides_uuids)
+    files = [str(uuid.uuid4()), str(uuid.uuid4())]
+    obj = {"prompt": f"Email {EMAIL}", "files": files,
+           "attachments": [{"file_name": "notes.txt", "extracted_content": f"Call {EMAIL}",
+                            "origin": "user_upload", "file_uuid": str(uuid.uuid4())}]}
+    _sent, out = _send(tmp_path, monkeypatch, "claude.ai", f"{ORG}/chat_conversations/c1/completion", obj, "Claude")
+    got = json.loads(out)
+    assert got["files"] == files
+    assert EMAIL not in got["prompt"] and EMAIL not in got["attachments"][0]["extracted_content"]
+
+
+def test_an_upload_forms_own_fields_get_fast_masking_only(monkeypatch):
+    # Found live 2026-12-14: claude.ai's upload form is the file plus
+    # client_upload_id (a fresh random id) and reuse_first_upload ("true"). The
+    # smart model read the id as a secret, so every clean file raised "Fields
+    # masked". Stand in for that catch: a smart check that hides every UUID.
+    import re
+    import uuid
+    from omna_plugin import smart
+    from omna_plugin.engine import MaskingSession as MS
+    from omna_plugin.pipeline import Pipeline
+    real = MS.mask_text
+    uuid_re = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+    def smart_hides_uuids(self, text, *a, **k):
+        r = real(self, text, *a, **k)
+        if not smart._rules_only.get() and uuid_re.search(r.masked):
+            r.masked = uuid_re.sub("[GENERIC_SECRET_1]", r.masked)
+            r.counts = {**r.counts, "GENERIC_SECRET": 1}
+        return r
+    monkeypatch.setattr(MS, "mask_text", smart_hides_uuids)
+    b, u = "----WebKitFormBoundaryHozCzTnq2APFRLmE", str(uuid.uuid4())
+    body = (f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="notes.txt"\r\n'
+            f'Content-Type: text/plain\r\n\r\nMeeting notes for the launch plan.\r\n'
+            f'--{b}\r\nContent-Disposition: form-data; name="client_upload_id"\r\n\r\n{u}\r\n'
+            f'--{b}\r\nContent-Disposition: form-data; name="reuse_first_upload"\r\n\r\ntrue\r\n--{b}--\r\n').encode()
+    ms = MS()
+    with ms.sending_to("Claude"):
+        r = Pipeline(ms)._mask_multipart(body, f"multipart/form-data; boundary={b}", "tokens")
+    assert r.body == body and not r.stats.counts
+    assert r.stats.files == 1                      # the clean file still counts as checked
+
+
+def test_words_typed_into_an_upload_form_still_get_smart_masking(monkeypatch):
+    # A transcription form's "prompt" is typed by the person (finding 7): the
+    # smart check must still see it after the 2026-12-14 upload-form fix.
+    from omna_plugin import smart
+    from omna_plugin.engine import MaskingSession as MS
+    from omna_plugin.pipeline import Pipeline
+    real, seen = MS.mask_text, []
+
+    def spy(self, text, *a, **k):
+        seen.append((text.strip(), smart._rules_only.get()))
+        return real(self, text, *a, **k)
+    monkeypatch.setattr(MS, "mask_text", spy)
+    b = "----b"
+    body = (f'--{b}\r\nContent-Disposition: form-data; name="prompt"\r\n\r\nMeeting with the launch team\r\n'
+            f'--{b}\r\nContent-Disposition: form-data; name="model"\r\n\r\nwhisper-1\r\n--{b}--\r\n').encode()
+    ms = MS()
+    with ms.sending_to("Claude"):
+        Pipeline(ms)._mask_multipart(body, f"multipart/form-data; boundary={b}", "tokens")
+    assert ("Meeting with the launch team", False) in seen    # smart allowed
+    assert ("whisper-1", True) in seen                       # the form's own field: fast only
+
+
+@pytest.mark.parametrize("site,field,smart_on", [
+    (None, 'name="description"', True),        # a developer API: the whole form is the agent's data
+    (None, 'name="instructions"', True),
+    ("Claude", 'name="Prompt"', True),         # capitals do not matter
+    ("Claude", "name=message", True),          # nor quote marks
+    ("Claude", 'name="client_upload_id"', False),
+])
+def test_which_upload_form_fields_keep_smart_masking(monkeypatch, site, field, smart_on):
+    # Fresh reviewer 2026-12-14: only the general list kept smart, on every site and API.
+    from omna_plugin import smart
+    from omna_plugin.engine import MaskingSession as MS
+    real, seen = MS.mask_text, []
+
+    def spy(self, text, *a, **k):
+        seen.append((text.strip(), smart._rules_only.get()))
+        return real(self, text, *a, **k)
+    monkeypatch.setattr(MS, "mask_text", spy)
+    b = "----b"
+    body = f'--{b}\r\nContent-Disposition: form-data; {field}\r\n\r\nWrite to the launch team\r\n--{b}--\r\n'.encode()
+    ms = MS()
+    with ms.sending_to(site):
+        Pipeline(ms)._mask_multipart(body, f"multipart/form-data; boundary={b}", "tokens")
+    assert ("Write to the launch team", not smart_on) in seen

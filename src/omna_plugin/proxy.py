@@ -498,7 +498,9 @@ def create_app(
                 or not isinstance(engine, str) or len(engine) > 64
                 or not isinstance(unlisted, int) or isinstance(unlisted, bool) or not 0 <= unlisted <= 1_000_000):
             return JSONResponse({"error": "not a valid record"}, status_code=400)
-        if not Policy.load().reports_enabled:
+        # Golden chart: while the curl command is paused, Chrome's record stays
+        # in the extension only; the menu bar and the report do not go up.
+        if not Policy.load().reports_enabled or pause.masking_off():
             return JSONResponse({"ok": True, "kept": False})
         if kind == "sent_as_is":
             finds = []      # issue 16: nothing was hidden — counts as Sent as-is, never as a detail

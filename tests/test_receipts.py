@@ -299,3 +299,16 @@ def test_several_processes_writing_at_once_keep_the_chain(tmp_path):
     out = subprocess.run([sys.executable, "-c", "from omna_plugin import receipts; print(receipts.verify())"],
                          env=env, capture_output=True, text=True).stdout.strip()
     assert out.startswith("(True, 180"), out
+
+
+def test_a_half_written_last_line_does_not_swallow_the_next_receipt(home):
+    # A crash mid-write leaves a last line with no newline (#171). The next
+    # receipt must start on its own line, so only the damaged line is lost.
+    receipts.append({"route": "/first"})
+    path = home / "receipts.jsonl"
+    with path.open("a", encoding="utf-8") as f:
+        f.write('{"route":"/cut-off","prev":"')
+    receipts.append({"route": "/next"})
+    total, bad = receipts.bad_receipts()
+    assert total == 3 and [n for n, _ in bad] == [2], (total, bad)
+    assert receipts.tail(1)[0]["route"] == "/next"

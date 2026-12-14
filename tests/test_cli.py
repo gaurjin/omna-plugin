@@ -1627,3 +1627,31 @@ def test_log_tells_a_pause_a_stop_and_a_resume_apart(capsys):
     assert main(["log"]) == 0
     out = capsys.readouterr().out
     assert "Omna was stopped" in out and "Omna was paused" in out and out.count("Omna was back on") == 2
+
+
+def test_status_says_when_a_receipt_could_not_be_written(capsys, monkeypatch, tmp_path):
+    # Issue #186: a receipt that could not be written was dropped silently, and
+    # status still said "none changed ✓".
+    import os
+    from omna_plugin import config
+    from omna_plugin import receipts as receipts_mod
+    from omna_plugin.engine import MaskingSession
+    from omna_plugin.pipeline import MaskStats, Pipeline
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: _fake_health(None))   # never this Mac's real proxy
+    p = Pipeline(MaskingSession())
+    rec = dict(door="api", route="/v1/messages", host="api.anthropic.com", status=200,
+               stats=MaskStats(counts={"EMAIL": 1}), nbytes=10, ms=5, stream=False, app=None, note=None, session_id=None)
+    p.receipt(**rec)
+    os.chmod(config.receipts_path(), 0o444)
+    try:
+        p.receipt(**rec)                       # still returns: the message itself must go
+    finally:
+        os.chmod(config.receipts_path(), 0o644)
+    assert receipts_mod.count() == 1
+    assert main(["status"]) == 0
+    out, _ = capsys.readouterr()
+    assert "✓" not in out.split("Proof", 1)[1].split("\n", 1)[0]
+    assert "1 receipt could not be written" in out
+    receipts_mod.append({"masked": {}})       # writing works again: the warning goes away
+    assert main(["status"]) == 0
+    assert "could not be written" not in capsys.readouterr()[0]

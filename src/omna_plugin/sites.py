@@ -145,14 +145,17 @@ SITES: tuple[Site, ...] = (
         ("claude.ai", r"^/api/event_logging/"),
     ),
         # Recorded live 2026-11-15 (one message, signed in): "prompt" is the
-        # message, "attachments" / "files" what was attached or pasted long,
+        # message, "attachments" what was attached or pasted long,
         # "message_content" / "recent_titles" the chat-title request; the
         # rest are where a person types elsewhere on the site (a chat's or
         # project's name, a project document).
         # Rebuild 2026-12-07 (owner decision 1, "only the chat box"): a chat's
         # or project's name ("name", "title") and a file's name ("file_name")
         # are not the chat box — taken off the list; they go as they are.
-        person_text=("prompt", "attachments", "files", "message_content", "recent_titles",
+        # "files" left off (found live 2026-12-14): it is only the ids of attached
+        # pictures; the smart model read one as a secret and claude.ai refused
+        # the message ("files.0: Input should be a valid UUID").
+        person_text=("prompt", "attachments", "message_content", "recent_titles",
                      "content", "text"),
         # The chat send (decision 1): the message, a retry, the title the site
         # makes from it, and a document added to a project (an attached file).

@@ -817,6 +817,7 @@ def plain(recs: list[dict], chain: tuple) -> dict:
         "sent_as_is": sum(t["sent_as_is"] for t in rows),
         "record_chain_intact": bool(chain[0]),
         "records_on_this_mac": int(chain[1]),
+        "records_not_written": int((receipts.missed() or {}).get("n", 0)),   # #186: a gap in the record
         "tools": rows,
         "kinds": kind_rows,
         "sent_as_is_detail": [{"what": w, "count": n} for w, n in unread.most_common()],
@@ -1015,7 +1016,7 @@ def render_html(d: dict) -> str:
 <div><div class=k-label>Fields masked</div><div class=k-big>{p['fields_masked']}</div><div class=k-sub>{_n(p['secrets'], 'secret')} · {_n(p['personal_details'], 'personal detail')} · each counted once</div></div>
 <div><div class=k-label>Uploads protected</div><div class=k-big>{p['uploads_protected']}</div><div class=k-sub>files and pictures checked</div></div>
 <div><div class=k-label>Sent as-is</div><div class="k-big {'warn' if p['sent_as_is'] else ''}">{p['sent_as_is']}</div><div class=k-sub>you chose to, or Omna could not read it</div></div>
-<div><div class=k-label>Record chain</div><div class="k-big {'ok' if chain_ok else 'bad'}">{'intact' if chain_ok else 'BROKEN'}</div><div class=k-sub>{'all ' if p['records_on_this_mac'] != 1 else ''}{_n(p['records_on_this_mac'], 'record')} on this Mac{', none changed' if chain_ok else ''}</div></div>
+<div><div class=k-label>Record chain</div><div class="k-big {'ok' if chain_ok else 'bad'}">{'intact' if chain_ok else 'BROKEN'}</div><div class=k-sub>{'all ' if p['records_on_this_mac'] != 1 else ''}{_n(p['records_on_this_mac'], 'record')} on this Mac{', none changed' if chain_ok else ''}{f" · ⚠ {_n(p['records_not_written'], 'record')} could not be written" if p.get('records_not_written') else ''}</div></div>
 </div>
 <div class=unlock>{_n(p['messages_checked'], 'message')} went from this Mac to AI in this period{_blocked_words(p['blocked'])}. Omna hid {_n(p['fields_masked'], 'private detail')} on this Mac before they were sent, and every message has a record.</div>
 <section><span class="sec-tag s1">1 · SCAN — WHAT WE SEE</span><h2>AI app inventory</h2>
