@@ -145,7 +145,7 @@ SITES: tuple[Site, ...] = (
         ("claude.ai", r"^/api/event_logging/"),
     ),
         # Recorded live 2026-11-15 (one message, signed in): "prompt" is the
-        # message, "attachments" / "files" what was attached or pasted long,
+        # message, "attachments" what was attached or pasted long,
         # "message_content" / "recent_titles" the chat-title request; the
         # rest are where a person types elsewhere on the site (a chat's or
         # project's name, a project document).
