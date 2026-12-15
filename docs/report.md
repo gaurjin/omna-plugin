@@ -301,6 +301,11 @@ OK: 6 receipts, chain intact
 - **That everything was caught.** `SENT UNREAD` and `not_masked` exist because some files and
   requests cannot be read. A clean example record says nothing about a PDF that went as-is in
   another record.
+- **Anything outside the conversation.** By design Omna checks only the chat: your messages, the
+  files you add and the earlier turns. The app's own parts of an API request — its instructions
+  (`system` and system/developer messages), the notes Claude Code adds such as your CLAUDE.md, its tool
+  list, `metadata`, settings — go exactly as they came and are not counted
+  in `SENT UNREAD`. Keep keys and client data out of instruction files and system prompts.
 - **That the provider never saw a value.** The record covers Omna's handling of this request.
   A bypassed app, a paused window or an unread file is recorded separately; read the door,
   the note and the `SENT UNREAD` line together.
