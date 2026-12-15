@@ -92,3 +92,26 @@ def test_a_line_after_a_long_value_keeps_its_own_number(session):
     assert by_number[1] == "header" and by_number[18] == "end"
     assert by_number[17].startswith("owner: ") and "jane.roe" not in by_number[17]
     assert "BEGIN" not in sent(out)
+
+
+def test_putting_numbers_back_is_fast_on_a_big_file():
+    # Security review 2026-12-15: a character-by-character comparison took
+    # 16.6 s on a 2,000-line file where one stand-in replaced 25 lines.
+    import time
+
+    from omna_plugin.body import _read_lines, _renumber
+
+    plain_lines = [f"line {n} of the notes" for n in range(1, 2001)]
+    plain_lines[1026] = "owner: " + "jane.roe" + "@" + "example.com"   # file line 1027
+    numbered_text = numbered("\n".join(plain_lines))
+    prefixes, plain = _read_lines(numbered_text)
+    masked_lines = plain_lines[:999] + ["key: [SECRET_PRIVATE_KEY_1]"] + plain_lines[1024:]
+    masked_lines[1002] = "owner: [EMAIL_1]"          # file line 1027, masked
+    t = time.perf_counter()
+    out = _renumber(prefixes, plain, "\n".join(masked_lines)).split("\n")
+    assert time.perf_counter() - t < 1.0
+    assert len(out) == 2000
+    assert out[999].endswith("\tkey: [SECRET_PRIVATE_KEY_1]") and out[999].startswith("  1000\t")
+    assert out[1000] == "  1001\t" and out[1023] == "  1024\t"
+    assert out[1026] == "  1027\towner: [EMAIL_1]"
+    assert out[1999] == "  2000\tline 2000 of the notes"

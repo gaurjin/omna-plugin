@@ -22,7 +22,7 @@ import re
 from . import office, receipts, sites
 from . import ruleset as ruleset_file
 from . import smart as smart_models
-from .engine import MaskingSession, MaskResult, sending_site
+from .engine import TOKEN_RE, MaskingSession, MaskResult, sending_site
 from .engine import learn_names as engine_learn_names
 from .style import TOKENS
 
@@ -404,18 +404,23 @@ def _renumber(prefixes: list[str], plain: str, masked: str) -> str:
     Each masked line goes to the line of the file it starts on; a line a
     stand-in swallowed keeps its number on an empty line, so every number
     still names the same line of the file."""
-    if plain.count("\n") == masked.count("\n"):
-        return "\n".join(p + line for p, line in zip(prefixes, masked.split("\n")))
-    ops = difflib.SequenceMatcher(None, plain, masked, autojunk=False).get_opcodes()
-    lines: list[list[str]] = [[] for _ in prefixes]
-    k = pos = 0
-    for line in masked.split("\n"):
-        while k < len(ops) - 1 and ops[k][4] <= pos:   # the edit holding this line's start
-            k += 1
-        tag, i1, _i2, j1, _j2 = ops[k]
-        old = i1 + (pos - j1) if tag == "equal" else i1
-        lines[plain.count("\n", 0, old)].append(line)
-        pos += len(line) + 1
+    old, new = plain.split("\n"), masked.split("\n")
+    if len(old) == len(new):
+        return "\n".join(p + line for p, line in zip(prefixes, new))
+    lines: list[list[str]] = [[] for _ in old]
+    # Whole lines first (fast: a security review timed a letter-by-letter
+    # comparison at 16 s on a 2,000-line file). In a changed block each masked
+    # line goes to the first file line that starts with the same words before
+    # its first stand-in, never above the line before it.
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        at = i1
+        for line in new[j1:j2]:
+            if tag != "equal":
+                head = line[:m.start()] if (m := TOKEN_RE.search(line)) else line
+                if head:
+                    at = next((q for q in range(at, i2) if old[q].startswith(head)), at)
+            lines[min(at, i2 - 1) if i2 > i1 else max(i1 - 1, 0)].append(line)
+            at += 1
     return "\n".join(p + "\n".join(got) for p, got in zip(prefixes, lines))
 
 
