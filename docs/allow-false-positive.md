@@ -78,6 +78,37 @@ Other email addresses are still masked. Only this one is spared.
 
 On a Mac, the easy way: click the Omna icon in the menu bar, open Settings, then Never hide, and press Remove next to the value. There is no command for it. By hand: open `~/.omna/ruleset.json`, delete the `"support@ourshop\\.example"` line from `allowlist` (and the comma before it), save. The value is masked again from the next message.
 
+## Only in one app
+
+A value can be fine in one app and private in another. The Mappings screen (`omna mappings`) lists every value Omna has masked, with the apps it was sent from. Next to each row, **never hide…** offers:
+
+- **everywhere**, the same as `omna allow`
+- **only in** an app the value was sent from, for example `only in Google Chrome`
+
+An app-only entry is saved under its own key in `ruleset.json`, next to `allowlist`:
+
+```json
+{
+  "allowlist": ["127\\.0\\.0\\.1", "0\\.0\\.0\\.0", "::1", "localhost"],
+  "custom_rules": [],
+  "never_hide_in_apps": {
+    "Google Chrome": ["support@ourshop\\.example"]
+  }
+}
+```
+
+The value is then left visible in what that app sends and masked everywhere else. The same rules hold as for `allowlist`: a pattern never spares a secret, and a pattern that matches everything is refused.
+
+The app is known for traffic through the system door (the Mac-wide proxy). Claude Code and the other tools wired to the API door are not named per request, so for them only the everywhere list applies.
+
+`omna status --details` lists app-only entries on their own line:
+
+```text
+              Never hide in Google Chrome only:  support@ourshop.example
+```
+
+To undo it, press **hide again** on the same row. Removing the value from Never hide in the menu bar also removes it from every app.
+
 ## Exact value or pattern
 
 An allowlist entry is one of two things.
