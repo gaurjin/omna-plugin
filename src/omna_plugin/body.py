@@ -15,6 +15,7 @@ import base64
 import contextlib
 import binascii
 import contextvars
+import difflib
 import hashlib
 import re
 
@@ -372,6 +373,50 @@ _in_call_results: contextvars.ContextVar[bool] = contextvars.ContextVar("omna_in
 # the only text a smart-model name guess may be remembered from. Tool results,
 # the AI's own calls, the system prompt and the tool list never teach Omna.
 _typed: contextvars.ContextVar[bool] = contextvars.ContextVar("omna_typed", default=False)
+# True inside a tool_result block: what a tool handed back to the AI.
+_in_tool_result: contextvars.ContextVar[bool] = contextvars.ContextVar("omna_in_tool_result", default=False)
+# Claude Code's Read tool: "     1\tline" (older builds "     1\u2192line").
+_READ_LINE = re.compile(r" *(\d+)(?:\t|\u2192)")
+
+
+def _read_lines(s: str):
+    """Bug 10 (2026-12-15): Read output's line numbers cut a value wrapped over
+    two lines in half, and neither half looked like a secret. When ``s`` starts
+    with numbered lines counting up by one, return (prefix of each line, the
+    text without them); lines after that run keep the prefix "". Else None."""
+    lines = s.split("\n")
+    prefixes: list[str] = []
+    last = None
+    for line in lines:
+        m = _READ_LINE.match(line)
+        if not m or (last is not None and int(m[1]) != last + 1):
+            break
+        prefixes.append(m[0])
+        last = int(m[1])
+    if len(prefixes) < 2:
+        return None
+    prefixes += [""] * (len(lines) - len(prefixes))
+    return prefixes, "\n".join(line[len(p):] for p, line in zip(prefixes, lines))
+
+
+def _renumber(prefixes: list[str], plain: str, masked: str) -> str:
+    """Put each line's number back in front of the masked text, unchanged. A
+    stand-in that swallowed a line break leaves the later number on an empty
+    line, so every number below it still names the same line of the file."""
+    old, new = plain.split("\n"), masked.split("\n")
+    if len(old) == len(new):
+        return "\n".join(p + line for p, line in zip(prefixes, new))
+    out: list[str] = []
+    for _tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        got = new[j1:j2]
+        out += [p + (got[k] if k < len(got) else "") for k, p in enumerate(prefixes[i1:i2])]
+        extra = got[i2 - i1:]
+        if extra:
+            if out:
+                out[-1] += "\n" + "\n".join(extra)
+            else:
+                out.append("\n".join(extra))
+    return "\n".join(out)
 _in_person_text: contextvars.ContextVar[bool] = contextvars.ContextVar("omna_in_person_text", default=False)
 
 
@@ -418,11 +463,14 @@ def _walk(obj, visit, mode: str = _MSG, key: str | None = None, depth: int = 0, 
             t_tok = _typed.set(True)
         elif here or role in ("assistant", "system", "tool", "developer") or obj.get("type") == "tool_result":
             t_tok = _typed.set(False)
+        r_tok = _in_tool_result.set(True) if obj.get("type") == "tool_result" else None
         try:
             return _walk_dict(obj, out, visit, mode, key, depth, here, media, person)
         finally:
             if t_tok is not None:
                 _typed.reset(t_tok)
+            if r_tok is not None:
+                _in_tool_result.reset(r_tok)
     return obj
 
 
@@ -725,6 +773,10 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
         if careful and person is not None and (key in sites.LABEL_KEYS or is_id_key(key)):
             return s            # the site's label next to the typed words: a file's name, id, picture pointer (decision 1)
         only = ONLY_IN_IDS if careful and is_id_key(key) else None
+        if _in_tool_result.get() and not _in_tool:
+            split = _read_lines(s)
+            if split is not None:   # mask the file as written, then number it again
+                return _renumber(split[0], split[1], fn(split[1], key, _in_tool))
         if _in_tool and not _in_call_results.get():
             # Issue 16 (owner 2026-12-05): what the agent writes (its commands,
             # the files it writes) is its own text mixed with the person's

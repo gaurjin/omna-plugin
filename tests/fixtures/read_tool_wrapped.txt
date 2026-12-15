@@ -1,0 +1,19 @@
+config notes
+#S3: ZXlKNElqb2jjO/iUpr
+HKDyO/acFAKEwrsk32mYkrKNEAVRFM7
+#S491: *************************************************************
+*************************************************************
+*************************************************************
+
+Jenkins initial setup is required. An admin user has been created and a password generated.
+Please use the following password to proceed to installation:
+
+bd9627decc6346d780b3b6ab6ea8fe1f
+
+This may also be found at: /root/.jenkins/secrets/initialAdminPassword
+
+*************************************************************
+*************************************************************
+*************************************************************
+
+done
