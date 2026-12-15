@@ -400,23 +400,25 @@ def _read_lines(s: str):
 
 
 def _renumber(prefixes: list[str], plain: str, masked: str) -> str:
-    """Put each line's number back in front of the masked text, unchanged. A
-    stand-in that swallowed a line break leaves the later number on an empty
-    line, so every number below it still names the same line of the file."""
-    old, new = plain.split("\n"), masked.split("\n")
-    if len(old) == len(new):
-        return "\n".join(p + line for p, line in zip(prefixes, new))
-    out: list[str] = []
-    for _tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
-        got = new[j1:j2]
-        out += [p + (got[k] if k < len(got) else "") for k, p in enumerate(prefixes[i1:i2])]
-        extra = got[i2 - i1:]
-        if extra:
-            if out:
-                out[-1] += "\n" + "\n".join(extra)
-            else:
-                out.append("\n".join(extra))
-    return "\n".join(out)
+    """Put each line's number back in front of the masked text, unchanged.
+    Each masked line goes to the line of the file it starts on; a line a
+    stand-in swallowed keeps its number on an empty line, so every number
+    still names the same line of the file."""
+    if plain.count("\n") == masked.count("\n"):
+        return "\n".join(p + line for p, line in zip(prefixes, masked.split("\n")))
+    ops = difflib.SequenceMatcher(None, plain, masked, autojunk=False).get_opcodes()
+    lines: list[list[str]] = [[] for _ in prefixes]
+    k = pos = 0
+    for line in masked.split("\n"):
+        while k < len(ops) - 1 and ops[k][4] <= pos:   # the edit holding this line's start
+            k += 1
+        tag, i1, _i2, j1, _j2 = ops[k]
+        old = i1 + (pos - j1) if tag == "equal" else i1
+        lines[plain.count("\n", 0, old)].append(line)
+        pos += len(line) + 1
+    return "\n".join(p + "\n".join(got) for p, got in zip(prefixes, lines))
+
+
 _in_person_text: contextvars.ContextVar[bool] = contextvars.ContextVar("omna_in_person_text", default=False)
 
 
