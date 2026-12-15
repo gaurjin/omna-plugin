@@ -24,6 +24,7 @@ from mitmproxy.options import Options
 from mitmproxy.tools.dump import DumpMaster
 
 from . import clippy, config, hands_off, onemasker, pause, protobuf, sites, while_typing
+from . import ruleset as ruleset_file
 from .adapters import for_host
 from .adapters.base import RequestView
 from .engine import from_extension
@@ -570,7 +571,7 @@ class OmnaAddon:
         style, site, ext = self._style_for(flow), self._site(flow), bool(flow.metadata.get("omna_ext"))
 
         def mask():
-            with self.pipeline.session.sending_to(site), from_extension(ext):
+            with self.pipeline.session.sending_to(site), from_extension(ext), ruleset_file.from_app(app):
                 return adapter.mask(self.pipeline, req, style)
 
         # Off the door's one shared loop: masking a big upload takes seconds,
@@ -601,7 +602,7 @@ class OmnaAddon:
         # A raw upload names its file in its own headers (finding 12).
         cd = flow.request.headers.get("content-disposition")
         if cd:
-            with self.pipeline.session.sending_to(self._site(flow)):
+            with self.pipeline.session.sending_to(self._site(flow)), ruleset_file.from_app(app):
                 new, st = self.pipeline.mask_content_disposition(cd.encode("utf-8", "surrogateescape"), flow.metadata.get("omna_style", TOKENS))
             if st.counts:
                 flow.request.headers["content-disposition"] = new.decode("utf-8", "surrogateescape")
@@ -853,9 +854,10 @@ class OmnaAddon:
         if msg.from_client:
             try:
                 site, style = self._site(flow), self._style_for(flow)   # on the loop, like `_request`
+                app = flow.metadata.get("omna_app")
 
                 def mask():
-                    with self.pipeline.session.sending_to(site):
+                    with self.pipeline.session.sending_to(site), ruleset_file.from_app(app):
                         return self._mask_ws_message(flow, text, style)
 
                 # Off the shared loop, like `_request`: a big pasted message

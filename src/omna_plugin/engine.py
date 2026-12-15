@@ -780,10 +780,14 @@ class MaskingSession:
 
     def _ruleset_arg(self) -> str | None:
         p = config.ruleset_path()
-        return str(p) if p.exists() else None
+        if not p.exists():
+            return None
+        # A request from an app with its own Never hide words reads them too (#197).
+        return ruleset_file.for_app(ruleset_file.current_app()) or str(p)
 
-    def allow(self, value: str) -> None:
-        """Never mask this exact value again (false-positive allowlist)."""
+    def allow(self, value: str, app: str | None = None) -> None:
+        """Never mask this exact value again (false-positive allowlist); with
+        ``app``, only in what that app sends (#197)."""
         p = config.ruleset_path()
         data: dict = {"allowlist": list(DEFAULT_ALLOWLIST), "custom_rules": []}
         if p.exists():
@@ -791,10 +795,18 @@ class MaskingSession:
                 data = json.loads(p.read_text())
             except ValueError:
                 pass
-        data.setdefault("allowlist", [])
         pat = re.escape(value)
-        if pat not in data["allowlist"]:
-            data["allowlist"].append(pat)
+        if app:
+            apps = data.get(ruleset_file.IN_APPS)
+            if not isinstance(apps, dict):
+                apps = data[ruleset_file.IN_APPS] = {}
+            got = apps.get(app) if isinstance(apps.get(app), list) else []
+            if pat not in got:
+                apps[app] = got + [pat]
+        else:
+            data.setdefault("allowlist", [])
+            if pat not in data["allowlist"]:
+                data["allowlist"].append(pat)
         ruleset_file.write(data)
         with self._lock:
             self._cache.clear()
@@ -1044,7 +1056,9 @@ class MaskingSession:
         # a realistic fake value to a door that refused it.
         # The rules file is part of the key too: `omna allow` and the menu bar write it from
         # ANOTHER program, and a message already seen must not keep its old answer (F08).
-        key = style + ("\x00ext" if _FROM_EXTENSION.get() else "") + "\x00" + ",".join(sorted(only or ())) + "\x00" + str(smart_models.model_now(self.smart)) + "\x00" + ruleset_file.fingerprint() + "\x00" + hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+        # So is the app, when it has its own Never hide words (#197): the same text
+        # from another app must not get this app's answer.
+        key = style + ("\x00ext" if _FROM_EXTENSION.get() else "") + "\x00" + ",".join(sorted(only or ())) + "\x00" + str(smart_models.model_now(self.smart)) + "\x00" + ruleset_file.fingerprint() + "\x00" + (self._ruleset_arg() or "") + "\x00" + hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
         with self._lock:
             if self._stamp_now() != self._stamp:
                 # Another program changed the file (a forget clears the cache):

@@ -689,6 +689,30 @@ def create_app(
         ok = bool(label) and session.delete_mapping(label)
         return JSONResponse({"ok": ok}, headers=_NO_STORE)
 
+    async def mappings_never_hide(request: Request) -> Response:
+        if not _dashboard_ok(request):
+            return _unauthorised()
+        try:
+            body = await request.json()
+        except ValueError:
+            body = {}
+        body = body if isinstance(body, dict) else {}
+        err = mappings.never_hide(session, str(body.get("label") or ""), str(body.get("app") or ""))
+        mappings.invalidate_cache()
+        return JSONResponse({"ok": err is None, "error": err}, headers=_NO_STORE)
+
+    async def mappings_hide_again(request: Request) -> Response:
+        if not _dashboard_ok(request):
+            return _unauthorised()
+        try:
+            body = await request.json()
+        except ValueError:
+            body = {}
+        body = body if isinstance(body, dict) else {}
+        err = mappings.hide_again(session, str(body.get("label") or ""))
+        mappings.invalidate_cache()
+        return JSONResponse({"ok": err is None, "error": err}, headers=_NO_STORE)
+
     async def mappings_clear(request: Request) -> Response:
         if not _dashboard_ok(request):
             return _unauthorised()
@@ -1033,6 +1057,8 @@ def create_app(
             Route("/omna/mappings", mappings_page, methods=["GET"]),
             Route("/omna/mappings.json", mappings_json, methods=["GET"]),
             Route("/omna/mappings/delete", mappings_delete, methods=["POST"]),
+            Route("/omna/mappings/never-hide", mappings_never_hide, methods=["POST"]),
+            Route("/omna/mappings/hide-again", mappings_hide_again, methods=["POST"]),
             Route("/omna/mappings/clear", mappings_clear, methods=["POST"]),
             Route("/{path:path}", relay, methods=["GET", "POST", "PUT", "DELETE", "HEAD", "OPTIONS", "PATCH"]),
             WebSocketRoute("/{path:path}", ws_relay),

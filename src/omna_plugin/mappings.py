@@ -22,10 +22,11 @@ explained on the page itself, not left silent.
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections import defaultdict
 
-from . import receipts
+from . import receipts, ruleset
 from .engine import MaskingSession
 
 _CACHE_TTL_SECONDS = 2.0
@@ -101,12 +102,14 @@ def snapshot(session: MaskingSession, *, q: str = "", kind: str = "", sort: str 
     start = (page - 1) * per_page
     page_rows = rows[start:start + per_page]
     out_rows = []
+    lists = ruleset.summary()
     for r in page_rows:
         # One row at a time, on a click. "all" used to hand over every real
         # value in one request (security review 2026-11-11, delete list).
         disclose = bool(reveal) and reveal == r["label"]
         out_rows.append({**r, "value": r["value"] if disclose else None,
-                          "fake": r["fake"] if disclose else None})
+                          "fake": r["fake"] if disclose else None,
+                          "never_hide": _never_hide_scope(lists, r["value"])})
     return {
         "rows": out_rows,
         "total": total,
@@ -114,6 +117,42 @@ def snapshot(session: MaskingSession, *, q: str = "", kind: str = "", sort: str 
         "per_page": per_page,
         "kinds": sorted({r["kind"] for r in _rows(session)}),
     }
+
+
+def _never_hide_scope(lists: dict, value: str) -> list[str]:
+    """Where this value is on Never hide: ``["*"]`` for everywhere, else the
+    apps it is left visible in, else ``[]``. Names the scope, never the value."""
+    pat = re.escape(value)
+    if pat in lists["never_patterns"]:
+        return ["*"]
+    return sorted(app for app, pats in lists["in_apps"].items() if pat in pats)
+
+
+def never_hide(session: MaskingSession, label: str, app: str = "") -> str | None:
+    """Leave this row's value visible from now on (#197): everywhere, or with
+    ``app`` only in what that app sends. The page names the row by its label;
+    the value is looked up here and never travels to the page. The app must
+    be one the row was sent from. Returns a plain sentence when nothing
+    changed, or None."""
+    row = next((r for r in session.registry_rows() if r["label"] == label), None)
+    if row is None:
+        return "That mapping is gone. Reload the page."
+    if app and app not in _usage_by_label().get(label, {}).get("apps", set()):
+        return f"{label} was never sent from {app}."
+    try:
+        session.allow(row["value"], app=app or None)
+    except OSError as e:
+        return f"Omna's list file could not be saved ({e.strerror}), so nothing changed."
+    return None
+
+
+def hide_again(session: MaskingSession, label: str) -> str | None:
+    """Take this row's value off Never hide, everywhere and in every app: the
+    same as removing it in the menu bar. Returns a plain sentence, or None."""
+    row = next((r for r in session.registry_rows() if r["label"] == label), None)
+    if row is None:
+        return "That mapping is gone. Reload the page."
+    return ruleset.change(ruleset.NEVER_HIDE, "remove", row["value"])
 
 
 def render_json(d: dict) -> str:
@@ -156,6 +195,11 @@ button.reveal{{font-size:11px;padding:3px 7px;border:1px solid var(--line);borde
 background:var(--card);cursor:pointer;color:var(--muted)}}
 button.del{{font-size:11px;padding:3px 7px;border:1px solid var(--bad);border-radius:6px;
 background:var(--card);cursor:pointer;color:var(--bad)}}
+select.nh{{font-size:11px;padding:2px 4px;border:1px solid var(--line);border-radius:6px;
+background:var(--card);color:var(--muted);cursor:pointer}}
+.nh-on{{font-size:11px;color:var(--ok)}}
+button.again{{font-size:11px;padding:3px 7px;border:1px solid var(--line);border-radius:6px;
+background:var(--card);cursor:pointer;color:var(--muted)}}
 .empty{{color:var(--muted);font-size:13px;margin:16px 0}}
 .pager{{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:13px;color:var(--muted)}}
 footer{{margin-top:26px;color:var(--muted);font-size:12px;line-height:1.7}}
@@ -189,6 +233,9 @@ Secrets (API keys, passwords, tokens) are never stored anywhere and never appear
 they live in memory only for the length of one request. See <code>omna status</code> for a live count.<br>
 Deleting a mapping removes its token and its realistic-style fake together. If this value is masked
 again, it gets a brand new token or fake — the deleted one never comes back.<br>
+Never hide leaves a value visible from now on — everywhere, or only in an app it was sent from
+(the app is known for traffic through the system door; Claude Code and other tools on the API door use the everywhere list).
+"Hide again" takes it off Never hide everywhere, like removing it in the menu bar.<br>
 This page loads nothing from the internet. Values are fetched only when you click Reveal.
 </footer>
 </div>
@@ -207,6 +254,29 @@ function api(extra) {{
   return fetch('/omna/mappings.json?' + p.toString(), {{cache:'no-store', headers: AUTH}}).then(r => r.json());
 }}
 
+// Never hide (#197): leave this value visible everywhere, or only in an app it
+// was sent from. The page sends the label only; the value never comes here.
+// Built with textContent, never markup: an app name is text (finding 18).
+function neverHide(r) {{
+  const on = r.never_hide || [];
+  const box = document.createElement('span');
+  if (on.length) {{
+    const note = document.createElement('span');
+    note.className = 'nh-on';
+    note.textContent = 'left visible ' + (on[0] === '*' ? 'everywhere' : 'in ' + on.join(', ') + ' only') + ' ';
+    const again = document.createElement('button');
+    again.className = 'again'; again.dataset.label = r.label; again.textContent = 'hide again';
+    box.append(note, again);
+    return box;
+  }}
+  const sel = document.createElement('select');
+  sel.className = 'nh'; sel.dataset.label = r.label;
+  const opt = (value, text) => {{ const o = document.createElement('option'); o.value = value; o.textContent = text; return o; }};
+  sel.append(opt('', 'never hide…'), opt('*', 'everywhere'), ...(r.apps || []).map(a => opt(a, 'only in ' + a)));
+  box.append(sel);
+  return box;
+}}
+
 function row(r) {{
   const tr = document.createElement('tr');
   tr.dataset.label = r.label;
@@ -223,7 +293,8 @@ function row(r) {{
     <td>${{esc((r.providers||[]).join(', ') || '—')}}</td>
     <td>${{esc((r.apps||[]).join(', ') || '—')}}</td>
     <td>${{esc(r.created || 'unknown')}}</td>
-    <td><button class="del" data-label="${{esc(r.label)}}">delete</button></td>`;
+    <td><span class="nh-slot"></span> <button class="del" data-label="${{esc(r.label)}}">delete</button></td>`;
+  tr.querySelector('.nh-slot').replaceWith(neverHide(r));
   return tr;
 }}
 
@@ -274,6 +345,31 @@ document.getElementById('tbl').addEventListener('click', async e => {{
     }});
     load();
   }}
+}});
+
+document.getElementById('tbl').addEventListener('change', async e => {{
+  if (!e.target.classList.contains('nh') || !e.target.value) return;
+  const label = e.target.dataset.label, app = e.target.value === '*' ? '' : e.target.value;
+  if (!confirm(`Leave this value visible ${{app ? 'in ' + app + ' only' : 'everywhere'}} from now on? ` +
+               `Omna will stop masking it there. You can undo it here with "hide again".`)) {{
+    e.target.value = ''; return;
+  }}
+  const r = await fetch('/omna/mappings/never-hide', {{
+    method: 'POST', headers: {{'content-type':'application/json', ...AUTH}},
+    body: JSON.stringify({{label, app}}),
+  }}).then(x => x.json());
+  if (!r.ok) alert(r.error || 'Nothing changed.');
+  load();
+}});
+
+document.getElementById('tbl').addEventListener('click', async e => {{
+  if (!e.target.classList.contains('again')) return;
+  const r = await fetch('/omna/mappings/hide-again', {{
+    method: 'POST', headers: {{'content-type':'application/json', ...AUTH}},
+    body: JSON.stringify({{label: e.target.dataset.label}}),
+  }}).then(x => x.json());
+  if (!r.ok) alert(r.error || 'Nothing changed.');
+  load();
 }});
 
 document.getElementById('clearAll').addEventListener('click', async () => {{
