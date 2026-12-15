@@ -10,7 +10,7 @@ Omna keeps running but masking is disabled, so secrets and personal data are NOT
 
 ## What exactly gets masked?
 
-Fast masking catches 257 kinds of secrets (API keys, tokens, passwords), emails, phone numbers, card and bank numbers, government IDs (including Indian Aadhaar, PAN, GSTIN, UPI IDs, and US SSNs), and full names from public lists, while smart masking also detects names and addresses written in sentences. Supported text, code, `.docx`, `.xlsx`, `.odt`, `.ods`, and `.rtf` attachments are masked inside the file, and on macOS images and PDFs have sensitive lines or pages blacked out. See [What is covered](../README.md#what-is-covered) and [Where masking stops](../README.md#where-masking-stops).
+Fast masking catches 700 kinds of secrets (API keys, tokens, passwords), emails, phone numbers, card and bank numbers, government IDs (including Indian Aadhaar, PAN, GSTIN, UPI IDs, and US SSNs), and full names from public lists, while smart masking also detects names and addresses written in sentences. Supported text, code, `.docx`, `.xlsx`, `.odt`, `.ods`, and `.rtf` attachments are masked inside the file, and on macOS images and PDFs have sensitive lines or pages blacked out. See [What is covered](../README.md#what-is-covered) and [Where masking stops](../README.md#where-masking-stops).
 
 ## Does Omna work on Windows?
 

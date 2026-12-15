@@ -26,7 +26,7 @@ with Restore on reply on: "…set SUPPORT_EMAIL to jane.doe@example.com…"   �
 **Restore on reply** is one switch for every app (menu bar → Settings), off by default: replies show stand-ins
 like `[EMAIL_1]` until you turn it on. Then real values come back in browsers, desktop apps and agents alike.
 
-- **Secrets** (257 rules: AWS, GitHub, Stripe, OpenAI, Anthropic, database URLs, JWTs, private keys, …) never
+- **Secrets** (700 rules: AWS, GitHub, Stripe, OpenAI, Anthropic, database URLs, JWTs, private keys, …) never
   reach the provider. They become numbered tokens like `[SECRET_AWS_KEY_1]` that live only in the proxy's memory,
   never on disk, and (with Restore on reply on) are put back only in what comes *back* from the model — in text you read, but **not** in
   the agent's tool calls (the commands it runs, the files it writes). A poisoned web page or file can talk the
@@ -154,7 +154,7 @@ export OPENAI_BASE_URL=http://127.0.0.1:7788/v1   # OpenAI SDK, Cursor BYOK
 | Desktop apps that ignore the system proxy | `omna capture app NAME` (per app, through its own signed network extension) | `omna bypass app NAME` (stops masking; there's no command yet to release the app from capture itself) |
 | Any specific app, at any layer | `omna bypass app NAME` — tunnelled through untouched, no record | `omna mask app NAME` |
 
-**What fast masking finds, on every message:** 257 kinds of secrets (API keys, tokens, passwords),
+**What fast masking finds, on every message:** 700 kinds of secrets (API keys, tokens, passwords),
 emails, phone numbers, card and bank numbers (checksums checked), government IDs from many countries
 — including India: Aadhaar, PAN, GSTIN, Voter ID, passport, driving licence, UPI IDs, vehicle
 numbers, ABHA, UAN and PIN codes — and a first name with a surname written together, from public
