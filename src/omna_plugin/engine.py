@@ -121,6 +121,13 @@ _ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_.\- ]{0,63}?\s*[:=]\s*)([^\s=].*
 DEFAULT_ALLOWLIST = [r"127\.0\.0\.1", r"0\.0\.0\.0", r"::1", r"localhost"]
 
 
+# The signature of a presigned URL (issue 194): an S3 ``X-Amz-Signature`` or a
+# Google Cloud Storage ``X-Goog-Signature`` query parameter. The signature is
+# the grant, so its value is a secret. Only a query parameter (after ``?`` or
+# ``&``) counts, so the same words in ordinary prose are left alone.
+_PRESIGNED_SIG_RE = re.compile(r"(?<=[?&])X-(?:Amz|Goog)-Signature=([^&\s#\"'<>]+)", re.IGNORECASE)
+
+
 _ANSI_CODE = re.compile(protobuf.COLOUR_CODE)
 _ANSI_CODE_WHOLE = re.compile(protobuf.COLOUR_CODE_WHOLE)
 
@@ -1071,6 +1078,10 @@ class MaskingSession:
             other = _ANSI_CODE_WHOLE.sub(lambda m: " " * len(m.group()), text)
             if other != seen:
                 raw = _union(raw, smart_models.mask(other, self.smart, self._ruleset_arg()))
+        # Presigned URL signatures (issue 194): the engine hides Azure's sig= but
+        # not these, so the add-a-span pass adds them. Engine spans that already
+        # cover a value win (_union keeps a's catches).
+        raw = _union(raw, _presigned_catches(seen))
         audit = raw.get("audit") or []
         if raw["spans"]:
             # Catches that are provably not the person's data (client test
@@ -1585,6 +1596,27 @@ def _not_its_kind(text: str, a: int, b: int, value: str, entity) -> bool:
     if entity == "EMAIL":
         return "@" not in seg and "＠" not in seg             # an email always has an @
     return False
+
+
+def _presigned_catches(text: str) -> dict:
+    """Secret spans for presigned URL signatures (issue 194), in the engine's shape.
+
+    Offsets are UTF-8 bytes, like the engine's own spans; each span gets one
+    L6 audit event, so the two lists stay one to one. Shaped as the engine
+    shapes an API key (``[REDACTED:API_KEY]``), so the stand-in is the same
+    ``[SECRET_API_KEY_n]`` as Azure's ``sig=``.
+    """
+    spans: list[dict] = []
+    audit: list[dict] = []
+    for m in _PRESIGNED_SIG_RE.finditer(text):
+        start = len(text[:m.start(1)].encode("utf-8", "surrogatepass"))
+        end = start + len(m.group(1).encode("utf-8", "surrogatepass"))
+        spans.append({"start": start, "end": end, "entity": "API_KEY", "layer": "L2",
+                      "confidence": 0.9, "validated": False, "cluster": 0,
+                      "token": "[REDACTED:API_KEY]"})
+        audit.append({"entity": "API_KEY", "layer": "L2", "risk": "secret",
+                      "action": "redacted", "confidence": 0.9})
+    return {"spans": spans, "audit": audit}
 
 
 def _union(a: dict, b: dict) -> dict:

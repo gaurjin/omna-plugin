@@ -26,7 +26,7 @@ with Restore on reply on: "…set SUPPORT_EMAIL to jane.doe@example.com…"   �
 **Restore on reply** is one switch for every app (menu bar → Settings), off by default: replies show stand-ins
 like `[EMAIL_1]` until you turn it on. Then real values come back in browsers, desktop apps and agents alike.
 
-- **Secrets** (700 rules: AWS, GitHub, Stripe, OpenAI, Anthropic, database URLs, JWTs, private keys, …) never
+- **Secrets** (700 rules: AWS, GitHub, Stripe, OpenAI, Anthropic, database URLs, JWTs, private keys, presigned URL signatures (`X-Amz-Signature`, `X-Goog-Signature`; Azure `sig=` was already covered), …) never
   reach the provider. They become numbered tokens like `[SECRET_AWS_KEY_1]` that live only in the proxy's memory,
   never on disk, and (with Restore on reply on) are put back only in what comes *back* from the model — in text you read, but **not** in
   the agent's tool calls (the commands it runs, the files it writes). A poisoned web page or file can talk the
