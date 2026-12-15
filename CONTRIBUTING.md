@@ -57,8 +57,7 @@ mark it `@pytest.mark.xfail(reason="engine misses ...")`. Both help a lot.
 4. Open a pull request that links the issue (`Closes #123`) and fill in the checklist.
 5. The **Tests** check runs on every pull request. Please make it green before asking for review.
 
-During Mission Weekend (Dec 11-13, 2026) every pull request gets a review within 24 hours.
-Prizes and the leaderboard: https://github.com/gaurjin/omna-plugin/issues/46
+Omna Open Source Week (Dec 6-13, 2026) is over. Thank you to everyone who took part. Winners: https://github.com/gaurjin/omna-plugin/issues/46
 
 ## Questions
 

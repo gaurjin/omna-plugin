@@ -1,4 +1,4 @@
-> **Omna Open Source Week (Dec 6-13, 2026) ends with Mission Weekend, Dec 11-13: good first issues are open, and merged PRs are in the running for Rs 9,000 in prizes. New here? Read [CONTRIBUTING.md](CONTRIBUTING.md), then pick an issue from https://github.com/gaurjin/omna-plugin/issues/46**
+> **Want to help? Good first issues are open. Read [CONTRIBUTING.md](CONTRIBUTING.md), then pick one from [the issues](https://github.com/gaurjin/omna-plugin/issues).**
 
 # Omna — Mask it. Prove it.
 
