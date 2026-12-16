@@ -47,6 +47,29 @@ def test_mask_command(capsys):
     assert "AWS_KEY×1" in err and "EMAIL×1" in err
 
 
+def test_mask_explain_lists_every_catch(capsys):
+    # #190: every catch, with the layer that found it and whether a checksum
+    # proved it. The masked text on stdout stays exactly what it is today.
+    assert main(["mask", "card 4111 1111 1111 1111 and mail a@example.com", "--explain"]) == 0
+    out, err = capsys.readouterr()
+    assert out.strip() == "card [FINANCIAL_1] and mail [EMAIL_1]"
+    assert "caught:" in err
+    assert "CREDIT_CARD" in err and "checksum-validated" in err
+    assert "EMAIL" in err and "L1" in err
+
+
+def test_mask_explain_says_why_a_value_was_left_alone(capsys):
+    # #190, the other half: a value the person expected hidden comes back as it
+    # is, and the reason is one they can act on (here, their own Never hide list).
+    main(["allow", "a@example.com"])
+    capsys.readouterr()
+    assert main(["mask", "mail a@example.com", "--explain"]) == 0
+    out, err = capsys.readouterr()
+    assert out.strip() == "mail a@example.com"
+    assert "left alone:" in err
+    assert "'a@example.com' is in your Never hide list" in err
+
+
 def test_mask_from_stdin(capsys, monkeypatch):
     import io
     monkeypatch.setattr("sys.stdin", io.StringIO("ssn 123-45-6789\n"))
