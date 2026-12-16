@@ -784,15 +784,16 @@ class MaskingSession:
         return str(p) if p.exists() else None
 
     def allow(self, value: str) -> None:
-        """Never mask this exact value again (false-positive allowlist)."""
+        """Never mask this exact value again (false-positive allowlist). A rules
+        file that cannot be read is left alone (ValueError), never replaced —
+        it holds the person's other lists (it used to be wiped here)."""
         p = config.ruleset_path()
         data: dict = {"allowlist": list(DEFAULT_ALLOWLIST), "custom_rules": []}
         if p.exists():
-            try:
-                data = json.loads(p.read_text())
-            except ValueError:
-                pass
-        data.setdefault("allowlist", [])
+            data = json.loads(p.read_text())          # ValueError: the caller says so
+            if not isinstance(data, dict) or not isinstance(data.get("allowlist") or [], list):
+                raise ValueError("not a list file")
+        data["allowlist"] = data.get("allowlist") or []
         pat = re.escape(value)
         if pat not in data["allowlist"]:
             data["allowlist"].append(pat)

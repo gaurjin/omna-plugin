@@ -1365,7 +1365,11 @@ def cmd_style(a) -> int:
 def cmd_allow(a) -> int:
     from .engine import MaskingSession
 
-    MaskingSession().allow(a.value)
+    try:
+        MaskingSession().allow(a.value)
+    except ValueError as e:
+        print(f"omna: {config.ruleset_path()} cannot be read ({e}); nothing changed. Fix or remove that file, then try again", file=sys.stderr)
+        return 1
     print(f"omna: added {a.value!r} to Never hide — Omna leaves it visible from now on (ruleset {config.ruleset_path()}). "
           "It applies from the next message.")
     return 0

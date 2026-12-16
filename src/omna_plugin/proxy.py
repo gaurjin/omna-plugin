@@ -685,6 +685,24 @@ def create_app(
         return Response(text, media_type="text/csv; charset=utf-8",
                         headers={**_NO_STORE, "content-disposition": 'attachment; filename="omna-mappings.csv"'})
 
+    async def _mappings_change(request: Request, fn, key: str) -> Response:
+        if not _dashboard_ok(request):
+            return _unauthorised()
+        try:
+            body = await request.json()
+        except ValueError:
+            body = {}
+        # Off the event loop: it reads and writes files and runs the masker (never stall traffic).
+        body = body if isinstance(body, dict) else {}
+        ok, message = await run_in_threadpool(fn, session, str(body.get(key) or ""))
+        return JSONResponse({"ok": ok, "message": message}, headers=_NO_STORE)
+
+    async def mappings_never_hide(request: Request) -> Response:
+        return await _mappings_change(request, mappings.never_hide, "label")
+
+    async def mappings_hide_again(request: Request) -> Response:
+        return await _mappings_change(request, mappings.hide_again, "value")
+
     async def mappings_delete(request: Request) -> Response:
         if not _dashboard_ok(request):
             return _unauthorised()
@@ -1041,6 +1059,8 @@ def create_app(
             Route("/omna/mappings.json", mappings_json, methods=["GET"]),
             Route("/omna/mappings.csv", mappings_csv, methods=["GET"]),
             Route("/omna/mappings/delete", mappings_delete, methods=["POST"]),
+            Route("/omna/mappings/never-hide", mappings_never_hide, methods=["POST"]),
+            Route("/omna/mappings/hide-again", mappings_hide_again, methods=["POST"]),
             Route("/omna/mappings/clear", mappings_clear, methods=["POST"]),
             Route("/{path:path}", relay, methods=["GET", "POST", "PUT", "DELETE", "HEAD", "OPTIONS", "PATCH"]),
             WebSocketRoute("/{path:path}", ws_relay),

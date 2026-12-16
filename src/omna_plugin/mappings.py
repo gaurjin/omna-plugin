@@ -28,7 +28,7 @@ import re
 import time
 from collections import defaultdict
 
-from . import receipts, report
+from . import receipts, report, ruleset
 from . import smart as smart_models
 from .engine import MaskingSession
 
@@ -148,7 +148,62 @@ def snapshot(session: MaskingSession, *, q: str = "", kind: str = "", sort: str 
         "page": page,
         "per_page": per_page,
         "kinds": sorted({r["kind"] for r in _rows(session)}),
+        "never": ruleset.lists()[ruleset.NEVER_HIDE],
     }
+
+
+def never_hide(session: MaskingSession, label: str) -> tuple[bool, str]:
+    """Put this row's value on Never hide, everywhere (owner 2026-12-15, from
+    the idea in #200): the same list as the menu bar and `omna allow`. The page
+    names the row by its label; the value is looked up here. The answer is
+    what Omna then really does with the value, never a bare "done"."""
+    rows = session.registry_rows()
+    row = next((r for r in rows if r["label"] == label), None)
+    if row is None:
+        return False, "That row is gone. Reload the page."
+    value = row["value"].strip()
+    if ruleset.check_value(value):
+        return False, "This value is too long, too short or on more than one line for Never hide. Nothing changed."
+    was_listed = value in ruleset.lists()[ruleset.NEVER_HIDE]
+    err = ruleset.change(ruleset.NEVER_HIDE, "add", value)
+    if not err:
+        try:
+            if value not in ruleset.lists()[ruleset.NEVER_HIDE]:
+                err = "Omna's list file cannot be read, so nothing changed."
+            elif session.mask_text(value).masked != value:
+                err = "Omna still hides this value (it may also be on Always mask), so nothing changed."
+        except ValueError:
+            err = "Omna's list file cannot be read, so nothing changed."
+        if err and not was_listed:
+            ruleset.change(ruleset.NEVER_HIDE, "remove", value)      # take back only what this click added
+    if err:
+        return False, err if "nothing changed" in err else err + " Nothing changed."
+    # No longer a hidden value: every row holding it goes (the same number can be a
+    # phone and a bank row), or it would still be swapped in an agent's commands.
+    for r in rows:
+        if r["value"].strip() == value:
+            session.delete_mapping(r["label"])
+    invalidate_cache()
+    if session.mask_known(value).masked != value:
+        return False, "On Never hide now, but Omna still swaps this value in an agent's commands. Use Hide again to take it back."
+    return True, ("Now visible everywhere in this exact spelling, from the next message on. "
+                  "Hide again (in the list above) hides it again, with a new stand-in.")
+
+
+def hide_again(session: MaskingSession, value: str) -> tuple[bool, str]:
+    """Take a word off Never hide: Omna hides it again from the next message on."""
+    value = value or ""
+    if value not in ruleset.lists()[ruleset.NEVER_HIDE]:
+        return False, "That word is not on Never hide. Reload the page."
+    err = ruleset.change(ruleset.NEVER_HIDE, "remove", value)
+    if err or value in ruleset.lists()[ruleset.NEVER_HIDE]:
+        return False, "This entry cannot be taken off from this page. Nothing changed. Use the menu bar: Settings, Never hide."
+    with session._lock:
+        session._cache.clear()
+    invalidate_cache()
+    if ruleset.never_hide_count(value):      # a wider hand-written entry still covers it (fresh reviewer)
+        return False, "Taken off the list, but another Never hide entry still covers this value, so it stays visible."
+    return True, "Hidden again, from the next message on."
 
 
 def render_csv(session: MaskingSession, reveal: bool = False) -> str:
@@ -208,6 +263,13 @@ background:var(--card);cursor:pointer;color:var(--muted)}}
 button.del{{font-size:11px;padding:3px 7px;border:1px solid var(--bad);border-radius:6px;
 background:var(--card);cursor:pointer;color:var(--bad)}}
 .empty{{color:var(--muted);font-size:13px;margin:16px 0}}
+button.nh,button.again{{font-size:11px;padding:3px 7px;border:1px solid var(--line);border-radius:6px;
+background:var(--card);cursor:pointer;color:var(--muted)}}
+#never{{margin:0 0 14px;font-size:13px}}
+#never span.w{{display:inline-block;margin:0 10px 6px 0;padding:3px 8px;border:1px solid var(--line);
+border-radius:8px;background:var(--card);font-family:ui-monospace,Menlo,monospace}}
+#note{{font-size:13px;margin:0 0 12px;min-height:1.2em}}
+#note.bad{{color:var(--bad)}} #note.ok{{color:var(--ok)}}
 .pager{{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:13px;color:var(--muted)}}
 footer{{margin-top:26px;color:var(--muted);font-size:12px;line-height:1.7}}
 code{{background:var(--line);padding:1px 5px;border-radius:4px;font-size:11.5px}}
@@ -215,7 +277,7 @@ code{{background:var(--line);padding:1px 5px;border-radius:4px;font-size:11.5px}
 
 <header><h1>Omna — mappings</h1></header>
 <p class="sub">Every personal value Omna has masked on this machine. Real values are hidden until
-you click Reveal or Reveal all — they are never sent to this page until then.</p>
+you click Reveal or Reveal all — they are never sent to this page until then. The Never hide list is shown as it is: those are values you chose to leave visible.</p>
 
 <div class="controls">
   <input id="q" placeholder="search label or kind" />
@@ -225,6 +287,8 @@ you click Reveal or Reveal all — they are never sent to this page until then.<
   <button id="clearAll" style="color:var(--bad)">Clear all mappings</button>
 </div>
 
+<div id="never"></div>
+<p id="note" role="status"></p>
 {body_note}
 <table id="tbl" style="display:{'none' if empty_registry else 'table'}">
 <thead><tr>
@@ -242,8 +306,9 @@ Secrets (API keys, passwords, tokens) are never stored anywhere and never appear
 they live in memory only for the length of one request. See <code>omna status</code> for a live count.<br>
 Deleting a mapping removes its token and its realistic-style fake together. If this value is masked
 again, it gets a brand new token or fake — the deleted one never comes back.<br>
-This page loads nothing from the internet. Values are fetched only when you click Reveal or Reveal all.<br>
-Export saves this list as a file. It holds real values only while Reveal all is on.
+This page loads nothing from the internet. Hidden values are fetched only when you click Reveal or Reveal all.<br>
+Export saves this list as a file. It holds real values only while Reveal all is on.<br>
+Never hide leaves a value visible everywhere from now on; Hide again undoes it.
 </footer>
 </div>
 <script>
@@ -266,7 +331,8 @@ function row(r) {{
   tr.dataset.label = r.label;
   const val = r.value !== null ? r.value : '••••••••';
   const fake = r.fake !== null ? (r.fake || '') : (r.style === 'realistic' ? '••••••••' : '');
-  tr.innerHTML = `<td><button class="del" data-label="${{esc(r.label)}}">delete</button></td>
+  tr.innerHTML = `<td><button class="del" data-label="${{esc(r.label)}}">delete</button>
+      <button class="nh" data-label="${{esc(r.label)}}" title="Leave this value visible from now on, everywhere">never hide</button></td>
     <td>${{esc(r.type)}}</td>
     <td class="value">${{esc(val)}} <button class="reveal" data-label="${{esc(r.label)}}">reveal</button></td>
     <td>${{esc(fake || '[' + r.label + ']')}}</td>
@@ -292,6 +358,10 @@ async function load() {{
     tbl.style.display = 'table';
     d.rows.forEach(r => tbody.appendChild(row(r)));
   }}
+  document.getElementById('never').innerHTML = (d.never || []).length
+    ? '<b>Never hide</b> (visible everywhere): ' + d.never.map(w =>
+        `<span class="w">${{esc(w)}} <button class="again" data-value="${{esc(w)}}">Hide again</button></span>`).join('')
+    : '';
   const sel = document.getElementById('kind');
   const cur = sel.value;
   sel.innerHTML = '<option value="">all entity types</option>' +
@@ -311,7 +381,26 @@ document.querySelectorAll('th[data-k]').forEach(th => th.addEventListener('click
 document.getElementById('prev').addEventListener('click', () => {{ if (state.page > 1) {{ state.page--; load(); }} }});
 document.getElementById('next').addEventListener('click', () => {{ state.page++; load(); }});
 
+function say(r) {{
+  const n = document.getElementById('note');
+  n.textContent = r.message || '';
+  n.className = r.ok ? 'ok' : 'bad';
+}}
+async function post(path, body) {{
+  const r = await fetch(path, {{method: 'POST', headers: {{'content-type':'application/json', ...AUTH}}, body: JSON.stringify(body)}});
+  say(r.ok ? await r.json() : {{ok: false, message: 'That did not work (' + r.status + '). Nothing changed.'}});
+  load();
+}}
+document.getElementById('never').addEventListener('click', e => {{
+  if (e.target.classList.contains('again')) post('/omna/mappings/hide-again', {{value: e.target.dataset.value}});
+}});
+
 document.getElementById('tbl').addEventListener('click', async e => {{
+  if (e.target.classList.contains('nh')) {{
+    if (!confirm(`Never hide ${{e.target.dataset.label}}? Omna will send this value to every AI app as it is, `
+                 + `from the next message on. You can take it back with "Hide again".`)) return;
+    return post('/omna/mappings/never-hide', {{label: e.target.dataset.label}});
+  }}
   if (e.target.classList.contains('reveal')) {{
     const d = await api({{reveal: e.target.dataset.label}});
     const tr = [...document.querySelectorAll('#tbl tbody tr')].find(x => x.dataset.label === e.target.dataset.label);
