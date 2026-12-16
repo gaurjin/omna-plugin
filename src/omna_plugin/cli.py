@@ -1245,6 +1245,50 @@ def cmd_log(a) -> int:
     return 0
 
 
+def _explain_mask(r, text: str) -> None:
+    """`omna mask --explain`: every catch, and why a value was left alone (#190).
+
+    Written to the error stream, like `--counts`, so the masked text on stdout
+    can still be piped or pasted. The reasons are the four a person can act on:
+    a Never hide entry of theirs that matches, a category they switched off, an
+    entry the engine refused, or nothing in the text at all.
+    """
+    from . import ruleset as ruleset_file
+
+    if r.catches:
+        width = max(len(c["entity"]) for c in r.catches)
+        print("caught:", file=sys.stderr)
+        for c in r.catches:
+            line = f"  {c['entity']:<{width}}  {c['layer']:<3}  {c['action']}"
+            if c["validated"]:
+                line += "  checksum-validated"
+            print(line, file=sys.stderr)
+    else:
+        print("caught: nothing — no value in this text looked like a secret or a personal detail",
+              file=sys.stderr)
+
+    s = ruleset_file.summary()
+    reasons: list[str] = []
+    for pattern, shown in zip(s["never_patterns"], s["never"]):
+        try:
+            if re.search(pattern, text):
+                reasons.append(f"{shown!r} is in your Never hide list (omna allow), so it is left as it is "
+                               f"(a secret is still hidden, always)")
+        except re.error:
+            reasons.append(f"your Never hide entry {pattern!r} is not a valid pattern, so it is not applied")
+    for kind in s["mask_off"]:
+        reasons.append(f"{kind} is switched off (omna categories), so a value of that kind is not caught")
+    for pattern in s["ignored_allowlist"]:
+        reasons.append(f"your Never hide entry {pattern!r} was refused by the engine: it would hide everything, "
+                       f"so it does nothing")
+    if s["error"]:
+        reasons.append(f"{config.ruleset_path()} {s['error']}, so none of its entries are applied")
+    if reasons:
+        print("left alone:", file=sys.stderr)
+        for reason in reasons:
+            print(f"  {reason}", file=sys.stderr)
+
+
 def cmd_mask(a) -> int:
     # `a.text` is a list (nargs="*") so that `omna mask app NAME` (set an app's
     # policy action to "mask") and the original `omna mask TEXT [--smart] [--counts]`
@@ -1286,6 +1330,8 @@ def cmd_mask(a) -> int:
         sys.stdout.write("\n")
     if a.counts:
         print(f"masked: {_fmt_counts(r.counts)}", file=sys.stderr)
+    if a.explain:
+        _explain_mask(r, text)
     return 0
 
 
@@ -2179,6 +2225,7 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_log)
     s = sub.add_parser("mask", help="mask a piece of text, or `mask app NAME` to set an app's action to mask")
     s.add_argument("text", nargs="*"); s.add_argument("--smart", action="store_true"); s.add_argument("--counts", action="store_true")
+    s.add_argument("--explain", action="store_true", help="say what was caught, and why a value was left alone")
     s.add_argument("--realistic", action="store_true", help="show the realistic style instead of numbered tokens")
     add_port(s)
     s.set_defaults(fn=cmd_mask)
