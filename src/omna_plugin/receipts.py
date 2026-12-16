@@ -378,21 +378,47 @@ def count() -> int:
     return sum(1 for _ in _iter(config.receipts_path()))
 
 
-def verify() -> tuple[bool, int, str]:
-    """Return (ok, records_checked, message)."""
+def _walk() -> Iterator[tuple[int, dict, str | None]]:
+    """Every receipt, its position, and the verdict on its link: the ONE place
+    the chain is judged.
+
+    verify() and bad_receipts() each used to walk the file themselves, and
+    after a reinstall they disagreed about the same file (found 2026-12-16):
+    bad_receipts() was written later and never learned the anchor rule that
+    verify() applies to line 1, so ``omna status`` called a healthy chain
+    damaged while ``omna log --verify`` and the report called it intact.
+
+    ``problem`` is None when the receipt checks out, else the sentence a
+    person reads. The walk goes on after a bad link: each later receipt still
+    checks against the one before it (#40), so one bad line does not make
+    every later receipt unprovable.
+    """
     prev = GENESIS
     n = 0
     for rec in _iter(config.receipts_path()):
         n += 1
         if "_corrupt" in rec:
-            return False, n, f"line {n} is not valid JSON"
+            # nothing to chain onto, so the next receipt is judged against the
+            # same prev this one was (as bad_receipts() always did)
+            yield n, rec, f"line {n} is not valid JSON"
+            continue
         if n == 1 and rec.get("prev") != GENESIS and rec.get("prev") == vault.load_anchor():
             prev = rec["prev"]       # continues the chain of an earlier install (decision 17)
         if rec.get("prev") != prev:
-            return False, n, f"line {n}: prev does not match the previous hash"
-        if rec.get("hash") != _hash(prev, rec):
-            return False, n, f"line {n}: hash does not match its contents"
-        prev = rec["hash"]
+            yield n, rec, f"line {n}: prev does not match the previous hash"
+        elif rec.get("hash") != _hash(prev, rec):
+            yield n, rec, f"line {n}: hash does not match its contents"
+        else:
+            yield n, rec, None
+        prev = rec.get("hash", prev)
+
+
+def verify() -> tuple[bool, int, str]:
+    """Return (ok, records_checked, message)."""
+    n = 0
+    for n, _rec, problem in _walk():
+        if problem:
+            return False, n, problem
     return True, n, "chain intact"
 
 
@@ -437,15 +463,13 @@ def bad_receipts() -> tuple[int, list[tuple[int, str]]]:
     Unlike verify(), it does not stop at the first one: a single bad link
     (#40, two writers at once) must not make every later receipt look
     unprovable — each later one still checks against the one before it."""
-    prev = GENESIS
+    total = 0
     bad: list[tuple[int, str]] = []
-    n = 0
-    for rec in _iter(config.receipts_path()):
-        n += 1
-        if "_corrupt" in rec or rec.get("prev") != prev or rec.get("hash") != _hash(rec.get("prev", ""), rec):
+    for n, rec, problem in _walk():
+        total = n
+        if problem:
             bad.append((n, str(rec.get("ts", ""))))
-        prev = rec.get("hash", prev)
-    return n, bad
+    return total, bad
 
 
 def summary(records: list[dict]) -> dict[str, int]:

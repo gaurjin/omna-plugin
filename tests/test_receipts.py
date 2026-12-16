@@ -312,3 +312,18 @@ def test_a_half_written_last_line_does_not_swallow_the_next_receipt(home):
     total, bad = receipts.bad_receipts()
     assert total == 3 and [n for n, _ in bad] == [2], (total, bad)
     assert receipts.tail(1)[0]["route"] == "/next"
+
+
+def test_a_reinstalled_file_is_clean_in_both_checks(home, receipt_keychain):
+    # `omna uninstall` keeps the last hash in the Keychain (decision 17) and
+    # deletes the file; the first receipt after `omna init` continues that
+    # chain, so its prev is the anchor, not GENESIS. verify() knew that and
+    # bad_receipts() did not, so `omna status` (which uses bad_receipts) called
+    # a healthy chain damaged while `omna log --verify` called it intact.
+    receipts.append({"masked": {"EMAIL": 1}})
+    receipts.keep_anchor()
+    (home / "receipts.jsonl").unlink()
+    receipts.append({"masked": {"EMAIL": 1}})
+
+    assert receipts.verify() == (True, 1, "chain intact")
+    assert receipts.bad_receipts() == (1, [])
