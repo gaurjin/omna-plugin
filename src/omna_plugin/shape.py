@@ -107,7 +107,7 @@ def _named_parts(v: str) -> bool:
 
 
 # AI products: "Claude Duet", "Gemini Diagnose" are product or folder names, not people,
-# even though Claude and Gemini are also first names (owner 2026-[GOV_ID_11]).
+# even though Claude and Gemini are also first names (owner 2026-12-12).
 _AI_PRODUCTS = frozenset({"claude", "gemini", "chatgpt", "copilot", "muse", "cursor", "codex", "grok", "perplexity",
                           "mistral", "deepseek", "llama", "poe", "kimi"})      # not "omna": "Omna Tiwari" stays a person
 
