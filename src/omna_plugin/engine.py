@@ -155,6 +155,12 @@ class MaskResult:
     # times a "Never hide" word was left visible, and an "Always mask" word hidden.
     left_visible: int = 0
     always_masked: int = 0
+    # One entry per catch in this text, in the order they appear: what
+    # `omna mask --explain` prints (#190) — the kind, the layer that found it,
+    # whether a checksum proved it, and what happened to it. A receipt is built
+    # from `finds`; this is for the person looking at one piece of text, so it
+    # keeps no values and no places.
+    catches: list[dict] = field(default_factory=list)
 
 
 # Owner 2026-12-12: a name the smart model GUESSES in text the person did not
@@ -935,8 +941,10 @@ class MaskingSession:
         secrets, pii = result.secrets, result.pii
         by_layer = dict(result.by_layer)
         extra: list[dict] = []        # what the receipt is built from must count these too (#185)
+        catches = list(result.catches)   # --explain counts a disguised catch too (#190)
         for r in dumps:
             extra += r.finds
+            catches += r.catches
             for k, n in r.counts.items():
                 counts[k] = counts.get(k, 0) + n
             labels += r.labels
@@ -953,12 +961,14 @@ class MaskingSession:
             counts[kind] = counts.get(kind, 0) + 1
             labels.append(tok[1:-1])
             by_layer["DISGUISE"] = by_layer.get("DISGUISE", 0) + 1
+            catches.append({"entity": kind, "layer": "DISGUISE", "validated": False, "action": "tokenized"})
             # A secret is what L2 caught (receipts.totals_of): the disguised copy is that same secret.
             extra.append({"entity": kind, "layer": "L2" if secret else "DISGUISE", "risk": "secret" if secret else "pii",
                           "action": "redacted", "n": 1, "fp": []})
         finds = receipts.merge_finds(result.finds, extra) if extra else result.finds
         return MaskResult(result.masked, counts, secrets, pii, by_layer,
-                          result.validated, labels, finds, result.left_visible, result.always_masked)
+                          result.validated, labels, finds, result.left_visible, result.always_masked,
+                          catches)
 
     def _found_alone(self, text: str, value: str, only: frozenset[str] | None = None) -> bool:
         """Does the masking engine find ``value`` in ``text`` as a value of its own?
@@ -1104,6 +1114,12 @@ class MaskingSession:
             else:
                 n_pii += 1
         spans = _spans_in_chars(text, raw["spans"])
+        # The L6 events line up with the spans one to one, so each catch's
+        # action comes from the event at the same place (#190).
+        catches = [{"entity": sp["entity"], "layer": sp.get("layer") or "?",
+                    "validated": bool(sp.get("validated")),
+                    "action": (audit[i].get("action") if i < len(audit) else "") or "tokenized"}
+                   for i, sp in enumerate(spans)]
         with self._lock, (self._file_lock() if spans else contextlib.nullcontext()):
             if spans:
                 self._refresh_from_disk()   # never mint a token another program already gave out
@@ -1114,7 +1130,7 @@ class MaskingSession:
             if changed:
                 self._save_registry()
             result = MaskResult(masked, counts, n_secret, n_pii, by_layer, n_validated, labels, finds,
-                                ruleset_file.never_hide_count(text), counts.get("CUSTOM", 0))
+                                ruleset_file.never_hide_count(text), counts.get("CUSTOM", 0), catches)
             self._cache[key] = result
             if len(self._cache) > _CACHE_SIZE:
                 self._cache.popitem(last=False)
