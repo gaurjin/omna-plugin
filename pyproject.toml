@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omna-plugin"
-version = "1.17"
+version = "1.18"
 description = "Omna — Mask it. Prove it. Hides secrets and personal data on your device before any AI or AI agent sees them, and gives you the report that proves it."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -21,7 +21,7 @@ classifiers = [
     "Topic :: Security",
 ]
 dependencies = [
-    "omna-pii-mask>=1.17,<1.18",
+    "omna-pii-mask>=1.18,<1.19",
     # Reading text in pictures with Apple Vision (ocr.py) — macOS only; Linux skips it.
     "pyobjc-framework-Vision>=11; sys_platform == 'darwin'",
     # The menu bar's popover shows its bundled page in a WKWebView (rebuild 2026-12-07, decision 22).
