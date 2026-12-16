@@ -624,6 +624,9 @@ LOGO_SVG = '<svg class=logo xmlns="http://www.w3.org/2000/svg" viewBox="0 -930 2
 # kinds table, the tools table and the headline add up to the same number.
 
 KIND_WORDS = {
+    "CRYPTO_ADDRESS": "Crypto wallet", "MEDICAL_RECORD_NUMBER": "Medical record number",
+    "INSURANCE_ID": "Health insurance ID", "MEDICAL_LICENSE": "Medical licence number",
+    "DIAGNOSIS_CODE": "Diagnosis code", "NATIONAL_ID": "National ID number", "TAX_ID": "Tax ID number",
     "EMAIL": "Email address", "PHONE": "Phone number", "PERSON": "Name", "ADDRESS": "Street address",
     "PERSONAL_URL": "Personal profile link", "DATE_OF_BIRTH": "Date of birth", "BIRTH": "Date of birth",
     "SSN": "Social Security number", "SALARY": "Salary", "GOV_ID": "Government ID number",

@@ -9,7 +9,7 @@
     omna style [tokens|realistic]          how a masked value is WRITTEN: a numbered token
                                             (the default, everywhere) or a realistic fake value
                                             (your browser only — see `omna style`)
-    omna smart [on|off]                    smart masking (names and addresses written in sentences); on by default
+    omna smart [on|off]                    smart masking (names and addresses written in sentences); off by default
     omna categories [on|off NAME...]       what Omna masks; switch a category off or back on (secrets: always masked)
     omna allow VALUE                       Never hide: leave this exact value visible (false alarm)
     omna mask-always VALUE [--label NAME]  Always mask: hide this value every time, e.g. a client's name
@@ -603,8 +603,12 @@ def _style_line(pol: Policy) -> str:
 
 SMART_ON_TEXT = ("Smart masking is on: Omna also catches names and addresses written in sentences. "
                  "Code only, no personal data? `omna smart off` saves a little memory and speed.")
+# Owner's words, 2026-12-15 (the 10 categories are CATEGORIES below).
+SMART_FOR_PEOPLE = ("Smart masking is encouraged for work about people (legal, health, HR, clients). "
+                    "For coding, leave it off. Fast masking still hides 700 kinds of secrets and 10 categories "
+                    "of personal IDs like emails, phone numbers, card and bank numbers and government IDs.")
 SMART_OFF_TEXT = ("Smart masking is off: names, home addresses and birth dates written in sentences "
-                  "go to the AI as they are. Turn it on: `omna smart on`.")
+                  "go to the AI as they are. " + SMART_FOR_PEOPLE + " Turn it on: `omna smart on`.")
 
 
 def _smart_word(h: dict) -> str:
@@ -2289,7 +2293,7 @@ PLAIN_HELP = """Omna hides secrets and personal data before any AI sees them.
   omna log                   The latest records
   omna allow "WORD"          Never hide: leave this word or value visible
   omna mask-always "WORD"    Always mask: hide this word or value every time
-  omna smart on|off          Smart masking (on by default)
+  omna smart on|off          Smart masking (off by default; for work about people)
   omna stop                  Turn Omna off
   omna start -d              Turn Omna back on
   omna uninstall             Remove Omna and its data from this Mac

@@ -115,7 +115,9 @@ def test_the_install_screen_is_short(tmp_path):
     env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path)}
     r = subprocess.run(["sh", str(root / "install.sh")], env=env, capture_output=True, text=True, check=True)
     lines = [ln for ln in r.stdout.splitlines() if ln.strip()]
-    assert len(lines) <= 9, r.stdout
+    assert len(lines) <= 12, r.stdout     # 9 + the owner's 3 lines on smart masking (2026-12-15)
+    assert "Smart masking is encouraged for work about people (legal, health, HR, clients)" in r.stdout
+    assert "10 categories of personal IDs" in r.stdout and "omna smart on" in r.stdout
     assert "technical line" not in r.stdout
     assert "Omna is ON." in r.stdout and "omna help" in r.stdout
     assert "technical line" in (tmp_path / ".omna" / "install.log").read_text()

@@ -678,6 +678,13 @@ def create_app(
         )
         return JSONResponse(d, headers=_NO_STORE)
 
+    async def mappings_csv(request: Request) -> Response:
+        if not _dashboard_ok(request):
+            return _unauthorised()
+        text = mappings.render_csv(session, reveal=request.query_params.get("reveal") == "all")
+        return Response(text, media_type="text/csv; charset=utf-8",
+                        headers={**_NO_STORE, "content-disposition": 'attachment; filename="omna-mappings.csv"'})
+
     async def mappings_delete(request: Request) -> Response:
         if not _dashboard_ok(request):
             return _unauthorised()
@@ -1032,6 +1039,7 @@ def create_app(
             Route("/omna/dashboard.json", dashboard_json, methods=["GET"]),
             Route("/omna/mappings", mappings_page, methods=["GET"]),
             Route("/omna/mappings.json", mappings_json, methods=["GET"]),
+            Route("/omna/mappings.csv", mappings_csv, methods=["GET"]),
             Route("/omna/mappings/delete", mappings_delete, methods=["POST"]),
             Route("/omna/mappings/clear", mappings_clear, methods=["POST"]),
             Route("/{path:path}", relay, methods=["GET", "POST", "PUT", "DELETE", "HEAD", "OPTIONS", "PATCH"]),

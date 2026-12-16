@@ -19,6 +19,7 @@ import subprocess
 import sys
 import signal
 import threading
+import time
 
 import uvicorn
 
@@ -31,22 +32,46 @@ from .proxy import create_app
 from .system_door import OmnaAddon, build_master
 
 
-def _first_run_notice(smart: bool) -> None:
-    """Once per machine: a Mac notification saying what smart masking does —
-    on or off, the benefit is stated both ways (owner 2026-11-01)."""
-    from .cli import SMART_OFF_TEXT, SMART_ON_TEXT
+def _notify(text: str) -> None:
+    subprocess.run(["osascript", "-e", f'display notification "{text}" with title "Omna"'],
+                   capture_output=True, timeout=10)
 
-    marker = config.home() / "smart_notice_shown"
-    if marker.exists() or sys.platform != "darwin" or os.environ.get("OMNA_NO_NOTIFY"):
+
+def daily_reminder(today: str | None = None) -> None:
+    """A gentle Mac notification, at most once a day, offering the two switches
+    that stay opt-in and are still off: smart masking and the privacy filter
+    (owner 2026-12-15). Nothing when both are on."""
+    if sys.platform != "darwin" or os.environ.get("OMNA_NO_NOTIFY"):
         return
-    text = (SMART_ON_TEXT if smart else SMART_OFF_TEXT).replace('"', "'").replace("`", "")
-    try:
-        subprocess.run(["osascript", "-e", f'display notification "{text}" with title "Omna"'],
-                       capture_output=True, timeout=10)
-        config.ensure_home()
-        marker.write_text("1")
-    except Exception:
-        pass
+    pol = Policy.load()
+    offers = []
+    if pol.smart != "on":
+        offers.append("Work about people (legal, health, HR, clients)? Turn on smart masking: omna smart on.")
+    from . import smart as smart_models
+    if pol.privacy_filter != "on" and smart_models.full_model_fits():   # it cannot run on a small Mac
+        offers.append("For extra name checks, also: omna privacy-filter on.")
+    marker = config.home() / "reminder_shown"
+    today = today or time.strftime("%Y-%m-%d")
+    if not offers or (marker.exists() and marker.read_text() == today):
+        return
+    _notify(" ".join(offers))
+    config.ensure_home()
+    marker.write_text(today)
+
+
+REMINDER_CHECK_S = 3600.0
+
+
+async def _reminder_loop(stop: asyncio.Event, every: float = REMINDER_CHECK_S) -> None:
+    while not stop.is_set():
+        try:
+            await asyncio.to_thread(daily_reminder)
+        except Exception:  # noqa: BLE001 — a notice must never kill the daemon
+            pass
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=every)
+        except asyncio.TimeoutError:
+            pass
 
 
 # Idle CPU (2026-12-09): the menu bar checks every 10 s on one kept-open
@@ -76,7 +101,6 @@ async def serve(api_port: int = config.DEFAULT_PORT, system_port: int = config.S
         print(f"omna: smart masking on ({names}); models load in the background — "
               "fast masking covers every message until they are ready", flush=True)
         smart_models.start_downloads()
-    _first_run_notice(smart)
     pipeline = Pipeline(session)
     stop = stop or asyncio.Event()
 
@@ -125,6 +149,7 @@ async def serve(api_port: int = config.DEFAULT_PORT, system_port: int = config.S
             pass
 
     tasks.append(asyncio.create_task(_pause_watch(stop)))
+    tasks.append(asyncio.create_task(_reminder_loop(stop)))
 
     from . import installping
     installping.start_daily_loop()   # daily "used it" count; off with OMNA_NO_TELEMETRY

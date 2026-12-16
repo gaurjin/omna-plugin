@@ -1,8 +1,8 @@
 """Smart masking: which on-device model reads a text — chosen automatically.
 
 Owner, 2026-11-01: people never pick a model; they only turn smart masking on
-or off (`omna smart on|off`, ON by default since 0.6.15: "go messages, on with
-the compact model").
+or off (`omna smart on|off`; OFF by default since 1.18, owner 2026-12-15: on
+coding work nearly every smart catch was a code word, not a name).
 
 - The compact model (open source, Apache-2.0, ~64 MB, ~300 MB of memory):
   fast (~15 ms a message); strong on ID numbers, addresses and links.

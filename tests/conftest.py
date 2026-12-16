@@ -51,6 +51,7 @@ def _never_send_install_counts(monkeypatch):
     omna.dev. No test may reach the network or inflate the real count; the
     tests for that ping (test_installping.py) turn this back on with a fake."""
     monkeypatch.setenv("OMNA_NO_TELEMETRY", "1")
+    monkeypatch.setenv("OMNA_NO_NOTIFY", "1")       # no real Mac notification from a test run
 
 
 @pytest.fixture(autouse=True)

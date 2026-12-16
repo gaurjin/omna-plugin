@@ -72,16 +72,14 @@ def test_reveal_one_label_discloses_only_that_row(home):
     assert by_label["EMAIL_2"]["value"] is None
 
 
-def test_reveal_all_is_gone_one_row_at_a_time_only(home):
-    # Security review 2026-11-11, delete list: one request used to hand over
-    # every real value on the page.
+def test_reveal_all_needs_the_token_and_never_rides_on_the_page(home):
+    # Security review 2026-11-11 removed "reveal all"; the owner asked for it
+    # back on 2026-12-15 (tests/test_mappings_dec15.py). What stays: the page
+    # itself never carries a real value, whatever it is asked.
     s = MaskingSession()
-    s.mask_text("email a@x.com", style=TOKENS)
-    s.mask_text("email b@x.com", style=TOKENS)
+    s.mask_text("email " + "jane.roe" + "@acme-corp.com", style=TOKENS)
     mappings.invalidate_cache()
-    d = mappings.snapshot(s, reveal="all")
-    assert all(r["value"] is None for r in d["rows"])
-    assert "revealAll" not in mappings.render(mappings.snapshot(s))
+    assert "jane.roe" not in mappings.render(mappings.snapshot(s, reveal="all"))
 
 
 def test_the_page_escapes_every_value_it_shows(home):

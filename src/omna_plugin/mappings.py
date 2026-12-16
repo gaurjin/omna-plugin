@@ -21,11 +21,15 @@ explained on the page itself, not left silent.
 
 from __future__ import annotations
 
+import csv
+import io
 import json
+import re
 import time
 from collections import defaultdict
 
-from . import receipts
+from . import receipts, report
+from . import smart as smart_models
 from .engine import MaskingSession
 
 _CACHE_TTL_SECONDS = 2.0
@@ -54,6 +58,35 @@ def _usage_by_label() -> dict[str, dict]:
     return out
 
 
+def _entity_of(value: str) -> str | None:
+    """The exact kind of a row saved before rows kept it (2026-12-15): ask fast masking again."""
+    try:
+        spans = smart_models.detect(value, False)
+    except ValueError:
+        return None
+    return spans[0].get("entity") if spans else None
+
+
+def _routing_number(value: str) -> bool:
+    d = [int(c) for c in re.sub(r"\D", "", value)]
+    return len(d) == 9 and (3 * (d[0] + d[3] + d[6]) + 7 * (d[1] + d[4] + d[7]) + d[2] + d[5] + d[8]) % 10 == 0
+
+
+def exact_type(kind: str, entity: str | None, value: str) -> str:
+    """What a row is, in plain words: "Card number", "UPI ID", "Medical record
+    number" — never just the group (owner 2026-12-15). The engine files a UPI
+    ID and a routing number under bank account; the value's shape tells them apart."""
+    if entity is None and kind in ("FINAN" "CIAL", "HEALTH"):
+        entity = _entity_of(value)
+    if entity == "BANK_ACCOUNT":
+        if "@" in value:
+            return "UPI ID"
+        if _routing_number(value):
+            return "Bank routing number"
+    # A value from "always mask" keeps the person's own label (CLIENT, PROJECT).
+    return report.kind_words(kind if entity in (None, "CUSTOM") else entity)
+
+
 def _rows(session: MaskingSession) -> list[dict]:
     now = time.time()
     if _cache["rows"] is not None and now - _cache["at"] < _CACHE_TTL_SECONDS:
@@ -64,6 +97,7 @@ def _rows(session: MaskingSession) -> list[dict]:
         u = usage.get(r["label"], {"times": 0, "last": "", "upstreams": set(), "apps": set()})
         rows.append({
             **r,
+            "type": exact_type(r["kind"], r.get("entity"), r["value"]),
             "times_sent": u["times"],
             "last_sent": u["last"] or None,
             "providers": sorted(u["upstreams"]),
@@ -81,16 +115,19 @@ def invalidate_cache() -> None:
 def snapshot(session: MaskingSession, *, q: str = "", kind: str = "", sort: str = "created",
              dir: str = "desc", page: int = 1, per_page: int = 50,
              reveal: str = "") -> dict:
-    """Query the joined rows. `reveal` is either "" (no values disclosed,
-    the default) or a single label ("EMAIL_3", disclose that one row's
-    value). Every row's `value`/`fake` keys are present but `None`
+    """Query the joined rows. `reveal` is "" (no values disclosed, the
+    default), a single label ("EMAIL_3", disclose that one row's value) or
+    "all" (the rows of THIS page, at most 200: the "Reveal all" button, owner
+    2026-12-15 — it brings back what security review 2026-11-11 removed; the
+    Export button with it on hands over the whole list, see render_csv). Every row's `value`/`fake` keys are present but `None`
     unless disclosed, so a caller can tell "hidden" from "no fake exists"
     apart.
     """
     rows = _rows(session)
     if q:
         needle = q.lower()
-        rows = [r for r in rows if needle in r["label"].lower() or needle in r["kind"].lower()]
+        rows = [r for r in rows if needle in r["label"].lower() or needle in r["kind"].lower()
+                or needle in r["type"].lower()]
     if kind:
         rows = [r for r in rows if r["kind"] == kind]
     reverse = dir != "asc"
@@ -102,9 +139,7 @@ def snapshot(session: MaskingSession, *, q: str = "", kind: str = "", sort: str 
     page_rows = rows[start:start + per_page]
     out_rows = []
     for r in page_rows:
-        # One row at a time, on a click. "all" used to hand over every real
-        # value in one request (security review 2026-11-11, delete list).
-        disclose = bool(reveal) and reveal == r["label"]
+        disclose = reveal == "all" or (bool(reveal) and reveal == r["label"])
         out_rows.append({**r, "value": r["value"] if disclose else None,
                           "fake": r["fake"] if disclose else None})
     return {
@@ -114,6 +149,22 @@ def snapshot(session: MaskingSession, *, q: str = "", kind: str = "", sort: str 
         "per_page": per_page,
         "kinds": sorted({r["kind"] for r in _rows(session)}),
     }
+
+
+def render_csv(session: MaskingSession, reveal: bool = False) -> str:
+    """Every row as a CSV file (the Export button). Real values only when the
+    person had "Reveal all" on. A cell never starts with a formula sign: a
+    spreadsheet would run "=..." or "+1 415..." as a formula."""
+    safe = lambda v: ("'" + v) if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v   # noqa: E731
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["Type", "Original", "Masked as", "Found by", "Checksum", "Times sent", "Last sent", "Apps", "First seen"])
+    for r in _rows(session):
+        w.writerow([safe(str(c)) for c in (
+            r["type"], r["value"] if reveal else "", r["fake"] if reveal and r["fake"] else "[" + r["label"] + "]",
+            r["layer"] or "", "yes" if r["validated"] else "no", r["times_sent"], r["last_sent"] or "",
+            ", ".join(r["apps"]), r["created"] or "")])
+    return out.getvalue()
 
 
 def render_json(d: dict) -> str:
@@ -164,21 +215,23 @@ code{{background:var(--line);padding:1px 5px;border-radius:4px;font-size:11.5px}
 
 <header><h1>Omna — mappings</h1></header>
 <p class="sub">Every personal value Omna has masked on this machine. Real values are hidden until
-you click Reveal — they are never sent to this page until then.</p>
+you click Reveal or Reveal all — they are never sent to this page until then.</p>
 
 <div class="controls">
   <input id="q" placeholder="search label or kind" />
   <select id="kind"><option value="">all entity types</option></select>
+  <button id="revealAll">Reveal all</button>
+  <button id="export">Export</button>
   <button id="clearAll" style="color:var(--bad)">Clear all mappings</button>
 </div>
 
 {body_note}
 <table id="tbl" style="display:{'none' if empty_registry else 'table'}">
 <thead><tr>
-<th data-k="kind">Entity type</th><th data-k="value">Original</th><th>Masked as</th>
+<th class="del-col"></th><th data-k="type">Entity type</th><th data-k="value">Original</th><th>Masked as</th>
 <th data-k="layer">Layer</th><th data-k="validated">Checksum</th><th data-k="style">Style</th>
 <th data-k="times_sent">Times sent</th><th data-k="last_sent">Last sent</th>
-<th>Providers</th><th>Apps</th><th data-k="created">First seen</th><th></th>
+<th>Providers</th><th>Apps</th><th data-k="created">First seen</th>
 </tr></thead>
 <tbody></tbody>
 </table>
@@ -189,7 +242,8 @@ Secrets (API keys, passwords, tokens) are never stored anywhere and never appear
 they live in memory only for the length of one request. See <code>omna status</code> for a live count.<br>
 Deleting a mapping removes its token and its realistic-style fake together. If this value is masked
 again, it gets a brand new token or fake — the deleted one never comes back.<br>
-This page loads nothing from the internet. Values are fetched only when you click Reveal.
+This page loads nothing from the internet. Values are fetched only when you click Reveal or Reveal all.<br>
+Export saves this list as a file. It holds real values only while Reveal all is on.
 </footer>
 </div>
 <script>
@@ -200,7 +254,7 @@ const AUTH = {{authorization: 'Bearer ' + k}};
 // were (security review 2026-11-11, finding 18): a value holding markup
 // would have run in this page, which can read every real value.
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c]));
-let state = {{q:'', kind:'', sort:'created', dir:'desc', page:1, per_page:50}};
+let state = {{q:'', kind:'', sort:'created', dir:'desc', page:1, per_page:50, reveal:''}};
 
 function api(extra) {{
   const p = new URLSearchParams({{...state, ...extra}});
@@ -212,7 +266,8 @@ function row(r) {{
   tr.dataset.label = r.label;
   const val = r.value !== null ? r.value : '••••••••';
   const fake = r.fake !== null ? (r.fake || '') : (r.style === 'realistic' ? '••••••••' : '');
-  tr.innerHTML = `<td>${{esc(r.kind)}}</td>
+  tr.innerHTML = `<td><button class="del" data-label="${{esc(r.label)}}">delete</button></td>
+    <td>${{esc(r.type)}}</td>
     <td class="value">${{esc(val)}} <button class="reveal" data-label="${{esc(r.label)}}">reveal</button></td>
     <td>${{esc(fake || '[' + r.label + ']')}}</td>
     <td>${{esc(r.layer || 'unknown')}}</td>
@@ -222,8 +277,7 @@ function row(r) {{
     <td>${{esc(r.last_sent || 'never')}}</td>
     <td>${{esc((r.providers||[]).join(', ') || '—')}}</td>
     <td>${{esc((r.apps||[]).join(', ') || '—')}}</td>
-    <td>${{esc(r.created || 'unknown')}}</td>
-    <td><button class="del" data-label="${{esc(r.label)}}">delete</button></td>`;
+    <td>${{esc(r.created || 'unknown')}}</td>`;
   return tr;
 }}
 
@@ -274,6 +328,22 @@ document.getElementById('tbl').addEventListener('click', async e => {{
     }});
     load();
   }}
+}});
+
+document.getElementById('revealAll').addEventListener('click', e => {{
+  state.reveal = state.reveal ? '' : 'all';
+  e.target.textContent = state.reveal ? 'Hide all' : 'Reveal all';
+  load();
+}});
+
+document.getElementById('export').addEventListener('click', async () => {{
+  if (state.reveal && !confirm('This file will hold the real values. Keep it private.')) return;
+  const r = await fetch('/omna/mappings.csv?reveal=' + state.reveal, {{cache:'no-store', headers: AUTH}});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await r.blob());
+  a.download = 'omna-mappings.csv';
+  a.click();
+  URL.revokeObjectURL(a.href);
 }});
 
 document.getElementById('clearAll').addEventListener('click', async () => {{

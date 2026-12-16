@@ -75,9 +75,12 @@ class Policy:
     # deliberate widening — a page from that origin can then use this machine's
     # proxy — so it stays empty unless someone sets it.
     cors_origins: list[str] = field(default_factory=list)
-    # Smart masking (on-device models): "on" | "off". ON by default since
-    # 0.6.15 (owner 2026-11-01: "on with the compact model"); `omna smart off`.
-    smart: str = "on"
+    # Smart masking (on-device models): "on" | "off". OFF by default (owner
+    # 2026-12-15: on coding work nearly every smart catch was a code
+    # word, not a name); `omna smart on`. It was on by default from
+    # 0.6.15 to 1.17, and every install saved "on" whether chosen or not, so a
+    # saved "on" counts only with "smart_chosen" beside it (written from 1.18).
+    smart: str = "off"
     # The OpenAI privacy-filter model (part of smart masking): "on" | "off".
     # OFF by default (owner 2026-11-22: speed and leaks are the two winning
     # metrics; one long text pushed the service to 9.5 GB, #24): the compact
@@ -138,8 +141,7 @@ class Policy:
                               "personal": bool(tc.get("personal", True)) if isinstance(tc, dict) else True}
             pol.restore_secrets = bool(data.get("restore_secrets", True))
             pol.cors_origins = [str(o) for o in data.get("cors_origins", [])]
-            sm = str(data.get("smart", "on"))
-            pol.smart = sm if sm in ("on", "off") else "on"
+            pol.smart = "on" if data.get("smart") == "on" and data.get("smart_chosen") else "off"
             pf = str(data.get("privacy_filter", "off"))
             pol.privacy_filter = pf if pf in ("on", "off") else "off"
             cr = str(data.get("crash_reports", "unset"))
@@ -175,6 +177,7 @@ class Policy:
             "restore_secrets": self.restore_secrets,
             "cors_origins": self.cors_origins,
             "smart": self.smart,
+            "smart_chosen": self.smart == "on",
             "privacy_filter": self.privacy_filter,
             "crash_reports": self.crash_reports,
             "tls_strict": self.tls_strict,

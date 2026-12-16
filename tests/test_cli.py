@@ -857,7 +857,7 @@ def test_status_says_what_files_are_masked_and_how_to_turn_on_smart(capsys, monk
     assert main(["status", "--details"]) == 0
     out, _ = capsys.readouterr()
     assert "smart:        OFF" in out
-    assert "go to the AI as they are. Turn it on: `omna smart on`" in out
+    assert "go to the AI as they are." in out and "Turn it on: `omna smart on`" in out
     assert "files:" in out and "pictures and PDFs: values blacked out" in out
 
 
@@ -877,30 +877,56 @@ def test_status_is_honest_where_pictures_cannot_be_read(capsys, monkeypatch):
 
 # ── Smart masking on/off and category switch-off (owner 2026-11-01) ──
 
-def test_smart_masking_is_on_by_default_and_omna_smart_flips_it(home, capsys, no_restart):
+def test_smart_masking_is_off_by_default_and_omna_smart_flips_it(home, capsys, no_restart):
     from omna_plugin.policy import Policy
 
-    assert Policy.load().smart == "on"            # a fresh install: on
+    assert Policy.load().smart == "off"           # a fresh install: off (owner 2026-12-15)
     assert main(["smart"]) == 0
-    assert "Smart masking is on" in capsys.readouterr().out
-    assert main(["smart", "off"]) == 0
     out = capsys.readouterr().out
-    assert "go to the AI as they are" in out and "`omna smart on`" in out
+    assert "Smart masking is off" in out and "`omna smart on`" in out
+    assert "work about people (legal, health, HR, clients)" in out
+    assert main(["smart", "on"]) == 0
+    assert "Smart masking is on" in capsys.readouterr().out
+    assert Policy.load().smart == "on" and no_restart[-1][1] == {"smart": True}
+    assert main(["smart", "off"]) == 0
     assert Policy.load().smart == "off"
     assert no_restart[-1][1] == {"smart": False}   # the running proxy restarts with smart off
-    assert main(["smart", "on"]) == 0
-    assert Policy.load().smart == "on" and no_restart[-1][1] == {"smart": True}
 
 
-def test_start_follows_the_saved_setting_unless_smart_is_forced(home):
+def test_an_old_saved_on_that_nobody_chose_becomes_off_and_a_chosen_on_stays(home):
+    import json
+
+    from omna_plugin import config
+    from omna_plugin.policy import Policy
+
+    pol = Policy.load(); pol.save()
+    data = json.loads(config.policy_path().read_text())
+    data["smart"] = "on"; data.pop("smart_chosen", None)       # what every install before 1.18 saved
+    config.policy_path().write_text(json.dumps(data))
+    assert Policy.load().smart == "off"
+    main(["smart", "on"])
+    assert Policy.load().smart == "on"
+    pol = Policy.load(); pol.save()                              # any other setting being saved keeps it
+    assert Policy.load().smart == "on"
+
+
+def test_privacy_filter_on_does_not_turn_smart_masking_on(home, no_restart):
+    from omna_plugin.policy import Policy
+
+    main(["privacy-filter", "on"])
+    assert Policy.load().smart == "off" and Policy.load().privacy_filter == "on"
+
+
+def test_start_follows_omna_smart_unless_smart_is_forced(home):
     import argparse
 
     from omna_plugin.cli import _smart_wanted
     from omna_plugin.policy import Policy
 
-    assert _smart_wanted(argparse.Namespace(smart=False)) is True      # default on
+    assert _smart_wanted(argparse.Namespace(smart=False)) is False     # default off
+    pol = Policy.load(); pol.smart = "on"; pol.save()
+    assert _smart_wanted(argparse.Namespace(smart=False)) is True
     pol = Policy.load(); pol.smart = "off"; pol.save()
-    assert _smart_wanted(argparse.Namespace(smart=False)) is False
     assert _smart_wanted(argparse.Namespace(smart=True)) is True       # --smart forces it for one run
 
 
@@ -1606,6 +1632,8 @@ def test_the_help_says_nothing_about_an_uninstall_button():
 def test_omna_smart_does_not_say_on_while_the_model_failed_to_download(capsys, monkeypatch):
     """Reviewer B17 / 'Every command' (2026-12-12): `omna smart` printed "Smart masking is on"
     right after `omna status` said it was not working."""
+    from omna_plugin.policy import Policy
+    pol = Policy.load(); pol.smart = "on"; pol.save()
     monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: {
         "ok": True, "smart": True, "smart_models": [], "smart_failed": {"compact": "Dns Failed huggingface.co"}})
     assert main(["smart"]) == 0

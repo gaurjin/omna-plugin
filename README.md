@@ -196,9 +196,9 @@ omna log --verify
 
 | Command | What it does |
 |---|---|
-| `omna start [-d] [--no-restore-secrets \| --restore-secrets]` | Run the proxy (foreground, or `-d` in the background). Smart masking follows `omna smart` (on by default). `--no-restore-secrets` is saved: it stays on after a restart until you pass `--restore-secrets`. |
+| `omna start [-d] [--no-restore-secrets \| --restore-secrets]` | Run the proxy (foreground, or `-d` in the background). Smart masking follows `omna smart` (off by default). `--no-restore-secrets` is saved: it stays on after a restart until you pass `--restore-secrets`. |
 | `omna tool-calls [secrets\|personal] [on\|off]` | What goes back into an agent's tool calls — the commands it runs and the files it writes. Secrets: **off** by default (a poisoned page cannot get your key sent anywhere); personal data: on. Read live, no restart. |
-| `omna smart [on\|off]` | Smart masking: on-device models that also catch names and addresses written in sentences. **On by default.** Code only, no personal data? `omna smart off` saves a little memory and speed. With no argument, says which it is. |
+| `omna smart [on\|off]` | Smart masking: on-device models that also catch names and addresses written in sentences. **Off by default.** Encouraged for work about people (legal, health, HR, clients); for coding, leave it off — fast masking still hides 700 kinds of secrets and 10 categories of personal IDs like emails, phone numbers, card and bank numbers and government IDs. Turn it on: `omna smart on`. With no argument, says which it is. |
 | `omna categories [on\|off NAME...]` | What Omna masks. `omna categories off PHONE` lets phone numbers through; `on` undoes it. Categories: `PERSON EMAIL PHONE ADDRESS GOV_ID FINANCIAL HEALTH EMPLOYMENT DIGITAL BIRTH`. **Secrets (API keys, passwords, tokens) are always masked and cannot be switched off.** |
 | `omna stop` / `omna ensure` | Stop the background proxy / start it if it is not running (the Claude Code hook calls this). |
 | `omna help` | The few commands most people need, in plain words. |
@@ -251,10 +251,10 @@ Measured on a MacBook Air M5 with Claude Code 2.1.274, a 4-request task (read a 
 | wall time | 8.8 s | 9.8 s |
 | fast masking, 68 KB request body | | **16 ms** |
 
-Fast masking (rules + checksums) is the 16 ms. Smart masking (on by default) adds on-device models:
+Fast masking (rules + checksums) is the 16 ms. Smart masking (off by default, `omna smart on`) adds on-device models:
 the compact model alone is ~15 ms a message (the default); with the opt-in OpenAI privacy filter
 too (`omna privacy-filter on`, 16 GB machines) a typed message is ~0.5 s, 8 KB ~1.5 s, 64 KB ~14 s,
-measured on the same Mac with 4 cores (see [Smart masking](#smart-masking-on-by-default-models-chosen-for-you)).
+measured on the same Mac with 4 cores (see [Smart masking](#smart-masking-off-by-default-models-chosen-for-you)).
 
 `omna status` reports the real average for **your** machine and your traffic
 (`avg_mask_ms_this_run`), so you never have to take this table's word for it.
@@ -504,10 +504,10 @@ The API door answers only requests addressed to `127.0.0.1` or `localhost` (a pa
 own domain at your machine is refused), and puts back only the real values that request itself carried:
 a caller who types `[EMAIL_1]` gets `[EMAIL_1]` back, never your email.
 
-## Smart masking: on by default, models chosen for you
+## Smart masking: off by default, models chosen for you
 
 Smart masking adds on-device AI models on top of the rules, to catch names and addresses written as
-ordinary sentences. It is **on by default**; `omna smart off` turns it off, `omna smart on` back on.
+ordinary sentences. It is **off by default**: `omna smart on` turns it on, `omna smart off` back off. Encouraged for work about people (legal, health, HR, clients); for coding, leave it off — fast masking still hides 700 kinds of secrets and 10 categories of personal IDs like emails, phone numbers, card and bank numbers and government IDs.
 Omna picks the model; one opt-in decides whether the larger one joins:
 
 | Model | Download | Memory while running | Runs on |
@@ -585,7 +585,7 @@ upload is refused, never sent.
   already sets for VS Code.) Safari, Chrome, Edge, Brave, curl and Go need nothing.
 - Fast masking (rules + checksums) always runs. It finds a first name and surname written together
   ("Emma Clarke", "Rahul Sharma") from public name lists, but a name alone ("marcus") or an address
-  in a sentence needs smart masking, which is on by default (`omna smart`).
+  in a sentence needs smart masking: turn it on with `omna smart on` (off by default).
 - Windows: no engine wheel yet (WSL works).
 - The Gemini Mac app ignores the system proxy, and `omna capture app Gemini` stops it from reaching Google
   (no reply, nothing sent): it cannot be masked today. Use gemini.google.com in a browser.

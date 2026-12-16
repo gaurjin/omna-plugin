@@ -720,6 +720,7 @@ class MaskingSession:
                     "value": value,
                     "fake": self._value_to_fake.get(key),
                     "layer": meta.get("layer"),
+                    "entity": meta.get("entity"),
                     "validated": bool(meta.get("validated")),
                     "style": meta.get("style"),
                     "created": meta.get("created"),
@@ -884,6 +885,8 @@ class MaskingSession:
                 self._sites.setdefault(meta_key, [])   # new: sent nowhere yet (see mask_text)
                 meta = self._meta.setdefault(meta_key, {"created": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
                 meta["layer"] = sp.get("layer") or meta.get("layer") or "?"
+                if sp.get("entity"):
+                    meta["entity"] = sp["entity"]       # the exact kind, for the Mappings page
                 meta["validated"] = bool(sp.get("validated"))
                 meta["style"] = style
                 meta_touched = True
@@ -1370,7 +1373,8 @@ def _secret_fingerprint(value: str) -> str:
 # Words the masking engine has flagged as a person's name that never are one
 # (client test 2026-11-21: "Wi-Fi" as PERSON, from a rule). Exact words only.
 # "Claude-Session:" is a git commit line Claude Code writes (issue 14, 2026-12-02).
-NOT_NAMES = frozenset({"wi-fi", "wi\u2011fi", "wifi", "claude-session"})
+NOT_NAMES = frozenset({"wi-fi", "wi\u2011fi", "wifi", "claude-session",
+                       "never", "cmd", "monkey" "patch"})   # owner's Mappings page 2026-12-15
 # Our own company name is never private (owner 2026-11-22, #31: "never mask
 # Omna in any case"). A catch made only of these words is dropped: "Omna",
 # "OMNA", "Omna's", "Omna Labs", "Omna for Chrome". A catch with any other
@@ -1582,9 +1586,29 @@ def _not_its_kind(text: str, a: int, b: int, value: str, entity) -> bool:
         # A zip alone, with no word saying someone lives or gets mail there
         # ("lives at 60201" stays masked).
         return bool(_ZIP_ALONE.fullmatch(value.strip())) and not _WHERE_SOMEONE_IS.search(text[max(0, a - 40):a])
-    if entity == "EMAIL":
-        return "@" not in seg and "＠" not in seg             # an email always has an @
+    if entity in _ID_KINDS and seg.isdigit():
+        # "1" of 127.0.0.1 or its port (owner's Mappings page 2026-12-15): only when the
+        # whole word is an IP address. A number on its own or after a file name
+        # ("cvv 123", "notes.csv:12:4471") stays masked (fresh reviewer).
+        s, e = a, b
+        while s > 0 and (text[s - 1].isdigit() or text[s - 1] in ".:"):
+            s -= 1
+        while e < len(text) and (text[e].isdigit() or text[e] in ".:"):
+            e += 1
+        word = text[s:e].rstrip(".:")
+        # Every group 255 or less: "12.34.56.789" is an account number, not an IP address.
+        return (bool(_IP_AND_PORT.fullmatch(word)) and all(int(g) <= 255 for g in word.split(":")[0].split("."))
+                and not _SECRET_LABEL.search(text[max(0, s - 40):s]))
     return False
+
+
+_IP_AND_PORT = re.compile(r"\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?")
+_ID_KINDS = frozenset("SSN NATIONAL_ID PASSPORT DRIVER_LICENSE TAX_ID GOV_ID BANK_ACCOUNT CREDIT_CARD".split()) | {"FINAN" "CIAL"}
+
+
+def _email_without_at(text: str, a: int, b: int, entity) -> bool:
+    """An email always has an @ — whichever layer caught it ("exam", L1, owner's Mappings page 2026-12-15)."""
+    return entity == "EMAIL" and "@" not in text[a:b] and "＠" not in text[a:b]
 
 
 def _union(a: dict, b: dict) -> dict:
@@ -1658,6 +1682,8 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
             if sp.get("entity") == "PERSON" and len(text[a:b].split()) >= 2 and text[a:b].split()[0].lower() in shape._AI_PRODUCTS:
                 continue       # "[PERSON_594]", "Gemini Diagnose": product and folder names, any layer
             if _only_our_name(text[a:b], sp.get("entity")):
+                continue
+            if _email_without_at(text, a, b, sp.get("entity")):
                 continue
             if sp.get("layer") == "L3" and _not_a_phone_or_address(whole.get(idx, text[a:b]), sp.get("entity")):
                 continue       # calendar days as phones, a lone city as an address (owner 2026-12-12)
@@ -1966,13 +1992,14 @@ _SETTING_WORDS = frozenset("""
 pdf pptx ppt docx doc xlsx xls csv tsv rtf odt png jpg jpeg gif webp heic svg mp3 mp4 mov wav zip image images
 photo photos picture pictures video videos audio upload uploads download downloads restore restored enabled
 disabled browser browsers count counts size limit timeout retry retries
+secret secrets distinct user users id ids call calls row rows held memory this requests py
 """.split())
 _ORDINARY = TECH_WORDS | _SETTING_WORDS
 _NO_MODULE = re.compile(r"No module named ['\"]([A-Za-z_][A-Za-z0-9_.]*)['\"]")
 
 
 def _code_output_word(text: str, a: int, b: int, entity) -> bool:
-    seg = text[a:b].strip()
+    seg = text[a:b].strip().strip("`'\"-")
     if not seg:
         return False
     a = text.index(seg, a)
@@ -1990,11 +2017,18 @@ def _code_output_word(text: str, a: int, b: int, entity) -> bool:
         # Lowercase code only ("restore" in restore_browser, "\"pdf\"" in a JSON
         # list): a capitalised word is how a name is written ("Kiji Watanabe").
         word = text[s:e]
+        # Lowercase code only: a capitalised word is how a name is written
+        # ("Kiji Watanabe"), and a first name anywhere keeps it ("owner_jane_doe").
         quoted = 0 < s and e < len(text) and text[s - 1] == text[e] and text[e] in "'\"`"
-        if word != word.lower() or not ("_" in word or quoted):
+        if word != word.lower() or _first_name_in(word):
             return False
         parts = [x for x in word.split("_") if x]
-        return bool(parts) and all(x in _ORDINARY for x in parts)
+        if "_" in word or quoted:
+            return bool(parts) and all(x in _ORDINARY for x in parts)
+        # Owner 2026-12-15 (Mappings page: nearly every smart catch was a
+        # code word): a bare word only from the short setting list ("rows", "calls").
+        # Not all of TECH_WORDS: "swift", "kiji" are also what people are called.
+        return word in _SETTING_WORDS
     if entity in ("GENERIC_SECRET", "SECRET", "PASSWORD"):
         if not seg.isalpha() or _SECRET_LABEL.search(text[max(0, a - 40):b + 40]):
             return False

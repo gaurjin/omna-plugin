@@ -78,6 +78,9 @@ main() {
   else
     echo "Protected now: Claude Code and the other coding tools Omna found on this computer."
   fi
+  echo "Smart masking is encouraged for work about people (legal, health, HR, clients). For coding, leave it off."
+  echo "Fast masking still hides 700 kinds of secrets and 10 categories of personal IDs like emails, phone numbers,"
+  echo "card and bank numbers and government IDs. Turn smart masking on: omna smart on"
   echo "Next step: add Omna for Chrome, to mask inside the chat box before you press Send:"
   echo "  https://chromewebstore.google.com/detail/omna/nnkjconloimokalfdghmhifcangdbmnc"
   echo "All commands: omna help   (open a new Terminal window first)"
