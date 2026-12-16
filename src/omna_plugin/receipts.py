@@ -49,6 +49,7 @@ import json
 import os
 import threading
 import time
+from datetime import date
 from typing import Iterator
 
 from . import config, vault
@@ -211,13 +212,38 @@ def _open_line(line: str, key: bytes | None) -> dict:
         return {"_corrupt": line}
 
 
-def _iter(path) -> Iterator[dict]:
+def _in_window(rec: dict, since: date | None, until: date | None) -> bool:
+    """Is this receipt's local date inside ``since``..``until`` (#195)?
+
+    Both ends are whole days, included: ``--since 2026-12-10 --until
+    2026-12-12`` means all of the 10th, 11th and 12th. The date is the one
+    written in the file — timestamps carry the machine's local offset
+    (``2026-12-12T09:14:02+0530``), so the first ten characters are the
+    local day the person saw, with no time-zone conversion. A receipt with
+    no readable date cannot be placed in a window, so it is left out of a
+    filtered listing (it still counts everywhere else, e.g. ``verify()``).
+    """
+    if since is None and until is None:
+        return True
+    try:
+        day = date.fromisoformat(str(rec.get("ts", ""))[:10])
+    except ValueError:
+        return False
+    return (since is None or day >= since) and (until is None or day <= until)
+
+
+def _iter(path, since: date | None = None, until: date | None = None) -> Iterator[dict]:
     """Every record, sealed or plaintext.
 
     Reads both forms so a file written before encryption existed keeps working
     and keeps verifying. A line we cannot open is surfaced as ``_corrupt``, the
     same as unparseable JSON, so `verify()` reports it instead of skipping it —
     a receipt you cannot read is exactly as bad as one that was tampered with.
+
+    ``since``/``until`` (#195) keep only receipts whose local date is in that
+    window; with neither given, every record is yielded, as before. Callers
+    that check the chain (``verify()``, ``bad_receipts()``) never pass a
+    window: the chain is checked whole or not at all.
     """
     if not path.exists():
         return
@@ -230,7 +256,9 @@ def _iter(path) -> Iterator[dict]:
                 continue
             if vault.is_sealed(line) and not key_loaded:
                 key, key_loaded = _key(), True
-            yield _open_line(line, key)
+            rec = _open_line(line, key)
+            if _in_window(rec, since, until):
+                yield rec
 
 
 def _scan_last_hash(path) -> str:
@@ -369,8 +397,12 @@ def _append(record: dict) -> dict:
     return rec
 
 
-def tail(n: int = 20) -> list[dict]:
-    recs = list(_iter(config.receipts_path()))
+def tail(n: int = 20, since: date | None = None, until: date | None = None) -> list[dict]:
+    """The last ``n`` receipts (all of them when ``n`` is 0), optionally only
+    those whose local date is in the ``since``..``until`` window (#195).
+    ``n`` is applied after the window, so it means "the last n in the window".
+    """
+    recs = list(_iter(config.receipts_path(), since, until))
     return recs[-n:] if n else recs
 
 

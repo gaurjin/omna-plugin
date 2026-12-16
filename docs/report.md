@@ -141,7 +141,8 @@ PROVE     receipt chain INTACT (6 receipts, chain intact)
 
 `INTACT` means every receipt's `prev` matches the hash of the record before it, and every
 `hash` matches its own contents. `BROKEN` means a line was edited, deleted, reordered or
-truncated. Do not rely on a broken report; run `omna log --verify` to find the first bad line.
+truncated. Do not rely on a broken report; run `omna log --verify` to find the first bad
+line, or `omna log --verify --json` to list every bad line (see Step 4).
 
 The chain is evidence of internal consistency, not a signature by a third party. See
 [what one record proves](#step-4--read-one-example-record) below.
@@ -292,6 +293,40 @@ omna log --verify
 ```text
 OK: 6 receipts, chain intact
 ```
+
+### One day, or every bad line
+
+`omna log` on its own shows the last 20 receipts. To look at particular days instead of
+guessing `-n`, give a date window:
+
+```sh
+omna log --since 2026-12-10 --until 2026-12-12
+```
+
+That lists every receipt from the start of 2026-12-10 to the end of 2026-12-12. The dates
+are local dates, the same ones written in the receipts, and both ends are whole days,
+included. `--since 2026-12-11` on its own means from then until now; `--until 2026-12-11`
+on its own means everything up to the end of that day. A window is not capped at 20
+receipts; add `-n N` if you only want the last N inside the window, and add `--json` to
+print one JSON receipt per line instead of the table. A window with nothing in it prints
+`no receipts in that window`.
+
+The text form of `--verify` stops at the first bad line. To paste a broken chain into a
+report, ask for every bad receipt at once:
+
+```sh
+omna log --verify --json
+```
+
+```json
+{"ok": false, "total": 42, "bad": [{"line": 7, "ts": "2026-12-12T09:14:02+0530"}]}
+```
+
+`total` is every receipt in the file, and `bad` lists each line that does not check out,
+with its timestamp. An intact chain prints `{"ok": true, "total": 42, "bad": []}`. The
+exit code is the same as the text form: `0` when the chain is intact, `1` when it is not.
+The text form itself is unchanged. `--verify` always checks the whole file; a date window
+does not narrow it.
 
 ### What this one record does not prove
 
@@ -486,7 +521,8 @@ are theirs to see. If you would not share your calendar, do not publish the expo
   [main README](../README.md#where-masking-stops).
 - `RULES CHANGED`: check that the allowlist or custom rules changed when you expected it.
 - `PROTECTION OFF`: some traffic went unmasked during the pause or stop. The line says how long.
-- `BROKEN`: do not trust the report; run `omna log --verify` and find the first bad line.
+- `BROKEN`: do not trust the report; run `omna log --verify` to find the first bad line, or
+  `omna log --verify --json` to list every bad line.
 - `refused` or a pinned app: the app rejected Omna's certificate and was not forwarded. Use the
   app's bypass only if you accept that its traffic will not be masked.
 - Sharing: send `machine.json`, never the full text/HTML report, when the audience only needs
