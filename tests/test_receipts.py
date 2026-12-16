@@ -1,9 +1,11 @@
 import json
 import threading
+from datetime import date
 
 import pytest
 
 from omna_plugin import receipts
+from omna_plugin.cli import main
 
 
 @pytest.fixture(autouse=True)
@@ -312,3 +314,162 @@ def test_a_half_written_last_line_does_not_swallow_the_next_receipt(home):
     total, bad = receipts.bad_receipts()
     assert total == 3 and [n for n, _ in bad] == [2], (total, bad)
     assert receipts.tail(1)[0]["route"] == "/next"
+
+
+# ------------------------------------------- omna log dates + verify --json (#195)
+# All timestamps, routes and counts below are invented. The offset is the
+# +0530 from the issue's example; the dates are the local dates as written
+# in the file, which is what the window compares.
+
+def _append_at(ts, route):
+    return receipts.append({"ts": ts, "route": route, "masked": {"EMAIL": 1}})
+
+
+def test_log_date_window_lists_only_that_window(home, capsys):
+    # The first test from the issue: one window, both ends whole days.
+    _append_at("2026-12-09T23:59:59+0530", "/day-before")
+    _append_at("2026-12-10T00:00:00+0530", "/first-day-start")
+    _append_at("2026-12-11T09:14:02+0530", "/middle-day")
+    _append_at("2026-12-12T23:59:59+0530", "/last-day-end")
+    _append_at("2026-12-13T00:00:00+0530", "/day-after")
+
+    rows = receipts.tail(0, since=date(2026, 12, 10), until=date(2026, 12, 12))
+    assert [r["route"] for r in rows] == ["/first-day-start", "/middle-day", "/last-day-end"]
+
+    assert main(["log", "--since", "2026-12-10", "--until", "2026-12-12"]) == 0
+    out, _ = capsys.readouterr()
+    for route in ("/first-day-start", "/middle-day", "/last-day-end"):
+        assert route in out
+    for route in ("/day-before", "/day-after"):
+        assert route not in out
+
+    # The same window as JSON lines: one receipt per line, nothing outside it.
+    assert main(["log", "--since", "2026-12-10", "--until", "2026-12-12", "--json"]) == 0
+    out, _ = capsys.readouterr()
+    assert [json.loads(line)["route"] for line in out.splitlines()] == [
+        "/first-day-start", "/middle-day", "/last-day-end"]
+
+
+def test_log_since_alone_and_until_alone(home, capsys):
+    _append_at("2026-12-10T09:14:02+0530", "/early")
+    _append_at("2026-12-11T09:14:02+0530", "/middle")
+    _append_at("2026-12-12T09:14:02+0530", "/late")
+
+    # --since alone: from then until now, so everything from the 11th on.
+    assert main(["log", "--since", "2026-12-11"]) == 0
+    out, _ = capsys.readouterr()
+    assert "/early" not in out and "/middle" in out and "/late" in out
+
+    # --until alone: everything up to the end of that day.
+    assert main(["log", "--until", "2026-12-11"]) == 0
+    out, _ = capsys.readouterr()
+    assert "/early" in out and "/middle" in out and "/late" not in out
+
+
+def test_log_date_window_is_not_capped_at_twenty(home, capsys):
+    # Looking at one particular day must not mean guessing -n (#195): a busy
+    # day shows in full, while plain `omna log` still shows the last 20.
+    for i in range(25):
+        _append_at("2026-12-11T09:14:02+0530", f"/busy-{i:02d}")
+
+    assert main(["log", "--since", "2026-12-11", "--until", "2026-12-11"]) == 0
+    out, _ = capsys.readouterr()
+    assert out.count("/busy-") == 25
+
+    assert main(["log"]) == 0
+    out, _ = capsys.readouterr()
+    assert out.count("/busy-") == 20
+
+    # An explicit -n still limits, to the last n inside the window.
+    assert main(["log", "--since", "2026-12-11", "-n", "2"]) == 0
+    out, _ = capsys.readouterr()
+    assert "/busy-23" in out and "/busy-24" in out and "/busy-22" not in out
+
+
+def test_log_empty_window_says_so(home, capsys):
+    _append_at("2026-12-11T09:14:02+0530", "/middle")
+    assert receipts.tail(0, since=date(2026, 1, 1), until=date(2026, 1, 2)) == []
+    assert main(["log", "--since", "2026-01-01", "--until", "2026-01-02"]) == 0
+    out, _ = capsys.readouterr()
+    assert out.strip() == "no receipts in that window"
+
+
+@pytest.mark.parametrize("bad", ["yesterday", "10-12-2026", "2026-13-01", "2026-02-30"])
+def test_log_refuses_a_date_it_cannot_read(home, capsys, bad):
+    with pytest.raises(SystemExit) as exc:
+        main(["log", "--since", bad])
+    assert exc.value.code == 2
+    _, err = capsys.readouterr()
+    assert "YYYY-MM-DD" in err and "Traceback" not in err
+
+
+def test_log_refuses_a_backwards_window(home, capsys):
+    assert main(["log", "--since", "2026-12-12", "--until", "2026-12-10"]) == 2
+    out, err = capsys.readouterr()
+    assert out == "" and "--since 2026-12-12 is after --until 2026-12-10" in err
+
+
+def _edit_masked_count(path, line_no):
+    """Change one receipt in place, the way a tampered log would look."""
+    lines = path.read_text().splitlines()
+    rec = json.loads(lines[line_no - 1])
+    rec["masked"] = {"EMAIL": 0}
+    lines[line_no - 1] = json.dumps(rec, sort_keys=True, separators=(",", ":"))
+    path.write_text("\n".join(lines) + "\n")
+
+
+def test_log_verify_json_lists_every_bad_receipt(home, capsys):
+    # The second test from the issue: two damaged lines, both named.
+    for day in (10, 11, 12, 13, 14):
+        _append_at(f"2026-12-{day}T09:14:02+0530", f"/day-{day}")
+    path = home / "receipts.jsonl"
+    _edit_masked_count(path, 2)
+    _edit_masked_count(path, 4)
+    before = path.read_bytes()
+
+    assert main(["log", "--verify", "--json"]) == 1
+    out, _ = capsys.readouterr()
+    expected = {"ok": False, "total": 5, "bad": [
+        {"line": 2, "ts": "2026-12-11T09:14:02+0530"},
+        {"line": 4, "ts": "2026-12-13T09:14:02+0530"},
+    ]}
+    assert json.loads(out) == expected
+    assert out.strip() == json.dumps(expected)   # the exact shape from the issue
+    assert path.read_bytes() == before, "running the check must not rewrite the log"
+
+    # The text form is unchanged: it still stops at the first bad line.
+    assert main(["log", "--verify"]) == 1
+    out, _ = capsys.readouterr()
+    assert out.strip() == "BROKEN: 2 receipts, line 2: hash does not match its contents"
+
+
+def test_log_verify_json_on_an_intact_chain(home, capsys):
+    for day in (10, 11, 12):
+        _append_at(f"2026-12-{day}T09:14:02+0530", f"/day-{day}")
+    assert main(["log", "--verify", "--json"]) == 0
+    out, _ = capsys.readouterr()
+    assert json.loads(out) == {"ok": True, "total": 3, "bad": []}
+
+    assert main(["log", "--verify"]) == 0
+    out, _ = capsys.readouterr()
+    assert out.strip() == "OK: 3 receipts, chain intact"
+
+
+def test_log_verify_json_on_no_receipts(home, capsys):
+    assert main(["log", "--verify", "--json"]) == 0
+    out, _ = capsys.readouterr()
+    assert json.loads(out) == {"ok": True, "total": 0, "bad": []}
+
+
+def test_verify_json_agrees_with_verify_after_a_reinstall(home, capsys, monkeypatch):
+    # A reinstall's first receipt links to the anchor kept in the Keychain
+    # (decision 17). verify() accepts that; bad_receipts() — and so
+    # --verify --json — must accept it too, or the two forms disagree.
+    monkeypatch.setattr(receipts.vault, "load_anchor", lambda: "a" * 64)
+    _append_at("2026-12-11T09:14:02+0530", "/first-after-reinstall")
+    _append_at("2026-12-11T10:14:02+0530", "/second")
+    assert receipts.verify() == (True, 2, "chain intact")
+    assert receipts.bad_receipts() == (2, [])
+    assert main(["log", "--verify", "--json"]) == 0
+    out, _ = capsys.readouterr()
+    assert json.loads(out) == {"ok": True, "total": 2, "bad": []}

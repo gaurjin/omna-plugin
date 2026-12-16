@@ -4,7 +4,8 @@
     omna stop                              stop the background proxy
     omna ensure                            start the background proxy if it is not running (used by the Claude Code hook)
     omna status                            is it running, what is wired, what was caught today
-    omna log [-n 20] [--verify]            the local receipts (counts only, never values)
+    omna log [-n 20] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--verify] [--json]
+                                            the local receipts (counts only, never values)
     omna mask [TEXT|-] [--smart]           mask a piece of text and print it
     omna style [tokens|realistic]          how a masked value is WRITTEN: a numbered token
                                             (the default, everywhere) or a realistic fake value
@@ -1216,14 +1217,43 @@ _CONTROL_WORDS = {"protection-paused": "Omna was paused (nothing masked until it
                   "protection-resumed": "Omna was back on"}
 
 
+def _log_date(text: str) -> date:
+    """A ``--since``/``--until`` date (#195): YYYY-MM-DD and nothing else, so
+    a typo is refused here with the shape to use, not a traceback later."""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        raise argparse.ArgumentTypeError(f"not a date: {text!r} (use YYYY-MM-DD, e.g. 2026-12-10)")
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a real date: {text!r} (use YYYY-MM-DD, e.g. 2026-12-10)") from None
+
+
 def cmd_log(a) -> int:
+    since = getattr(a, "since", None)
+    until = getattr(a, "until", None)
+    if since is not None and until is not None and since > until:
+        print(f"omna: --since {since.isoformat()} is after --until {until.isoformat()}; "
+              "give the earlier date first", file=sys.stderr)
+        return 2
     if a.verify:
+        if a.json:
+            # Every bad receipt, not just the first (#195): the same list
+            # `omna status` uses, in a shape that can be pasted into a report.
+            # The exit code matches the text form: 0 intact, 1 broken.
+            total, bad = receipts.bad_receipts()
+            print(json.dumps({"ok": not bad, "total": total,
+                              "bad": [{"line": n, "ts": ts} for n, ts in bad]}))
+            return 0 if not bad else 1
         ok, n, msg = receipts.verify()
         print(f"{'OK' if ok else 'BROKEN'}: {n} receipts, {msg}")
         return 0 if ok else 1
-    rows = receipts.tail(a.n)
+    # With a date window and no explicit -n, show the whole window: guessing
+    # -n for one particular day is the problem the window exists to remove.
+    # Without a window the default is still the last 20.
+    n = a.n if a.n is not None else (0 if since is not None or until is not None else 20)
+    rows = receipts.tail(n, since=since, until=until)
     if not rows:
-        print("no receipts yet")
+        print("no receipts in that window" if since is not None or until is not None else "no receipts yet")
         return 0
     if a.json:
         for r in rows:
@@ -2175,7 +2205,16 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     s.add_argument("--details", action="store_true", help="the full technical screen")
     s.set_defaults(fn=cmd_status)
     s = sub.add_parser("log", help="show local receipts")
-    s.add_argument("-n", type=int, default=20); s.add_argument("--verify", action="store_true"); s.add_argument("--json", action="store_true")
+    s.add_argument("-n", type=int, default=None,
+                   help="show the last N receipts (default: 20, or every receipt in the --since/--until window)")
+    s.add_argument("--since", type=_log_date, metavar="YYYY-MM-DD",
+                   help="only receipts on or after this local date")
+    s.add_argument("--until", type=_log_date, metavar="YYYY-MM-DD",
+                   help="only receipts on or before this local date")
+    s.add_argument("--verify", action="store_true",
+                   help="check the hash chain; with --json, list every bad receipt")
+    s.add_argument("--json", action="store_true",
+                   help="print receipts as JSON lines, or with --verify one JSON summary")
     s.set_defaults(fn=cmd_log)
     s = sub.add_parser("mask", help="mask a piece of text, or `mask app NAME` to set an app's action to mask")
     s.add_argument("text", nargs="*"); s.add_argument("--smart", action="store_true"); s.add_argument("--counts", action="store_true")
