@@ -29,7 +29,7 @@ omna report
 ```
 
 ```text
-Omna report  ·  Last 7 days (since 2026-12-03)  ·  generated 2026-12-10 16:11 UTC
+Omna report  ·  Last 7 days (since 2026-12-04)  ·  generated 2026-12-10 16:11 UTC
 
 Fields masked 4  ·  Uploads protected 0  ·  Sent as-is 1
 
@@ -66,7 +66,7 @@ omna report --days 7
 ```
 
 ```text
-Omna report  ·  Last 7 days (since 2026-12-03)  ·  generated 2026-12-10 16:12 UTC
+Omna report  ·  Last 7 days (since 2026-12-04)  ·  generated 2026-12-10 16:12 UTC
 
 Fields masked 4  ·  Uploads protected 0  ·  Sent as-is 1
 
@@ -88,16 +88,20 @@ by door:  coding tools (api) 4 · browsers and desktop apps (system) 2 · apps t
 engine 9.9.9  ·  receipts in .oss-forge\demo
 ```
 
-The window is the last N days, ending at the moment shown on the first line. A request older
-than that is not in these numbers. If you need older proof, ask for a longer window; the
-receipts themselves stay on this computer until you remove them.
+The window covers N whole local calendar dates — starting at local midnight on `since`
+(`N - 1` days before today, so 1-, 7- and 30-day windows cover 1, 7 and 30 local dates
+including today) through the moment shown on the first line — matching `omna log --since <since>`
+and showing up to N whole days in `by day`. A request older than that is not in these numbers.
+If you need older proof, ask for a longer window; the receipts themselves stay on this computer
+until you remove them.
 
 ## Step 3 — Read each section
 
 ### The first line and `PROTECT`
 
-The first line says how many days are covered, the first day (`since`) and when the report was
-generated. `PROTECT` answers **how many requests were checked and what was caught**:
+The first line says how many whole local calendar days are covered, the first day (`since`,
+starting at local midnight) and when the report was generated. `PROTECT` answers **how many
+requests were checked and what was caught**:
 
 | Part of the line | What it means in this report |
 |---|---|
@@ -389,7 +393,7 @@ omna: counts-only export written to machine.json
 ```json
 {
   "period_days": 7,
-  "since": "2026-12-03",
+  "since": "2026-12-04",
   "engine": "9.9.9",
   "requests": 6,
   "requests_ok": 5,
