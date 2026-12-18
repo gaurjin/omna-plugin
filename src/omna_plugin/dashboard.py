@@ -17,26 +17,32 @@ average hides: the p95 tail and the deliberate-override count.
 
 from __future__ import annotations
 
+from datetime import date, datetime
 import json
-import time
+import threading
 
-from . import report
+from . import config, receipts, report
 
-# The receipts file is re-read to build a snapshot. At a 3 s poll that would
-# mean re-parsing the whole log 20× a minute for numbers that barely move, so
-# hold each snapshot briefly. Short enough to still read as "live".
-_CACHE_TTL_SECONDS = 2.0
-_cache: dict = {"at": 0.0, "days": None, "data": None}
+# Rebuild only when the receipts file, window, home path, or local day changed;
+# a fixed TTL shorter than the 3 s poll misses every refresh (#208).
+_LOCK = threading.Lock()
+_cache: dict = {"key": None, "data": None}
+
+
+def _today() -> date:
+    return datetime.now().astimezone().date()
 
 
 def snapshot(days: int = 7, sent_as_is: int = 0) -> dict:
-    """Numbers for the dashboard. Cached for a couple of seconds."""
-    now = time.time()
-    if _cache["data"] is not None and _cache["days"] == days and now - _cache["at"] < _CACHE_TTL_SECONDS:
-        d = _cache["data"]
-    else:
-        d = report.build(days=days)
-        _cache.update(at=now, days=days, data=d)
+    """Numbers for the dashboard. Cached until the receipts file or day changes."""
+    with _LOCK:
+        path = config.receipts_path()
+        key = (str(path), receipts._stamp(path), days, _today())
+        if _cache.get("data") is not None and _cache.get("key") == key:
+            d = _cache["data"]
+        else:
+            d = report.build(days=days)
+            _cache.update(key=key, data=d)
     out = dict(d)
     out["sent_as_is"] = sent_as_is
     return out

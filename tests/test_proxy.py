@@ -361,6 +361,52 @@ async def test_a_bogus_sent_as_is_is_ignored_not_trusted(env):
     assert j["sent_as_is"] == 0
 
 
+@pytest.mark.anyio
+@pytest.mark.parametrize("path", ["/omna/dashboard", "/omna/dashboard.json"])
+async def test_dashboard_rebuild_does_not_block_masking_on_the_event_loop(env, monkeypatch, path):
+    import asyncio
+    import threading
+    from omna_plugin import config, dashboard, report
+
+    up, session, client = env
+    dashboard._cache.update(key=None, data=None)
+    k = config.dashboard_token(create=True)
+    started = threading.Event()
+    release = threading.Event()
+    orig_build = report.build
+
+    def slow_build(*args, **kwargs):
+        started.set()
+        assert release.wait(timeout=5)
+        return orig_build(*args, **kwargs)
+
+    monkeypatch.setattr(report, "build", slow_build)
+
+    dash_task = asyncio.create_task(client.get(path, headers={"authorization": f"Bearer {k}"}))
+    for _ in range(100):
+        if started.is_set():
+            break
+        await asyncio.sleep(0.01)
+    assert started.is_set() and not dash_task.done()
+
+    try:
+        r = await asyncio.wait_for(
+            client.post(
+                "/v1/messages",
+                json={"model": "m", "messages": [{"role": "user", "content": f"Email {EMAIL} key {KEY}"}]},
+                headers={"anthropic-version": "2023-06-01"},
+            ),
+            timeout=2.0,
+        )
+        assert r.status_code == 200
+        assert EMAIL not in up.calls[-1]["raw"] and KEY not in up.calls[-1]["raw"]
+    finally:
+        release.set()
+
+    dash_resp = await asyncio.wait_for(dash_task, timeout=2.0)
+    assert dash_resp.status_code == 200
+
+
 # -------------------------------------------------- crash recording (#132)
 @pytest.mark.anyio
 async def test_an_internal_error_is_recorded_locally_and_never_leaks_detail(env, tmp_path, monkeypatch):

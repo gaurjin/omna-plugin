@@ -647,7 +647,7 @@ def create_app(
 
         if not _dashboard_ok(request):
             return _page_or_401(request)
-        d = dash.snapshot(days=7, sent_as_is=stats.get("sent_as_is", 0))
+        d = await asyncio.to_thread(dash.snapshot, days=7, sent_as_is=stats.get("sent_as_is", 0))
         return Response(dash.render(d), media_type="text/html; charset=utf-8", headers={"cache-control": "no-store"})
 
     async def dashboard_json(request: Request) -> Response:
@@ -655,7 +655,8 @@ def create_app(
 
         if not _dashboard_ok(request):
             return _unauthorised()
-        return JSONResponse(dash.snapshot(days=7, sent_as_is=stats.get("sent_as_is", 0)))
+        d = await asyncio.to_thread(dash.snapshot, days=7, sent_as_is=stats.get("sent_as_is", 0))
+        return JSONResponse(d)
 
     _NO_STORE = {"cache-control": "no-store"}
 
