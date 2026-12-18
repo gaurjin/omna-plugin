@@ -974,6 +974,34 @@ def test_categories_switch_off_and_on_and_reach_the_engine(home, capsys):
     assert json.loads(config.ruleset_path().read_text())["mask_off"] == ["PERSON"]
 
 
+def test_phone_off_then_on_again_masks_phones_and_keeps_secrets_masked(home):
+    """`omna categories off PHONE` lets a phone number through, `on PHONE` masks
+    it again, and a secret stays masked the whole time. All values are fake."""
+    import json
+
+    import omna_pii_mask
+
+    from omna_plugin import config
+
+    phone = "415-555-0134"
+    secret = "ghp_" + "fgYFNmLOZlhOWtmhi0EwWcTCEsLvKQdOrH3k"      # a fake GitHub token
+    text = f"Call {phone} and use token {secret}"
+
+    def masked() -> str:
+        return omna_pii_mask.mask(text, ruleset=str(config.ruleset_path()))["masked"]
+
+    assert main(["categories", "off", "PHONE"]) == 0
+    out = masked()
+    assert phone in out                                              # PHONE is off: the number goes through
+    assert secret not in out                                         # secrets cannot be switched off
+
+    assert main(["categories", "on", "PHONE"]) == 0
+    assert json.loads(config.ruleset_path().read_text())["mask_off"] == []
+    out = masked()
+    assert phone not in out                                          # PHONE is on again: masked
+    assert secret not in out
+
+
 def test_secrets_can_never_be_switched_off(home, capsys):
     from omna_plugin import config
 
