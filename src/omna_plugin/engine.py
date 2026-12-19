@@ -185,6 +185,7 @@ class MaskingSession:
     def __init__(self, smart: bool = False, restore_secrets: bool = True):
         self.smart = smart
         self.restore_secrets = restore_secrets
+        self.put_back = False   # a real value went back to the agent (see lookup)
         self._lock = threading.Lock()
         self._cache: OrderedDict[str, MaskResult] = OrderedDict()
         self.cache_hits = 0
@@ -1204,6 +1205,11 @@ class MaskingSession:
             v = self._secret_token_to_value.get(token)
         if v is None:
             v = self._fake_to_value.get(token)
+        if v is not None:
+            # Every restore path asks here: a real value has gone back to the
+            # agent, so its copy of the chat can carry it out again later,
+            # even after Restore on reply is turned off.
+            self.put_back = True
         return v
 
     def _pattern(self) -> re.Pattern:

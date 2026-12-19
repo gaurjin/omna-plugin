@@ -767,6 +767,11 @@ ROBOT_CHECK_KEYS = frozenset({
 })
 
 
+def _put_back(session) -> bool:
+    """Restore on reply is on now, or put a real value back earlier this run."""
+    return live_policy().restore_browser or getattr(session, "put_back", False)
+
+
 def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool = False):
     """Return (masked_copy, counts, labels). ``obj`` is not modified.
 
@@ -826,17 +831,17 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
             # values — the tiebreaker case: fast masking, never smart. Values
             # Omna put back into it (a name only smart masking knew) get their
             # stand-ins again first.
-            # Only with Restore on reply ON can a real value be in it: with it
-            # off (the default) Omna puts nothing back, so a word there is the
-            # agent's own and a false alarm must not spread into it.
-            k = session.mask_known(s, style=style) if live_policy().restore_browser else MaskResult(s)
+            # Only once Omna has put a real value back can one be in it (even
+            # if Restore on reply was turned off since): otherwise a word there
+            # is the agent's own and a false alarm must not spread into it.
+            k = session.mask_known(s, style=style) if _put_back(session) else MaskResult(s)
             with smart_models.rules_only():
                 r = _merged(k, session.mask_text(k.masked, style=style, only=only))
         else:
             # Row 35: a value Omna put back into the AI's earlier reply may have
             # lost the keyword it was caught by ("password: ..."), so the rules
             # alone would let it through: its stand-in first, as in tool calls.
-            k = session.mask_known(s, style=style) if _in_reply.get() and live_policy().restore_browser else MaskResult(s)
+            k = session.mask_known(s, style=style) if _in_reply.get() and _put_back(session) else MaskResult(s)
             with engine_learn_names(_typed.get() or _in_person_text.get()):
                 r = mask_text(k.masked, only)
             if k.labels:
