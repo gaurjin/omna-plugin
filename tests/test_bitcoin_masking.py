@@ -6,7 +6,7 @@ from omna_plugin.engine import MaskingSession
 @pytest.mark.parametrize(
     "label,address",
     [
-        ("legacy", "1A2b3C4d5E6f7G8h9JkL1m2N3o4P5q6R7sT"),
+        ("legacy", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"),
         ("bech32", "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh"),
     ],
 )
