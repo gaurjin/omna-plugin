@@ -13,7 +13,7 @@ import json
 import math
 import re
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta, timezone
 
 from . import config, receipts, ruleset, shared
 from .engine import engine_version
@@ -41,14 +41,27 @@ def _pct(values: list[int], pct: float) -> int:
     return int(ordered[idx])
 
 
+def _window_start(now: datetime, days: int) -> datetime:
+    """Return local midnight ``max(days - 1, 0)`` days before ``now`` (N whole local calendar dates)."""
+    start_date = now.date() - timedelta(days=max(days - 1, 0))
+    if now.tzinfo is None:
+        return datetime.combine(start_date, time.min)
+    if not isinstance(now.tzinfo, timezone):
+        return datetime.combine(start_date, time.min, tzinfo=now.tzinfo)
+    if now.astimezone().utcoffset() == now.utcoffset():
+        return datetime.combine(start_date, time.min).astimezone()
+    return datetime.combine(start_date, time.min, tzinfo=now.tzinfo)
+
+
 def build(days: int = 7) -> dict:
-    """Aggregate the last ``days`` days of receipts into one dict. One day is
-    "Today": since this Mac's midnight, not the last 24 hours (owner item 38,
-    2026-12-09: a Today report showed two dates)."""
+    """Aggregate the last ``days`` whole local calendar dates of receipts into
+    one dict, starting at local midnight on ``since`` (owner item 38,
+    2026-12-09: Today starts at local midnight; applied to all N-day windows
+    so they span N whole local calendar dates inclusive of today and agree
+    with ``omna log --since``)."""
     all_recs = receipts.tail(0)
     now = datetime.now().astimezone()
-    since = (now.replace(hour=0, minute=0, second=0, microsecond=0) if days == 1
-             else now - timedelta(days=days))
+    since = _window_start(now, days)
     recs = []
     period_recs: list[dict] = []          # every record of the period, in order (the exported report)
     for r in all_recs:

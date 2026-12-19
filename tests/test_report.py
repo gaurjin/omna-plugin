@@ -1,3 +1,9 @@
+from contextlib import contextmanager
+from datetime import date, datetime
+import json
+import os
+import time
+
 import pytest
 
 from omna_plugin import receipts, report
@@ -286,3 +292,186 @@ def test_the_terminal_report_uses_the_agreed_counts_and_the_real_period():
     assert "Fields masked" in one and "Uploads protected" in one and "Sent as-is" in one
     assert "Last 7 days" in report.render_text(report.build(days=7))
     assert "Last 3 days" in report.render_text(report.build(days=3))
+
+
+# ------------------------------------------------- issue #206: whole calendar-day report windows
+
+
+@contextmanager
+def _local_tz(spec: str):
+    prev = os.environ.get("TZ")
+    os.environ["TZ"] = spec
+    time.tzset()
+    try:
+        yield
+    finally:
+        if prev is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = prev
+        time.tzset()
+
+
+def _freeze_now(monkeypatch, fixed_now: datetime) -> None:
+    real_dt = datetime
+
+    class FrozenDatetime(real_dt):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed_now if tz is None else fixed_now.astimezone(tz)
+
+    monkeypatch.setattr(report, "datetime", FrozenDatetime)
+
+
+def _rec_at(ts: str, fp: str = "0123456789abcdef") -> None:
+    finds = [{"entity": "EMAIL", "layer": "L1", "risk": "direct_identifier", "action": "tokenized", "n": 1, "fp": [fp]}]
+    receipts.append({
+        "door": "api",
+        "host": "api.example.com",
+        "upstream": "api.example.com",
+        "route": "/v1/messages",
+        "status": 200,
+        "ts": ts,
+        "finds": finds,
+        **receipts.totals_of(finds),
+        "ms": 10,
+        "mask_ms": 2,
+    })
+
+
+def test_seven_day_report_includes_morning_receipt_on_first_named_date(monkeypatch):
+    with _local_tz("IST-5:30"):
+        _freeze_now(monkeypatch, datetime(2026, 12, 17, 17, 56).astimezone())
+        for ts in (
+            "2026-12-10T09:00:00+0530",
+            "2026-12-11T09:00:00+0530",
+            "2026-12-14T09:00:00+0530",
+            "2026-12-17T09:00:00+0530",
+        ):
+            _rec_at(ts)
+        d = report.build(7)
+    assert d["since"] == "2026-12-11"
+    assert report.period_range(d).startswith("from 2026-12-11 to 2026-12-17 17:56")
+    assert d["plain"]["messages_checked"] == 3
+    assert "2026-12-10" not in d["by_day"]
+
+
+@pytest.mark.parametrize("days", [1, 7, 30])
+def test_report_matches_omna_log_since_for_same_window(monkeypatch, days):
+    with _local_tz("IST-5:30"):
+        _freeze_now(monkeypatch, datetime(2026, 12, 17, 17, 56).astimezone())
+        for ts in (
+            "2026-11-17T12:00:00+0530",
+            "2026-11-18T08:00:00+0530",
+            "2026-11-30T15:00:00+0530",
+            "2026-12-10T10:00:00+0530",
+            "2026-12-11T09:00:00+0530",
+            "2026-12-16T23:30:00+0530",
+            "2026-12-17T08:15:00+0530",
+        ):
+            _rec_at(ts)
+        d = report.build(days)
+    assert d["plain"]["messages_checked"] == len(receipts.tail(0, since=date.fromisoformat(d["since"])))
+
+
+def test_midnight_exact_boundary_inclusive_and_prior_second_excluded(monkeypatch):
+    with _local_tz("IST-5:30"):
+        _freeze_now(monkeypatch, datetime(2026, 12, 17, 17, 56).astimezone())
+        _rec_at("2026-12-10T23:59:59+0530")
+        _rec_at("2026-12-11T00:00:00+0530")
+        d = report.build(7)
+    assert d["plain"]["messages_checked"] == 1
+    assert d["by_day"] == {"2026-12-11": 1}
+
+
+def test_window_calendar_date_counts_for_1_7_30_and_zero(monkeypatch):
+    with _local_tz("IST-5:30"):
+        _freeze_now(monkeypatch, datetime(2026, 12, 17, 17, 56).astimezone())
+        assert report.build(1)["since"] == "2026-12-17"
+        assert report.build(7)["since"] == "2026-12-11"
+        assert report.build(30)["since"] == "2026-11-18"
+        assert report.build(0)["since"] == "2026-12-17"
+
+
+def test_by_day_histogram_spans_seven_whole_dates_without_partial_first_bar(monkeypatch):
+    with _local_tz("IST-5:30"):
+        _freeze_now(monkeypatch, datetime(2026, 12, 17, 17, 56).astimezone())
+        for ts in (
+            "2026-12-10T22:00:00+0530",
+            "2026-12-11T00:30:00+0530",
+            "2026-12-11T09:00:00+0530",
+            "2026-12-17T10:00:00+0530",
+        ):
+            _rec_at(ts)
+        d = report.build(7)
+    assert d["by_day"]["2026-12-11"] == 2
+    assert "2026-12-10" not in d["by_day"]
+    assert d["by_day"] == {"2026-12-11": 2, "2026-12-17": 1}
+
+
+def test_dst_spring_forward_does_not_leak_previous_day_receipt(monkeypatch):
+    with _local_tz("EST5EDT,M3.2.0,M11.1.0"):
+        _rec_at("2026-03-03T23:30:00-0500")
+        _rec_at("2026-03-07T23:30:00-0500")
+        _freeze_now(monkeypatch, datetime(2026, 3, 10, 17, 56).astimezone())
+        d7 = report.build(7)
+        assert d7["since"] == "2026-03-04"
+        assert "2026-03-03" not in d7["by_day"]
+        assert d7["by_day"] == {"2026-03-07": 1}
+
+        _freeze_now(monkeypatch, datetime(2026, 3, 8, 17, 56).astimezone())
+        d1 = report.build(1)
+        assert d1["since"] == "2026-03-08"
+        assert d1["plain"]["messages_checked"] == 0
+
+
+def test_dst_fall_back_includes_first_hour_of_start_date(monkeypatch):
+    with _local_tz("EST5EDT,M3.2.0,M11.1.0"):
+        _rec_at("2026-10-28T00:30:00-0400")
+        _rec_at("2026-11-01T00:30:00-0400")
+        _freeze_now(monkeypatch, datetime(2026, 11, 3, 17, 56).astimezone())
+        d7 = report.build(7)
+        assert d7["since"] == "2026-10-28"
+        assert d7["by_day"] == {"2026-10-28": 1, "2026-11-01": 1}
+        assert d7["plain"]["messages_checked"] == 2
+
+        _freeze_now(monkeypatch, datetime(2026, 11, 1, 17, 56).astimezone())
+        d1 = report.build(1)
+        assert d1["since"] == "2026-11-01"
+        assert d1["plain"]["messages_checked"] == 1
+
+
+def test_non_integer_timezone_offset_and_utc_receipt_boundary(monkeypatch):
+    with _local_tz("IST-5:30"):
+        _freeze_now(monkeypatch, datetime(2026, 12, 17, 17, 56).astimezone())
+        _rec_at("2026-12-10T18:29:59+0000")
+        _rec_at("2026-12-10T18:30:00+0000")
+        d = report.build(7)
+    assert d["since"] == "2026-12-11"
+    assert d["plain"]["messages_checked"] == 1
+
+
+def test_renderers_and_exports_reflect_midnight_window(monkeypatch):
+    with _local_tz("IST-5:30"):
+        _freeze_now(monkeypatch, datetime(2026, 12, 17, 17, 56).astimezone())
+        _rec_at("2026-12-10T23:00:00+0530")
+        _rec_at("2026-12-11T09:00:00+0530")
+        _rec_at("2026-12-17T10:00:00+0530")
+        d = report.build(7)
+
+    text = report.render_text(d)
+    html_out = report.render_html(d)
+    raw_json = json.loads(report.to_json(d))
+    exp_json = json.loads(report.to_export_json(d))
+    csv_out = report.to_csv(d)
+    shared_out = report.share(d)
+    expected_range = report.period_range(d)
+
+    assert "Last 7 days (since 2026-12-11)" in text
+    assert expected_range in html_out
+    assert raw_json["since"] == "2026-12-11" and raw_json["plain"]["messages_checked"] == 2
+    assert exp_json["period"]["from"] == "2026-12-11"
+    assert exp_json["period"]["shown_as"] == expected_range
+    assert exp_json["summary"]["messages_checked"] == 2
+    assert expected_range in csv_out and "AI messages checked,2" in csv_out
+    assert shared_out["since"] == "2026-12-11" and shared_out["requests"] == 2
