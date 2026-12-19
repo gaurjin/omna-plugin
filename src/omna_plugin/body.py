@@ -88,6 +88,13 @@ def _looks_like_text(value) -> bool:
 _MSG, _DATA, _TOOLDEF = "msg", "data", "tooldef"
 # A field whose NAME says its value is a credential (finding 4).
 _CRED_KEY = re.compile(r"(?i)(?:passw(?:or)?d|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credential|auth)")
+# A field named for a phone number: "phone", "mobile_number", "tel",
+# "contactPhone", "whatsapp". Not "phone_type", "phone_verified" (eval set
+# 2026-12-19: {"phone": "020 7946 0958"} went out, because a value is masked
+# on its own and a local number needs a phone word next to it).
+_PHONE_KEY = re.compile(r"(?i)(?:phone|mobile|^tel$|^tel[_-]|telephone|^cell|fax|whatsapp)")
+_NOT_PHONE_KEY = re.compile(r"(?i)(?:type|verified|status|brand|model|count|code|id$|_id\b|ext)")
+_PHONE_SHAPE = re.compile(r"^\+?[0-9 ().\-]{7,24}$")
 _TOOLDEF_KEYS = frozenset({"tools", "functions", "mcp_servers"})
 # A request's output schema: names, types and "strict" stay, its descriptions,
 # enum values, defaults and examples are masked (found by /security-review).
@@ -809,6 +816,16 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
             with (smart_models.rules_only() if _in_tool else contextlib.nullcontext()):
                 r2 = mask_text(f"{key}={s}", only)
             head = f"{key}="
+            if r2.masked.startswith(head) and r2.masked[len(head):] != s:
+                r, masked = r2, r2.masked[len(head):]   # never edit r2: the engine caches it
+        elif (r.masked == s and key and _PHONE_KEY.search(key) and not _NOT_PHONE_KEY.search(key)
+              and _PHONE_SHAPE.match(s) and 7 <= sum(ch.isdigit() for ch in s) <= 15):
+            # {"phone": "020 7946 0958"}: the field's name is the phone word the
+            # engine needs for a local number. Ask again with "phone: " before
+            # it, the same way as a password above, and keep the value.
+            with (smart_models.rules_only() if _in_tool else contextlib.nullcontext()):
+                r2 = mask_text(f"phone: {s}", only)
+            head = "phone: "
             if r2.masked.startswith(head) and r2.masked[len(head):] != s:
                 r, masked = r2, r2.masked[len(head):]   # never edit r2: the engine caches it
         labels.extend(r.labels)
