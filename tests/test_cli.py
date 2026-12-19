@@ -984,7 +984,7 @@ def test_phone_off_then_on_again_masks_phones_and_keeps_secrets_masked(home):
     from omna_plugin import config
 
     phone = "415-555-0134"
-    secret = "ghp_" + "fgYFNmLOZlhOWtmhi0EwWcTCEsLvKQdOrH3k"      # a fake GitHub token
+    secret = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5"      # a fake GitHub token
     text = f"Call {phone} and use token {secret}"
 
     def masked() -> str:
