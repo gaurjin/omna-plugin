@@ -562,7 +562,13 @@ _APP_NOTES = (
     "<system-reminder>\nCodebase and user instructions are shown below",
     "<system-reminder>\nAs you answer the user's questions, you can use the following context",
     "<system-reminder>\nAttribution for git commits",
+    "<system-reminder>\nAuto-memory is shown below.\n\nContents of ",
 )
+# A sub-folder CLAUDE.md (or CLAUDE.local.md, .claude/rules/*.md), sent after
+# the agent reads a file in that folder (recorded 2026-12-19, Claude Code
+# 2.1.353). Owner 2026-12-14: instruction files are never masked.
+_SUB_FOLDER_INSTRUCTIONS = re.compile(
+    r"<system-reminder>\nContents of [^\n]*[/\\](?:CLAUDE(?:\.local)?\.md|\.claude[/\\]rules[/\\][^\n/\\]+\.md):\n\n")
 _NOTE_END = "</system-reminder>"
 # Codex's own note at the start of a chat (recorded live 2026-11-16, Codex
 # 0.169): the work folder, the shell, today's date, the time zone — today's
@@ -584,7 +590,7 @@ def _is_app_note(text) -> bool:
         return False
     if text.startswith(_CODEX_NOTE[0]):
         close = _CODEX_NOTE[1]
-    elif text.startswith(_APP_NOTES):
+    elif text.startswith(_APP_NOTES) or _SUB_FOLDER_INSTRUCTIONS.match(text):
         close = _NOTE_END
     else:
         return False
