@@ -72,3 +72,61 @@ def test_on_linux_the_welcome_does_not_talk_about_a_mac_or_apps_it_cannot_cover(
 def test_on_a_mac_the_welcome_says_why_the_password_is_asked(tmp_path):
     out = _run_installer(tmp_path, "Darwin")
     assert "Mac will ask for your password" in out and "desktop AI apps" in out
+
+
+# Row 37 (1.18 review): the install screen hid what `omna init` prints. These are
+# the real lines `omna init` prints on its short screen (cli.cmd_init).
+INIT_OK = """omna: Omna needs your Mac password once, to set up your Mac (`omna init --details` shows exactly what it runs).
+      ✓ Claude Code   ✓ Mac apps   ·  Chrome: quit and reopen it once
+      The O icon in the menu bar shows what Omna hides.
+      To remove Omna, type `omna uninstall` — not dragging the app to the Trash.
+      Restart your open Claude Code windows (`claude --resume` keeps the chat): they don't know Omna's new certificate yet.
+      Mac: WARNING — VS Code was NOT fully wired (settings.json unreadable); its AI chat may not be masked.
+Omna is active. Everything you send to an AI from this Mac is masked. `omna status` any time."""
+
+INIT_NO_TERMINAL = """sudo: a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper
+sudo: a password is required
+omna: Omna needs your Mac password once, to set up your Mac (`omna init --details` shows exactly what it runs).
+omna: the Mac password step did not run (it needs the Terminal app). Omna stays as it was set up before.
+      Open the Terminal app, run `omna init`, and type your Mac password when asked."""
+
+
+def _install_with_init_saying(tmp_path, init_out: str, init_rc: int):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (tmp_path / "init.txt").write_text(init_out + "\n")
+    for name in ("curl",):
+        (bin_dir / name).write_text("#!/bin/sh\nexit 0\n")
+    (bin_dir / "uv").write_text("#!/bin/sh\necho ' + omna-plugin==1.18'\necho 'Installed 1 executable: omna'\n")
+    (bin_dir / "omna").write_text(f'#!/bin/sh\nif [ "$1" = init ]; then cat "{tmp_path}/init.txt"; exit {init_rc}; fi\nexit 0\n')
+    (bin_dir / "uname").write_text("#!/bin/sh\necho Darwin\n")
+    for p in bin_dir.iterdir():
+        p.chmod(0o755)
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path)}
+    r = subprocess.run(["sh", str(SCRIPT)], env=env, capture_output=True, text=True)
+    return r.returncode, r.stdout + r.stderr
+
+
+def test_the_install_screen_shows_what_init_asks_the_person_to_do(tmp_path):
+    rc, screen = _install_with_init_saying(tmp_path, INIT_OK, 0)
+    assert rc == 0 and "Omna is ON" in screen
+    assert "Restart your open Claude Code windows" in screen
+    assert "Chrome: quit and reopen it once" in screen
+    assert "VS Code was NOT fully wired" in screen
+    assert "Installed 1 executable" not in screen          # the technical lines stay in the log
+
+
+def test_without_a_terminal_one_clear_line_says_open_terminal_and_run_omna_init(tmp_path):
+    rc, screen = _install_with_init_saying(tmp_path, INIT_NO_TERMINAL, 1)
+    assert rc == 1 and "Omna is ON" not in screen
+    assert screen.count("Open the Terminal app, run `omna init`") == 1
+    assert "nothing is masked" not in screen
+    assert "Run the install line again" not in screen      # it would fail again in the same shell
+    assert "omna-plugin==" not in screen and "sudo:" not in screen
+    assert "a terminal is required" in (tmp_path / ".omna" / "install.log").read_text()   # kept for us
+    assert not (tmp_path / ".omna" / "init.out").exists()
+
+
+def test_an_init_crash_still_shows_the_log(tmp_path):
+    rc, screen = _install_with_init_saying(tmp_path, "Traceback (most recent call last):\nOSError: boom", 1)
+    assert rc == 1 and "setup did not finish" in screen and "OSError: boom" in screen

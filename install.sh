@@ -68,7 +68,20 @@ main() {
       echo "Your Mac will ask for your password once, so Omna can check what this Mac sends to AI apps."
     fi
     echo "(The exact steps are written to $LOG.)"
-    omna init >>"$LOG" 2>&1 || fail "setup did not finish (the password step may have been cancelled)"
+    INIT_OUT="$HOME/.omna/init.out"
+    if omna init >"$INIT_OUT" 2>&1; then INIT_RC=0; else INIT_RC=1; fi
+    cat "$INIT_OUT" >>"$LOG"
+    # Row 37: what `omna init` asks the person to do (restart Claude Code,
+    # reopen Chrome, open Terminal) and its warnings stay on the screen.
+    SAY=$(grep -E 'WARNING|NOT |Restart your|reopen|Terminal' "$INIT_OUT" || true)
+    rm -f "$INIT_OUT"
+    if [ "$INIT_RC" != 0 ]; then
+      [ -n "$SAY" ] || fail "setup did not finish"
+      echo "$SAY" >&2
+      echo "If that does not help, write to us at omna.dev/feedback." >&2
+      exit 1
+    fi
+    [ -z "$SAY" ] || echo "$SAY"
     omna ensure >>"$LOG" 2>&1 || true
   fi
   echo

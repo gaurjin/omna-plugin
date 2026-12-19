@@ -1631,7 +1631,13 @@ def cmd_init(a) -> int:
             # #50: no terminal for the password, wrong password, or cancelled.
             # Nothing was installed, so nothing on this Mac is masked yet —
             # Claude Code included, since it goes through the same Mac-wide door.
-            print("omna: NOT finished — the Mac password step did not complete, so nothing is masked yet.")
+            route = _mac_apps_route()
+            if route and route[1]:
+                # Row 37: set up before (an AI agent re-ran the install line): still on.
+                print("omna: the Mac password step did not run (it needs the Terminal app). "
+                      "Omna stays as it was set up before.")
+            else:
+                print("omna: NOT finished — the Mac password step did not complete, so nothing is masked yet.")
             print("      Open the Terminal app, run `omna init`, and type your Mac password when asked.")
             return 1
         say("      Mac: system proxy + certificate installed — every AI app on this Mac is masked, not just Claude Code.")
