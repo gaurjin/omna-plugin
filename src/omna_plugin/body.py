@@ -383,6 +383,9 @@ _in_call_results: contextvars.ContextVar[bool] = contextvars.ContextVar("omna_in
 _typed: contextvars.ContextVar[bool] = contextvars.ContextVar("omna_typed", default=False)
 # True inside a tool_result block: what a tool handed back to the AI.
 _in_tool_result: contextvars.ContextVar[bool] = contextvars.ContextVar("omna_in_tool_result", default=False)
+# True inside the AI's own earlier reply that the app sends back (Claude Code
+# resends the whole chat): where Restore on reply put real values (row 35).
+_in_reply: contextvars.ContextVar[bool] = contextvars.ContextVar("omna_in_reply", default=False)
 # Claude Code's Read tool: "     1\tline" (older builds "     1\u2192line").
 _READ_LINE = re.compile(r" *(\d+)(?:\t|\u2192)")
 
@@ -479,9 +482,12 @@ def _walk(obj, visit, mode: str = _MSG, key: str | None = None, depth: int = 0, 
         elif here or role in ("assistant", "system", "tool", "developer") or obj.get("type") == "tool_result":
             t_tok = _typed.set(False)
         r_tok = _in_tool_result.set(True) if obj.get("type") == "tool_result" else None
+        a_tok = _in_reply.set(role in ("assistant", "model")) if role is not None else None
         try:
             return _walk_dict(obj, out, visit, mode, key, depth, here, media, person)
         finally:
+            if a_tok is not None:
+                _in_reply.reset(a_tok)
             if t_tok is not None:
                 _typed.reset(t_tok)
             if r_tok is not None:
@@ -805,8 +811,14 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
             with smart_models.rules_only():
                 r = _merged(k, session.mask_text(k.masked, style=style, only=only))
         else:
+            # Row 35: a value Omna put back into the AI's earlier reply may have
+            # lost the keyword it was caught by ("password: ..."), so the rules
+            # alone would let it through: its stand-in first, as in tool calls.
+            k = session.mask_known(s, style=style) if _in_reply.get() and live_policy().restore_browser else MaskResult(s)
             with engine_learn_names(_typed.get() or _in_person_text.get()):
-                r = mask_text(s, only)
+                r = mask_text(k.masked, only)
+            if k.labels:
+                r = _merged(k, r)
         masked = r.masked
         if r.masked == s and key and _CRED_KEY.search(key) and s and not any(ch.isspace() for ch in s):
             # {"password": "S3cure-Horse-Battery-99"}: each value is masked on
