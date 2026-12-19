@@ -20,6 +20,7 @@ import hashlib
 import re
 
 from . import office, receipts, sites
+from .policy import live_policy
 from . import ruleset as ruleset_file
 from . import smart as smart_models
 from .engine import TOKEN_RE, MaskingSession, MaskResult, sending_site
@@ -790,7 +791,10 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
             # values — the tiebreaker case: fast masking, never smart. Values
             # Omna put back into it (a name only smart masking knew) get their
             # stand-ins again first.
-            k = session.mask_known(s, style=style)
+            # Only with Restore on reply ON can a real value be in it: with it
+            # off (the default) Omna puts nothing back, so a word there is the
+            # agent's own and a false alarm must not spread into it.
+            k = session.mask_known(s, style=style) if live_policy().restore_browser else MaskResult(s)
             with smart_models.rules_only():
                 r = _merged(k, session.mask_text(k.masked, style=style, only=only))
         else:

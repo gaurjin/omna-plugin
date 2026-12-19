@@ -144,9 +144,17 @@ def test_agent_command_gets_fast_masking_only(home, monkeypatch):
     assert "maria@acme.com" not in str(out)              # a rule catch still counts
 
 
+def _restore_on():
+    from omna_plugin.policy import Policy
+    pol = Policy.load()
+    pol.restore_browser = True
+    pol.save()
+
+
 def test_value_omna_put_back_gets_its_stand_in_again(home, monkeypatch):
     from omna_plugin.body import mask_body
     _fake_model(monkeypatch)
+    _restore_on()   # only then can Omna have put a real value back
     s = engine.MaskingSession()
     first = s.mask_text("Write to Maria Lopez today").masked          # Omna learns the value
     tok = first.split("to ", 1)[1].split(" today")[0]
@@ -156,6 +164,18 @@ def test_value_omna_put_back_gets_its_stand_in_again(home, monkeypatch):
     out, counts, _l = mask_body(s, req)
     assert out["messages"][1]["content"][0]["input"]["content"] == f"Dear {tok},\nthanks"
     assert counts.get("PERSON") == 1
+
+
+def test_restore_off_a_learned_word_does_not_spread_into_agent_commands(home):
+    # A docker-compose file teaches "postgres" as a password
+    # (a false alarm); with Restore on reply OFF (the default) Omna put
+    # nothing back, so "psql -U postgres" is the agent's own and stays.
+    from omna_plugin.body import mask_body
+    s = engine.MaskingSession()
+    s.mask_text("POSTGRES_PASSWORD: postgres")
+    req = _req({"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "psql -U postgres -h db"}})
+    out, _c, _l = mask_body(s, req)
+    assert out["messages"][1]["content"][0]["input"]["command"] == "psql -U postgres -h db"
 
 
 def test_tool_results_keep_full_masking(home, monkeypatch):
