@@ -179,13 +179,18 @@ def learn_names(on: bool):
         LEARN_NAMES.reset(tok)
 
 
+def _put_back_note():
+    return config.home() / "put_back"
+
+
 class MaskingSession:
     """One engine + registries. Safe to share across requests in one process."""
 
     def __init__(self, smart: bool = False, restore_secrets: bool = True):
         self.smart = smart
         self.restore_secrets = restore_secrets
-        self.put_back = False   # a real value went back to the agent (see lookup)
+        # A real value went back to the agent (see lookup); kept across restarts.
+        self.put_back = _put_back_note().exists()
         self._lock = threading.Lock()
         self._cache: OrderedDict[str, MaskResult] = OrderedDict()
         self.cache_hits = 0
@@ -1208,8 +1213,13 @@ class MaskingSession:
         if v is not None:
             # Every restore path asks here: a real value has gone back to the
             # agent, so its copy of the chat can carry it out again later,
-            # even after Restore on reply is turned off.
-            self.put_back = True
+            # even after Restore on reply is turned off, and after a restart.
+            if not self.put_back:
+                self.put_back = True
+                try:
+                    _put_back_note().touch(mode=0o600)
+                except OSError:
+                    pass
         return v
 
     def _pattern(self) -> re.Pattern:

@@ -980,6 +980,8 @@ def today_counts() -> tuple[int, int, int]:
 
 
 CHROME_SEND_WINDOW_S = 20
+# A file is attached, then the person types: its send can come minutes later.
+CHROME_FILE_TO_SEND_S = 900
 
 
 def _chrome_sends_not_seen(todays: list[dict]) -> int:
@@ -1012,7 +1014,7 @@ def chrome_messages(todays: list[dict]) -> list[dict]:
             continue
         t, times = at(r), sent.get(str(r.get("host") or ""), [])
         i = bisect.bisect_left(times, (t or 0) - 2)
-        if t is not None and (i == len(times) or times[i] > t + CHROME_SEND_WINDOW_S):
+        if t is not None and (i == len(times) or times[i] > t + CHROME_FILE_TO_SEND_S):
             lone.append(r)
     return chrome_sends_not_seen(todays) + lone
 

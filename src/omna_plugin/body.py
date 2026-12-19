@@ -97,13 +97,22 @@ _CRED_KEY = re.compile(r"(?i)(?:passw(?:or)?d|pwd|secret|token|api[_-]?key|apike
 # "smartphone", "cellular", "mobileVersion". "mobile" and "cell" only as the
 # last part or before "number"/"no"/"phone": "user_mobile", "cellNumber".
 _PHONE_WORDS = frozenset({"phone", "phones", "telephone", "tel", "fax", "cellphone", "phonenumber"})
-_NOT_PHONE_KEY = re.compile(r"(?i)(?:type|verified|status|brand|model|count|code|id$|_id\b|ext)")
+_NOT_PHONE_WORDS = frozenset({"type", "verified", "status", "brand", "model", "count", "code", "id", "ext"})
 # No dots: a version ("17.2.1.1234") or a decimal ("1.000000") is never a phone.
 _PHONE_SHAPE = re.compile(r"^\+?[0-9 ()\-]{7,24}$")
 
 
+def _key_words(key: str) -> list[str]:
+    return [x.lower() for x in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+", key)]
+
+
+def _not_phone_key(key: str) -> bool:
+    # Whole word parts (code review 1.19): "accountPhone" holds "count", "contextPhone" "ext".
+    return any(x in _NOT_PHONE_WORDS for x in _key_words(key))
+
+
 def _phone_key(key: str) -> bool:
-    w = [x.lower() for x in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+", key)]
+    w = _key_words(key)
     return "whatsapp" in key.lower() or any(
         x in _PHONE_WORDS or (x in ("mobile", "cell") and w[i + 1:i + 2] in ([], ["number"], ["no"], ["phone"]))
         for i, x in enumerate(w))
@@ -857,7 +866,7 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
             head = f"{key}="
             if r2.masked.startswith(head) and r2.masked[len(head):] != s:
                 r, masked = r2, r2.masked[len(head):]   # never edit r2: the engine caches it
-        elif (r.masked == s and key and _phone_key(key) and not _NOT_PHONE_KEY.search(key)
+        elif (r.masked == s and key and _phone_key(key) and not _not_phone_key(key)
               and _PHONE_SHAPE.match(s) and 7 <= sum(ch.isdigit() for ch in s) <= 15):
             # {"phone": "020 7946 0958"}: the field's name is the phone word the
             # engine needs for a local number. Ask again with "phone: " before
