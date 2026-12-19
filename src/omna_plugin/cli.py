@@ -972,7 +972,38 @@ CHROME_SEND_WINDOW_S = 20
 
 
 def _chrome_sends_not_seen(todays: list[dict]) -> int:
-    return len(chrome_sends_not_seen(todays))
+    return len(chrome_messages(todays))
+
+
+def chrome_messages(todays: list[dict]) -> list[dict]:
+    """The Omna for Chrome records that each are one message: a "sent" the
+    door did not see, and a file sent with no "sent" record of its own (owner
+    item 58). Its Hide, file and Send as-is records around a send are part of
+    that send (one message used to count 2 to 3 times). `omna status`,
+    the menu bar and the report all count with this."""
+    from datetime import datetime
+
+    def at(r):
+        try:
+            return datetime.strptime(str(r.get("ts")), "%Y-%m-%dT%H:%M:%S%z").timestamp()
+        except ValueError:
+            return None
+
+    sent: dict[str, list[float]] = {}
+    for r in todays:
+        if r.get("door") == "chrome" and r.get("kind") == "sent" and (t := at(r)) is not None:
+            sent.setdefault(str(r.get("host") or ""), []).append(t)
+    for v in sent.values():
+        v.sort()
+    lone = []
+    for r in todays:
+        if r.get("door") != "chrome" or r.get("kind") not in ("file", "picture", "not_read"):
+            continue
+        t, times = at(r), sent.get(str(r.get("host") or ""), [])
+        i = bisect.bisect_left(times, (t or 0) - 2)
+        if t is not None and (i == len(times) or times[i] > t + CHROME_SEND_WINDOW_S):
+            lone.append(r)
+    return chrome_sends_not_seen(todays) + lone
 
 
 def chrome_sends_not_seen(todays: list[dict]) -> list[dict]:
@@ -1045,7 +1076,19 @@ def _is_message(r: dict) -> bool:
     empty = r.get("bytes_in", 1) == 0 and r.get("status") != 101
     if note == "tls-refused" or note.startswith("passthrough-") or empty:
         return False
-    return not _BACKGROUND.search(str(r.get("route", "")).split("?", 1)[0])
+    route = str(r.get("route", "")).split("?", 1)[0]
+    host = str(r.get("upstream") or r.get("host") or "")
+    from . import sites
+    # A site whose send address is known: only a send there is a message, not
+    # its own calls (claude.ai ListRecents, Gemini batchexecute).
+    s = sites._site(host) if route else None        # an old record with no address: counted as before
+    if s is not None and not s.api and s.sends:
+        return sites.sends(host, route) or sites.form_field(host, route) is not None
+    # The Claude app's own calls on the API host (/api/…, privacy checks) are
+    # not messages; the conversation goes to /v1/messages.
+    if route and sites.on(host, "api.anthropic.com") and not route.startswith("/v1/messages"):
+        return False
+    return not _BACKGROUND.search(route)
 
 
 def cmd_status(a) -> int:

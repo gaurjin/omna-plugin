@@ -733,9 +733,8 @@ def plain(recs: list[dict], chain: tuple) -> dict:
     A message is counted by the SAME rule as `omna status` and the menu bar
     (cli._is_message: no background pings, no empty or refused requests; an
     Omna for Chrome send only when the door did not see it already)."""
-    from .cli import CHROME_SEND_WINDOW_S, _is_message, chrome_sends_not_seen
-    chrome_sends = {id(r) for r in chrome_sends_not_seen(recs)}
-    chrome_last: dict[str, float] = {}       # site → when its last Hide / Send as-is record was made
+    from .cli import _is_message, chrome_messages
+    chrome_sends = {id(r) for r in chrome_messages(recs)}
     seen: set[str] = set()
     kinds: dict[str, dict] = {}
     tools: dict[tuple, dict] = {}
@@ -754,8 +753,7 @@ def plain(recs: list[dict], chain: tuple) -> dict:
             continue
         row = tools.setdefault((tool, how), {"tool": tool, "checked_by": how, "messages": 0, "fields_masked": 0,
                                              "uploads_protected": 0, "sent_as_is": 0})
-        is_msg = _chrome_message(r, chrome_sends, chrome_last, CHROME_SEND_WINDOW_S) if r.get("door") == "chrome" \
-            else _is_message(r)
+        is_msg = id(r) in chrome_sends if r.get("door") == "chrome" else _is_message(r)
         if is_msg:
             row["messages"] += 1
         finds = [f for f in (r.get("finds") or []) if isinstance(f, dict)]
@@ -830,31 +828,6 @@ def plain(recs: list[dict], chain: tuple) -> dict:
         "connections_closed": [{"app": a, "count": n} for a, n in refused.most_common()],
         "blocked": blocked,
     }
-
-
-# Omna for Chrome's records that stand for one message to the AI (owner item 58,
-# 2026-12-09: a row with 9 details hidden and 0 messages): a send, a Hide, a
-# Send as-is, an upload it checked or could not read. Its "sent" note counts
-# unless the door already counted that send, or a Hide / Send as-is record of
-# the same site just before it already did.
-_CHROME_SENDS = frozenset({"typed", "sent_as_is"})
-_CHROME_UPLOADS = frozenset({"file", "picture", "not_read"})
-
-
-def _chrome_message(r: dict, not_seen: set, last: dict, window: int) -> bool:
-    kind, site = r.get("kind"), str(r.get("host") or r.get("site") or "")
-    t = _parse_ts(str(r.get("ts", "")))
-    when = t.timestamp() if t is not None else None
-    if kind in _CHROME_SENDS:
-        if when is not None:
-            last[site] = when
-        return True
-    if kind in _CHROME_UPLOADS:
-        return True
-    if kind == "sent" and id(r) in not_seen:
-        before = last.pop(site, None)
-        return not (before is not None and when is not None and 0 <= when - before <= window)
-    return False
 
 
 def _row_status(t: dict) -> str:

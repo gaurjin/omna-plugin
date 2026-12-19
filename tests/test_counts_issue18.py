@@ -36,7 +36,7 @@ def _chrome_sent(t):
 
 
 def _door_msg(t, app="Google Chrome"):
-    return {"door": "system", "app": app, "host": "claude.ai", "route": "/api/organizations/x/completion",
+    return {"door": "system", "app": app, "host": "claude.ai", "route": "/api/organizations/x/chat_conversations/y/completion",
             "status": 200, "bytes_in": 500, "finds": [], "ts": _ts(t)}
 
 
