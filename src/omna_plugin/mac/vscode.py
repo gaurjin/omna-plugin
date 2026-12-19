@@ -94,40 +94,51 @@ def init_proxy_setting(system_port: int = config.SYSTEM_PORT) -> dict:
 
 
 def revert_proxy_setting() -> dict:
-    """Undo exactly what ``init_proxy_setting`` did.
+    """Undo exactly what ``init_proxy_setting`` did: take out Omna's two keys
+    and keep everything else, including settings changed since install
+    (restoring the install-time copy lost them).
 
-    A pop-the-two-keys-and-redump would keep ``json.dumps``'s reformatting of
-    every OTHER key permanently, even after uninstall. Instead: if a backup
-    exists (the file already had content before we touched it), restore it
-    byte-for-byte — the exact original formatting back, not a reconstruction.
-    If there's no backup, ``init_proxy_setting`` created this file from
-    nothing (starting from ``{}``), so it contains only our two keys; delete
-    it outright rather than leave an empty shell behind."""
+    If nothing else changed, the backup goes back byte-for-byte, so the
+    person's original formatting returns. If Omna created the file and only
+    its two keys are left, the file is deleted. Otherwise the file is written
+    back without the two keys."""
     changes = {"proxy": False, "backup": False}
     path = settings_file()
     backup = path.with_name(path.name + ".omna-backup")
-    if backup.exists():
-        is_ours = True
-        if path.exists():
-            try:
-                is_ours = bool(json.loads(path.read_text()).get(MARK_KEY))
-            except ValueError:
-                is_ours = False  # can't tell — don't clobber someone's newer edit
-        if is_ours:
-            shutil.copyfile(backup, path)
-            changes["proxy"] = True
-        backup.unlink()
-        changes["backup"] = True
-        return changes
     if not path.exists():
+        if backup.exists():
+            backup.unlink()
+            changes["backup"] = True
         return changes
     try:
         data = json.loads(path.read_text())
     except ValueError:
+        # shortcut: comments added after install leave the file and backup as they are; a text edit if anyone hits it.
         return changes
-    if data.get(MARK_KEY):
+    if not isinstance(data, dict) or not data.get(MARK_KEY):
+        if backup.exists():
+            backup.unlink()
+            changes["backup"] = True
+        return changes
+    data.pop(MARK_KEY)
+    if str(data.get(PROXY_KEY, "")).startswith(f"http://{config.DEFAULT_HOST}:"):
+        data.pop(PROXY_KEY)
+    original = None
+    if backup.exists():
+        try:
+            original = json.loads(backup.read_text())
+        except ValueError:
+            pass
+    if backup.exists() and data == original:
+        shutil.copyfile(backup, path)
+    elif not data and not backup.exists():
         path.unlink()
-        changes["proxy"] = True
+    else:
+        path.write_text(json.dumps(data, indent=4) + "\n")
+    changes["proxy"] = True
+    if backup.exists():
+        backup.unlink()
+        changes["backup"] = True
     return changes
 
 

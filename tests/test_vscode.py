@@ -148,3 +148,49 @@ def test_disable_node_ca_trust_never_unsets_a_value_it_did_not_set(monkeypatch):
 
     assert not any(c[:2] == ("launchctl", "unsetenv") for c in calls)
     assert removed == [vscode.CA_ENV_LABEL]  # our own LaunchAgent is always removed regardless
+
+
+def test_revert_keeps_settings_changed_after_install(monkeypatch, tmp_path):
+    # Uninstall copied back the copy taken at install, so every
+    # VS Code setting changed since then was lost.
+    p = tmp_path / "settings.json"
+    p.write_text(json.dumps({"editor.fontSize": 14}))
+    monkeypatch.setattr(vscode, "settings_file", lambda: p)
+    vscode.init_proxy_setting(system_port=7799)
+    data = json.loads(p.read_text())
+    data["editor.fontSize"] = 18
+    data["files.autoSave"] = "afterDelay"
+    p.write_text(json.dumps(data, indent=4))
+
+    vscode.revert_proxy_setting()
+
+    assert json.loads(p.read_text()) == {"editor.fontSize": 18, "files.autoSave": "afterDelay"}
+    assert not p.with_name("settings.json.omna-backup").exists()
+
+
+def test_revert_keeps_a_file_omna_created_once_the_person_added_settings(monkeypatch, tmp_path):
+    # With no settings file before install, uninstall deleted the
+    # whole file, even the settings the person added later.
+    p = tmp_path / "settings.json"
+    monkeypatch.setattr(vscode, "settings_file", lambda: p)
+    vscode.init_proxy_setting(system_port=7799)
+    data = json.loads(p.read_text())
+    data["workbench.colorTheme"] = "Default Light"
+    p.write_text(json.dumps(data, indent=4))
+
+    vscode.revert_proxy_setting()
+
+    assert json.loads(p.read_text()) == {"workbench.colorTheme": "Default Light"}
+
+
+def test_revert_keeps_a_proxy_the_person_set_after_install(monkeypatch, tmp_path):
+    p = tmp_path / "settings.json"
+    monkeypatch.setattr(vscode, "settings_file", lambda: p)
+    vscode.init_proxy_setting(system_port=7799)
+    data = json.loads(p.read_text())
+    data["http.proxy"] = "http://someones-own-proxy.example.com:3128"
+    p.write_text(json.dumps(data, indent=4))
+
+    vscode.revert_proxy_setting()
+
+    assert json.loads(p.read_text()) == {"http.proxy": "http://someones-own-proxy.example.com:3128"}
