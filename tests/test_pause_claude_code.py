@@ -149,3 +149,33 @@ def test_the_persons_own_local_gateway_is_never_blanked():
     p.write_text(json.dumps({"env": {cc.ENV_KEY: "http://127.0.0.1:4000"}}))
     pause.begin("stop")
     assert _env() == {cc.ENV_KEY: "http://127.0.0.1:4000"}
+
+
+def _hook_starts_omna(monkeypatch) -> list:
+    """Run Claude Code's SessionStart hook (`omna ensure`) with Omna down; what it started."""
+    from omna_plugin import cli
+
+    started = []
+    monkeypatch.setattr(cli.sys, "platform", "linux")            # no Mac app to repair here
+    monkeypatch.setattr(cli, "_who_answers", lambda port: "nobody")
+    monkeypatch.setattr(cli, "_pair_chrome", lambda **k: None)
+    monkeypatch.setattr(cli, "_spawn", lambda *a: started.append("spawn"))
+    monkeypatch.setattr(cli, "_wait_healthy", lambda port, s: {"ok": True})
+    cli.main(["ensure"])
+    return started
+
+
+def test_after_quit_or_omna_stop_a_new_claude_code_chat_does_not_start_omna_again(monkeypatch):
+    """Row 38 (1.18 review): Quit / `omna stop` was undone by the next Claude Code chat."""
+    cc.init(cc.settings_file(), system=True)
+    pause.begin("stop")                                          # what Quit and `omna stop` write
+    assert _hook_starts_omna(monkeypatch) == []
+    assert pause.state()["by"] == "stop"                         # still off until the person starts it
+
+
+def test_a_chat_still_pointed_at_omna_after_a_stop_is_never_left_stranded(monkeypatch):
+    """If the stop could not blank Claude Code's settings, the new chat needs Omna: start it."""
+    cc.init(cc.settings_file(), system=True)
+    pause.begin("stop")
+    cc.resume_wiring()                                           # settings point at Omna again
+    assert _hook_starts_omna(monkeypatch) == ["spawn"]

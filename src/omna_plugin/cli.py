@@ -420,6 +420,11 @@ def write_claude_env_file() -> None:
         pass
 
 
+def _claude_code_points_at_omna() -> bool:
+    cc = claude_code.status(claude_code.settings_file("user"))
+    return cc["via_system"] or claude_code._ours_base(cc["base_url"])
+
+
 def cmd_ensure(a) -> int:
     # Used by the Claude Code SessionStart hook: must be quiet on success
     # (anything printed becomes context for the model).
@@ -447,6 +452,12 @@ def cmd_ensure(a) -> int:
         if who == "stranger":
             print(_stranger_message(a.port), file=sys.stderr)
             return 1
+        st = pause.state()
+        if st and st["by"] != "menubar" and not _claude_code_points_at_omna():
+            # Row 38: Quit / `omna stop` = off until the person starts it, like the
+            # menu bar's crash recovery. This chat goes straight to the AI (the stop
+            # blanked its settings); one still pointed at Omna is started for below.
+            return 0
         _pair_chrome(quiet=True)
         _spawn(a.port, _smart_wanted(a), _no_restore_secrets_wanted(a))
         healthy = _wait_healthy(a.port, 10)
@@ -1123,6 +1134,13 @@ def cmd_status(a) -> int:
             else:
                 out.append("  It will not turn back on by itself (Omna is not running).")
             out.append("  To turn it on now: omna start -d")
+        elif pause.masking_off():
+            # "Until resumed" (row 38): Omna keeps running and forwards as-is.
+            out += ["Omna is paused until you resume it — nothing is masked", "",
+                    "  What you type goes to AI exactly as you wrote it until then."]
+            if cc_on and not h:
+                out.append("  Claude Code will not work until it is back.")
+            out.append("  To turn it on: Resume in the menu bar, or omna start -d")
         elif st and st.get("until"):
             out += [f"Omna's pause ended at {at(st['until'])}, but it did not turn back on", "",
                     "  (Omna is not running, so nothing turned it on).",
@@ -1613,7 +1631,13 @@ def cmd_init(a) -> int:
             # #50: no terminal for the password, wrong password, or cancelled.
             # Nothing was installed, so nothing on this Mac is masked yet —
             # Claude Code included, since it goes through the same Mac-wide door.
-            print("omna: NOT finished — the Mac password step did not complete, so nothing is masked yet.")
+            route = _mac_apps_route()
+            if route and route[1]:
+                # Row 37: set up before (an AI agent re-ran the install line): still on.
+                print("omna: the Mac password step did not run (it needs the Terminal app). "
+                      "Omna stays as it was set up before.")
+            else:
+                print("omna: NOT finished — the Mac password step did not complete, so nothing is masked yet.")
             print("      Open the Terminal app, run `omna init`, and type your Mac password when asked.")
             return 1
         say("      Mac: system proxy + certificate installed — every AI app on this Mac is masked, not just Claude Code.")

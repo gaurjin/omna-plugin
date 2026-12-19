@@ -305,6 +305,20 @@ def test_init_never_claims_mac_apps_protected_when_the_password_step_failed(monk
     assert "omna init" in out          # tells the person how to finish
 
 
+def test_init_without_a_terminal_never_says_nothing_is_masked_when_omna_is_already_on(monkeypatch, capsys):
+    """Row 37 (1.18 review): an AI agent ran the install line on a Mac where Omna was on;
+    sudo had no terminal and init said "nothing is masked yet", which was false."""
+    monkeypatch.setattr("sys.platform", "darwin")
+    monkeypatch.setattr("omna_plugin.claude_code.init", lambda path, port=None, **k: {"backup": None})
+    monkeypatch.setattr("omna_plugin.mac.setup.apply", lambda api_port=None: {"sudo_rc": 1})
+    monkeypatch.setattr("omna_plugin.cli._mac_apps_route", lambda: ("Wi-Fi", True))   # set up before
+
+    assert main(["init"]) == 1
+    out, _ = capsys.readouterr()
+    assert "nothing is masked" not in out
+    assert "Open the Terminal app, run `omna init`" in out
+
+
 def test_init_no_system_skips_mac_setup_apply(monkeypatch, capsys):
     monkeypatch.setattr("sys.platform", "darwin")
     monkeypatch.setattr("omna_plugin.claude_code.init", lambda path, port=None, **k: {"backup": None})
