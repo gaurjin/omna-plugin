@@ -488,3 +488,83 @@ def test_verify_json_agrees_with_verify_after_a_reinstall(home, capsys, monkeypa
     assert main(["log", "--verify", "--json"]) == 0
     out, _ = capsys.readouterr()
     assert json.loads(out) == {"ok": True, "total": 2, "bad": []}
+
+
+# ------------------------------------------- omna log -n reads only the tail (#207)
+
+def test_log_tail_decrypts_only_the_lines_it_prints(home, receipt_keychain, monkeypatch):
+    """`omna log -n 5` read and decrypted the whole receipts file to print
+    its last 5 lines, so it got slower with every request ever handled."""
+    from omna_plugin import vault
+
+    for i in range(50):
+        receipts.append({"route": f"/v1/{i}", "masked": {"EMAIL": i}})
+    opened = []
+    real_open = vault.open_sealed
+    monkeypatch.setattr(vault, "open_sealed", lambda t, k: opened.append(1) or real_open(t, k))
+
+    rows = receipts.tail(5)
+    assert [r["route"] for r in rows] == [f"/v1/{i}" for i in range(45, 50)]
+    assert len(opened) == 5, f"{len(opened)} lines decrypted to print 5"
+
+    # A date window still has to open lines to know their dates, so the
+    # last n in the window is still exactly that.
+    opened.clear()
+    rows = receipts.tail(2, since=date(2000, 1, 1))
+    assert [r["route"] for r in rows] == ["/v1/48", "/v1/49"]
+
+
+def test_log_tail_ignores_a_corrupt_line_before_the_tail(home):
+    # The damaged line is not among the last 3, so printing them must not
+    # trip over it — but the chain check still reports it: verify() reads
+    # the file whole, exactly as before.
+    path = home / "receipts.jsonl"
+    lines = ["this line is not a receipt"]
+    lines += [json.dumps({"route": f"/v1/{i}"}) for i in range(10)]
+    path.write_text("\n".join(lines) + "\n")
+
+    assert [r["route"] for r in receipts.tail(3)] == ["/v1/7", "/v1/8", "/v1/9"]
+    ok, n, msg = receipts.verify()
+    assert not ok and n == 1 and "not valid JSON" in msg
+
+
+def test_log_tail_still_surfaces_a_corrupt_line_inside_the_tail(home):
+    path = home / "receipts.jsonl"
+    path.write_text(json.dumps({"route": "/v1/ok"}) + "\nnot a receipt\n"
+                    + json.dumps({"route": "/v1/last"}) + "\n")
+    rows = receipts.tail(3)
+    assert rows[0]["route"] == "/v1/ok"
+    assert rows[1] == {"_corrupt": "not a receipt"}
+    assert rows[2]["route"] == "/v1/last"
+
+
+def test_log_tail_edge_cases(home):
+    # No file yet, then an empty one.
+    assert receipts.tail(20) == []
+    path = home / "receipts.jsonl"
+    path.write_text("")
+    assert receipts.tail(20) == []
+
+    # Blank lines are not receipts and do not count towards n; the last
+    # line needs no trailing newline.
+    path.write_text("\n" + json.dumps({"route": "/a"}) + "\n\n   \n"
+                    + json.dumps({"route": "/b"}) + "\n\n\n")
+    assert [r["route"] for r in receipts.tail(1)] == ["/b"]
+    path.write_text(json.dumps({"route": "/a"}) + "\n" + json.dumps({"route": "/b"}))
+    assert [r["route"] for r in receipts.tail(1)] == ["/b"]
+
+    # Asking for more than there are gives everything; n=0 still means all.
+    assert [r["route"] for r in receipts.tail(100)] == ["/a", "/b"]
+    assert [r["route"] for r in receipts.tail(0)] == ["/a", "/b"]
+
+
+def test_log_tail_reads_a_line_longer_than_the_first_window(home):
+    # One receipt can be far bigger than the first window read from the
+    # end (many finds, many fingerprints); the window must grow to fit it
+    # rather than hand back a line cut in half.
+    path = home / "receipts.jsonl"
+    big = {"route": "/big", "note": "x" * (receipts._TAIL_BYTES * 3)}
+    path.write_text(json.dumps({"route": "/small"}) + "\n" + json.dumps(big) + "\n")
+    rows = receipts.tail(1)
+    assert rows[0]["route"] == "/big" and len(rows[0]["note"]) == receipts._TAIL_BYTES * 3
+    assert [r["route"] for r in receipts.tail(2)] == ["/small", "/big"]
