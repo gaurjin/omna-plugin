@@ -9,7 +9,7 @@ GitHub's shape, and `example-model` is not a model.
 
 ## The request
 
-The body below is not valid JSON (it stops after the opening brace) and it carries a fake key. A
+The body below is not valid JSON (it is cut off in the middle of the message, before the closing quote and brackets) and it carries a fake key. A
 truncated tool call from an agent can look like this.
 
 ```sh
