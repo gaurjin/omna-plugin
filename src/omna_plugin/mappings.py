@@ -27,6 +27,7 @@ import json
 import re
 import time
 from collections import defaultdict
+from datetime import datetime
 
 from . import receipts, report, ruleset
 from . import smart as smart_models
@@ -36,26 +37,55 @@ _CACHE_TTL_SECONDS = 2.0
 _cache: dict = {"at": 0.0, "rows": None}
 
 
-def _usage_by_label() -> dict[str, dict]:
-    """Scan receipts once: per label, how many requests carried it, the ISO
-    timestamp of the last one, which providers, which apps. A receipt only
-    ever holds the label ("EMAIL_3"), never a real value — same guarantee
-    `report.py` already relies on, reused here rather than re-derived."""
-    out: dict[str, dict] = defaultdict(lambda: {"times": 0, "last": "", "upstreams": set(), "apps": set()})
+def _when(ts: str) -> float | None:
+    """A receipt or registry time ("2026-12-15T10:00:00+0000") as seconds,
+    or None when it can't be read. Compared as times, not as text, so two
+    different UTC offsets (summer and winter time) still order correctly."""
+    try:
+        return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%S%z").timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def _usage_by_label() -> dict[str, list[tuple[float | None, str, str | None, str | None]]]:
+    """Scan receipts once: per label, every request that carried it, as
+    (time, ISO timestamp, provider, app). A receipt only ever holds the
+    label ("EMAIL_3"), never a real value — same guarantee `report.py`
+    already relies on, reused here rather than re-derived."""
+    out: dict[str, list] = defaultdict(list)
     for rec in receipts.tail(0):
         ts = str(rec.get("ts") or "")
+        when = _when(ts)
         for label in rec.get("tokens") or []:
-            u = out[label]
-            u["times"] += 1
-            if ts > u["last"]:
-                u["last"] = ts
-            up = rec.get("upstream")
-            if up:
-                u["upstreams"].add(up)
-            app = rec.get("app")
-            if app:
-                u["apps"].add(app)
+            out[label].append((when, ts, rec.get("upstream"), rec.get("app")))
     return out
+
+
+def _usage_since(uses: list, created: str | None) -> dict:
+    """Times sent, last sent, providers and apps for ONE mapping.
+
+    Stand-in numbers start again from 1 after each restart (owner, open item
+    1), so "EMAIL_3" in an older receipt was a different value. Only receipts
+    from when this mapping was made onward count; the 70–219 "Times sent"
+    for a value sent once came from counting every older EMAIL_3 too. A row
+    with no creation time (saved before rows kept one) counts them all, as
+    before.
+    """
+    start = _when(created) if created else None
+    times, last = 0, ""
+    ups: set = set()
+    apps: set = set()
+    for when, ts, up, app in uses:
+        if start is not None and (when is None or when < start):
+            continue
+        times += 1
+        if ts > last:
+            last = ts
+        if up:
+            ups.add(up)
+        if app:
+            apps.add(app)
+    return {"times": times, "last": last, "upstreams": ups, "apps": apps}
 
 
 def _entity_of(value: str) -> str | None:
@@ -94,7 +124,7 @@ def _rows(session: MaskingSession) -> list[dict]:
     usage = _usage_by_label()
     rows = []
     for r in session.registry_rows():
-        u = usage.get(r["label"], {"times": 0, "last": "", "upstreams": set(), "apps": set()})
+        u = _usage_since(usage.get(r["label"], []), r.get("created"))
         rows.append({
             **r,
             "type": exact_type(r["kind"], r.get("entity"), r["value"]),

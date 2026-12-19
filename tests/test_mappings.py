@@ -4,6 +4,7 @@ query (search/filter/sort/paginate), and disclosure-on-demand rules."""
 from __future__ import annotations
 
 import json as _json
+import time
 
 import httpx
 import pytest
@@ -24,22 +25,58 @@ def home(tmp_path, monkeypatch):
     return tmp_path
 
 
+def _later(hours: int) -> str:
+    """A receipt time `hours` after now, in the receipts' own format."""
+    return time.strftime("%Y-%m-%dT%H:%M:%S+0000", time.gmtime(time.time() + hours * 3600))
+
+
 def test_snapshot_joins_times_sent_last_sent_providers_and_apps(home):
     s = MaskingSession()
     s.mask_text("email john.smith@acme.com", style=TOKENS)
     receipts.append({"tokens": ["EMAIL_1"], "upstream": "api.anthropic.com", "app": "Claude Code",
-                      "ts": "2026-09-20T10:00:00+0000"})
+                      "ts": _later(1)})
     receipts.append({"tokens": ["EMAIL_1"], "upstream": "api.openai.com", "app": "aider",
-                      "ts": "2026-09-20T11:00:00+0000"})
+                      "ts": _later(2)})
     mappings.invalidate_cache()
     rows = mappings.snapshot(s)["rows"]
     assert len(rows) == 1
     r = rows[0]
     assert r["label"] == "EMAIL_1"
     assert r["times_sent"] == 2
-    assert r["last_sent"] == "2026-09-20T11:00:00+0000"
+    assert r["last_sent"] == _later(2)
     assert r["providers"] == ["api.anthropic.com", "api.openai.com"]
     assert r["apps"] == ["Claude Code", "aider"]
+
+
+def test_times_sent_skips_older_records_of_the_same_stand_in(home):
+    """Open item 1: stand-ins number from 1 again after a restart, so an
+    older EMAIL_1 record was a different value. A value sent once shows 1."""
+    for day in range(1, 71):  # 70 old sessions, each with its own EMAIL_1
+        receipts.append({"tokens": ["EMAIL_1"], "upstream": "api.anthropic.com",
+                          "app": "Claude Code", "ts": f"2026-09-{day % 28 + 1:02d}T10:00:00+0000"})
+    s = MaskingSession()
+    s.mask_text("email john.smith@acme.com", style=TOKENS)
+    receipts.append({"tokens": ["EMAIL_1"], "upstream": "api.openai.com", "app": "aider",
+                      "ts": _later(1)})
+    mappings.invalidate_cache()
+    r = mappings.snapshot(s)["rows"][0]
+    assert r["times_sent"] == 1
+    assert r["last_sent"] == _later(1)
+    assert r["providers"] == ["api.openai.com"]
+    assert r["apps"] == ["aider"]
+
+
+def test_times_sent_compares_times_across_utc_offsets(home):
+    """A receipt in another UTC offset (winter time) is compared as a time,
+    not as text."""
+    s = MaskingSession()
+    s.mask_text("email john.smith@acme.com", style=TOKENS)
+    # An hour from now, written at UTC-05:00: earlier on the clock face,
+    # still later in time.
+    ts = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() + 3600 - 5 * 3600)) + "-0500"
+    receipts.append({"tokens": ["EMAIL_1"], "ts": ts})
+    mappings.invalidate_cache()
+    assert mappings.snapshot(s)["rows"][0]["times_sent"] == 1
 
 
 def test_snapshot_row_with_no_receipts_yet_shows_zero_not_missing(home):
