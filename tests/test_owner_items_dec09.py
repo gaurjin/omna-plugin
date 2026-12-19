@@ -355,7 +355,7 @@ def _all_formats(d):
 def test_55_webkit_network_process_is_safari_and_no_bundle_id_is_shown():
     _sys("com.apple.WebKit.Networking", "geminiweb-pa.clients6.google.com", route="/v1/processSession")
     _sys("com.apple.WebKit.Networking", "chatgpt.com")
-    _sys("com.example.SomeHelper", "claude.ai", route="/api/organizations/x/chat_conversations/y/completion")
+    _sys("com.example.SomeHelper", "claude.ai", route="/api/organizations/4f0c2a1e-9b7d-4c3a-8e21-6d5f0a9b3c7e/chat_conversations/b81d3e5f-2a4c-4f6e-9d07-1c8e5a3b2f90/completion")
     d = report.build(1)
     names = [t["tool"] for t in d["plain"]["tools"]]
     assert "Gemini in Safari" in names and "ChatGPT in Safari" in names, names

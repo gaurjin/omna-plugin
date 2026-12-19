@@ -35,7 +35,8 @@ def body(record):
 def test_a_local_number_under_a_phone_field_is_masked(session):
     if not engine_reads_local_numbers(session):
         pytest.skip("this omna-pii-mask has no local-number rule yet")
-    for key, value in (("phone", UK), ("mobile_number", JP), ("contactPhone", UK), ("tel", JP)):
+    for key, value in (("phone", UK), ("mobile_number", JP), ("contactPhone", UK), ("tel", JP),
+                       ("phone_number", JP), ("mobilePhone", UK), ("cellNumber", JP), ("cell", UK)):
         masked, _, _ = mask_body(session, body({key: value, "status": "active"}))
         out = str(masked)
         assert value not in out, (key, out)
@@ -48,3 +49,18 @@ def test_fields_that_only_talk_about_phones_stay(session):
     masked, _, _ = mask_body(session, body(record))
     out = masked["input"][0]
     assert out == record, out
+
+
+@pytest.mark.parametrize("key,value", [
+    # Release review of 1.19: "phone" inside a longer word, "mobile" and "cell"
+    # as part of another name, and dotted versions and decimals.
+    ("mobileVersion", "17.2.1.1234"), ("microphone_gain", "1.000000"),
+    ("smartphone_build", "120.0.6099.109"), ("headphone_serial", "3391-2207-88"),
+    ("cellular_signal", "020 7946 0958"), ("phone_version", "17.2.1.1234"), ("phone", "1.000000"),
+])
+def test_a_word_that_only_contains_phone_or_a_version_stays(session, key, value):
+    """A false alarm is worse than a leak (owner rule): even in the agent's own tool call."""
+    body = {"model": "m", "messages": [{"role": "assistant", "content": [
+        {"type": "tool_use", "id": "t", "name": "device_settings", "input": {key: value}}]}]}
+    masked, _, _ = mask_body(session, body)
+    assert masked["messages"][0]["content"][0]["input"][key] == value

@@ -291,12 +291,14 @@ class OmnaAddon:
         return decision.style
 
     def _receipt(self, flow: http.HTTPFlow, status: int, stream: bool) -> None:
+        # The route is cut at 256, not 80: a claude.ai send with real ids is ~125
+        # characters, and the message count reads its end (row 33, review of 1.19).
         if flow.metadata.get("omna_receipted"):
             return  # already wrote one for this flow (normal completion or abort) — never double-receipt
         flow.metadata["omna_receipted"] = True
         t0 = flow.metadata.get("omna_t0") or time.time()
         self.pipeline.receipt(
-            door=self._door_for(flow), route=flow.request.path.split("?")[0][:80], host=flow.request.pretty_host,
+            door=self._door_for(flow), route=flow.request.path.split("?")[0][:256], host=flow.request.pretty_host,
             status=status, stats=flow.metadata.get("omna_stats") or MaskStats(),
             nbytes=flow.metadata.get("omna_nbytes", 0), ms=int((time.time() - t0) * 1000),
             stream=stream, app=flow.metadata.get("omna_app"), note=flow.metadata.get("omna_note"),

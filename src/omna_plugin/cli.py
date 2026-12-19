@@ -1093,7 +1093,12 @@ def _is_message(r: dict) -> bool:
     # A site whose send address is known: only a send there is a message, not
     # its own calls (claude.ai ListRecents, Gemini batchexecute).
     s = sites._site(host) if route else None        # an old record with no address: counted as before
-    if s is not None and not s.api and s.sends:
+    # Not for the API door (Codex signed in with ChatGPT goes to chatgpt.com) or a
+    # WebSocket (one receipt when it closes, route "websocket"): those are sends.
+    # A route of exactly 80 characters was cut by an older door, its end lost
+    # (a claude.ai send with real ids): counted as before.
+    if (s is not None and not s.api and s.sends and r.get("door") != "api" and r.get("status") != 101
+            and len(route) != 80):
         return sites.sends(host, route) or sites.form_field(host, route) is not None
     # The Claude app's own calls on the API host (/api/…, privacy checks) are
     # not messages; the conversation goes to /v1/messages.

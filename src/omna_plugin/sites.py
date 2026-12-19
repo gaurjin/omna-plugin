@@ -157,10 +157,13 @@ SITES: tuple[Site, ...] = (
         # the message ("files.0: Input should be a valid UUID").
         person_text=("prompt", "attachments", "message_content", "recent_titles",
                      "content", "text"),
-        # The chat send (decision 1): the message, a retry, the title the site
-        # makes from it, and a document added to a project (an attached file).
-        sends=(("claude.ai", r"^/api/organizations/[^/]+/chat_conversations/[^/]+/(?:completion|retry_completion|title)$"),
-               ("claude.ai", r"^/api/organizations/[^/]+/projects/[^/]+/docs$")),
+        # The chat send (decision 1): the message, a retry, a document added to
+        # a project (an attached file), and the desktop app's message (below).
+        # Not the title the site makes from the first message: its fields are
+        # masked anyway (person_text), and it is not a second message (row 33).
+        sends=(("claude.ai", r"^/api/organizations/[^/]+/chat_conversations/[^/]+/(?:completion|retry_completion)$"),
+               ("claude.ai", r"^/api/organizations/[^/]+/projects/[^/]+/docs$"),
+               ("claude.ai", r"^/claudeai-rpc/[^/]+\.ConversationService/PerformAction$")),
         # The Claude desktop app 5.1231.2 (recorded live 2026-11-15): the
         # message goes to …ConversationService/PerformAction, the reply
         # channel is …/StreamTimeline.
