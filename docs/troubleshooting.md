@@ -12,6 +12,8 @@ Omna listens on `127.0.0.1:7788` by default. If something else already holds tha
 
 1. **Confirm the port is the problem.** Run `omna status`. If it says the proxy is not running, run `omna start -d` and read the error. A message that the address or port is already in use means another program has 7788.
 
+   If `omna start -d` says `omna: already running`, Omna is already on and nothing needs fixing. To restart it, run `omna stop`, then `omna start -d`.
+
 2. **Find what is using the port.**
 
    ```sh
