@@ -38,3 +38,10 @@ Omna listens on `127.0.0.1:7788` by default. If something else already holds tha
    ```
 
    It should report the proxy as running on the port you chose.
+
+## A request was refused (`400 omna_refused`)
+
+The tool shows an error whose type is `omna_refused`. That is not a bug and nothing leaked: Omna
+could not read the request, could still see a secret in it, and refused rather than send it. The
+receipt for it is in `omna log`, with `note: secret-not-hidden`. A worked example of the request,
+the answer and the receipt is in [What a refused request looks like](refused-request.md).
