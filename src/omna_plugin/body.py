@@ -56,6 +56,7 @@ STRUCT_KEYS = frozenset({
     "stop_reason", "stop_sequence", "file_id",
     # must be byte-identical for the API to accept the request back
     "signature", "thinking", "redacted_thinking", "cache_control",
+    "thoughtSignature", "thought_signature",   # Gemini's: random bytes as base64 (row 36)
     # binary / opaque ("image_url": only its data: form is skipped — _skip_in)
     "b64_json", "encrypted_content",
 })
@@ -218,9 +219,11 @@ def _packed(prefix: str, payload: str, media: str, visit, detect=None, read: lis
             return prefix + base64.b64encode(out).decode("ascii"), unread or None
     text = _as_text(raw)
     if text is None:
-        if len(payload) <= _SHORT_PAYLOAD:
+        if len(payload) <= _SHORT_PAYLOAD and not office.unmaskable_kind(raw):
             # Too short to be a file, and many plain values are valid base64
             # by accident (a card number, a key): let the engine look at it.
+            # A real picture or PDF (its file signature) is never text: a
+            # stand-in written into its base64 broke it (row 36).
             seen = visit(payload)
             if seen != payload:
                 return prefix + seen, None
