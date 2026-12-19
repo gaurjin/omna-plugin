@@ -132,6 +132,17 @@ def test_a_pause_says_it_comes_back_by_itself(mac, monkeypatch, capsys):
     assert "will not turn back on by itself" in out and "omna start -d" in out
 
 
+def test_until_resumed_says_paused_and_that_claude_code_works(mac, capsys):
+    """Row 38 (1.18 review): "Until resumed" was shown as "Omna is OFF ... Claude Code will not
+    work", while Omna keeps running and forwards everything as it is (Claude Code works)."""
+    pause.begin("menubar", seconds=None)
+    out = _out(capsys)
+    assert out.splitlines()[0] == "Omna is paused until you resume it — nothing is masked"
+    assert "OFF" not in out and "will not work" not in out
+    assert "exactly as you wrote it" in out and "omna start -d" in out
+    assert max(len(l) for l in out.splitlines()) <= 80
+
+
 def test_today_counts_each_private_detail_once(mac, capsys):
     from datetime import date
     today = date.today().isoformat() + "T10:00:00"
