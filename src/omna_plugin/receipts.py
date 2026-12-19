@@ -397,11 +397,57 @@ def _append(record: dict) -> dict:
     return rec
 
 
+def _last_lines(path, n: int) -> list[str]:
+    """The last ``n`` non-blank lines of the file, read from its end (#207).
+
+    ``omna log -n 20`` used to read and decrypt every receipt ever written
+    just to print the last 20, so it got slower with every request handled.
+    The window read from the end starts small and grows only until it holds
+    ``n`` whole lines (or the whole file): a line longer than the window, or
+    blank lines at the end, simply make it grow further. Lines before the
+    window are never read, so they are never decrypted either.
+    """
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            window = _TAIL_BYTES
+            while True:
+                start = max(0, size - window)
+                f.seek(start)
+                lines = f.read().split(b"\n")
+                if start:
+                    lines = lines[1:]   # the first one may be cut in half
+                lines = [line for line in lines if line.strip()]
+                if start == 0 or len(lines) >= n:
+                    return [line.decode("utf-8").strip() for line in lines[-n:]]
+                window *= 4
+    except FileNotFoundError:
+        return []
+
+
 def tail(n: int = 20, since: date | None = None, until: date | None = None) -> list[dict]:
     """The last ``n`` receipts (all of them when ``n`` is 0), optionally only
     those whose local date is in the ``since``..``until`` window (#195).
     ``n`` is applied after the window, so it means "the last n in the window".
+
+    Without a window, only the last ``n`` lines are read and decrypted
+    (#207): a corrupt line earlier in the file no longer shows up here (it
+    still breaks ``verify()``, which checks the chain whole), while a
+    corrupt line among the last ``n`` is surfaced as ``_corrupt``, as
+    before. A window still scans the whole file, because a receipt's date
+    is inside the sealed line — there is no way to know which lines are in
+    the window without opening them.
     """
+    if n > 0 and since is None and until is None:
+        key = None
+        key_loaded = False
+        recs = []
+        for line in _last_lines(config.receipts_path(), n):
+            if vault.is_sealed(line) and not key_loaded:
+                key, key_loaded = _key(), True
+            recs.append(_open_line(line, key))
+        return recs
     recs = list(_iter(config.receipts_path(), since, until))
     return recs[-n:] if n else recs
 
