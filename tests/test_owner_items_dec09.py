@@ -353,7 +353,7 @@ def _all_formats(d):
 
 # --- 55. a macOS process name is never the app -------------------------------
 def test_55_webkit_network_process_is_safari_and_no_bundle_id_is_shown():
-    _sys("com.apple.WebKit.Networking", "gemini.google.com", route="/_/BardChatUi/data/batchexecute")
+    _sys("com.apple.WebKit.Networking", "geminiweb-pa.clients6.google.com", route="/v1/processSession")
     _sys("com.apple.WebKit.Networking", "chatgpt.com")
     _sys("com.example.SomeHelper", "claude.ai", route="/api/organizations/x/chat_conversations/y/completion")
     d = report.build(1)
@@ -392,17 +392,20 @@ def test_58_chrome_sends_and_uploads_count_as_messages():
     nine = [{"entity": "PERSON", "layer": "L3", "risk": "direct_identifier", "action": "tokenized",
              "n": 9, "fp": [f"{i:016x}" for i in range(9)]}]
     _chrome("file", "gemini.google.com", nine)
-    _chrome("sent", "chatgpt.com")
+    # Omna for Chrome's order: the file and choice records, then "sent".
     _chrome("file", "chatgpt.com", EMAIL_FIND)
     _chrome("not_read", "chatgpt.com", note="file-not-masked:pdf", not_read="pdf")
     _chrome("sent_as_is", "chatgpt.com")
+    _chrome("sent", "chatgpt.com")
     _sys("Google Chrome", "gemini.google.com", route="/_/BardChatUi/data/batchexecute")
     d = report.build(1)
     p = d["plain"]
     rows = {t["tool"] + " / " + t["checked_by"]: t for t in p["tools"]}
+    # One send = one message: the ChatGPT records made within
+    # seconds of each other are one send; Gemini's background call is none.
     assert rows["Gemini in Chrome / Omna for Chrome"]["messages"] == 1
-    assert rows["ChatGPT in Chrome / Omna for Chrome"]["messages"] == 4
-    assert p["messages_checked"] == sum(t["messages"] for t in p["tools"]) == 6
+    assert rows["ChatGPT in Chrome / Omna for Chrome"]["messages"] == 1
+    assert p["messages_checked"] == sum(t["messages"] for t in p["tools"]) == 2
 
 
 # --- 59. the header and plural words -----------------------------------------
