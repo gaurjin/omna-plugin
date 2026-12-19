@@ -13,7 +13,7 @@ import json
 import math
 import re
 from collections import Counter
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, time, timedelta
 
 from . import config, receipts, ruleset, shared
 from .engine import engine_version
@@ -44,13 +44,7 @@ def _pct(values: list[int], pct: float) -> int:
 def _window_start(now: datetime, days: int) -> datetime:
     """Return local midnight ``max(days - 1, 0)`` days before ``now`` (N whole local calendar dates)."""
     start_date = now.date() - timedelta(days=max(days - 1, 0))
-    if now.tzinfo is None:
-        return datetime.combine(start_date, time.min)
-    if not isinstance(now.tzinfo, timezone):
-        return datetime.combine(start_date, time.min, tzinfo=now.tzinfo)
-    if now.astimezone().utcoffset() == now.utcoffset():
-        return datetime.combine(start_date, time.min).astimezone()
-    return datetime.combine(start_date, time.min, tzinfo=now.tzinfo)
+    return datetime.combine(start_date, time.min).astimezone()
 
 
 def build(days: int = 7) -> dict:
