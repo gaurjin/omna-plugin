@@ -109,7 +109,7 @@ extensions), and **Continue** automatically if each is already installed/configu
 added for a tool you don't have. Wire one later, or a tool you didn't have yet: `omna enable aider`
 / `codex` / `continue`; `omna disable` reverts it. VS Code is Mac-only for now (`omna init`'s Mac
 step); see [omna.dev/help/plugin-supported-tools](https://omna.dev/help/plugin-supported-tools) for
-the full list, including the tools that only offer an in-app setting (Cursor, Cline, Windsurf — one
+the full list, including the tools that only offer an in-app setting (Cline, Windsurf — one
 line, typed once, inside the tool) and the ones not supported yet, with the real reason why.
 
 On a Mac, `omna init` also does one more thing: it trusts a local certificate ("Omna Local
@@ -134,20 +134,23 @@ after every reboot or log-out. Its **Keep Local Reports** toggle turns the recei
 (not just hides it) for anyone who doesn't want even anonymous counts kept on their machine —
 `omna status`/`omna report`/`omna log` still run, they just have nothing new to show while it's off.
 
-Cursor and Cline only offer an in-app setting (paste `http://127.0.0.1:7788` / `/v1` — see the docs
+Cline and Windsurf only offer an in-app setting (paste `http://127.0.0.1:7788` / `/v1` — see the docs
 link above for the exact menu path). Any custom SDK app uses the same address, by hand:
 
 ```sh
 export ANTHROPIC_BASE_URL=http://127.0.0.1:7788   # Anthropic SDK
-export OPENAI_BASE_URL=http://127.0.0.1:7788/v1   # OpenAI SDK, Cursor BYOK
+export OPENAI_BASE_URL=http://127.0.0.1:7788/v1   # OpenAI SDK
 ```
+
+Grok Build (formerly Cursor) is not covered yet: its chats go to its own servers, not
+through this computer, so Omna cannot see them.
 
 ## What is covered
 
 | Surface | How | Turn it off |
 |---|---|---|
 | Claude Code, aider, Codex CLI, VS Code, Continue | wired automatically by `omna init` (each only if already installed) | `omna disable claude-code` / `aider` / `codex` / `continue` |
-| Cursor, Cline, Windsurf | one in-app setting, typed once — [full instructions](https://omna.dev/help/plugin-supported-tools) | unset it in the tool |
+| Cline, Windsurf | one in-app setting, typed once — [full instructions](https://omna.dev/help/plugin-supported-tools) | unset it in the tool |
 | Custom SDK apps | `ANTHROPIC_BASE_URL`/`OPENAI_BASE_URL` set by hand | unset the env var |
 | Browsers (claude.ai, chatgpt.com, gemini, … — a named list, not every site; add your own with `omna hosts add SITE`) | the system proxy (PAC + a local certificate), set up by `omna init` on a Mac | `omna hosts remove SITE` for one site, `omna init --no-system` or `omna uninstall` for all of them |
 | Desktop AI apps that honour the system proxy | same system proxy as browsers | same as above |

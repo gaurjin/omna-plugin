@@ -36,13 +36,13 @@ brew install --cask omna
 
 `brew uninstall` से **पहले** `omna uninstall` चलाएँ — Homebrew आपके Keychain में रखी Omna की encryption keys नहीं हटा सकता, और `omna uninstall` उन्हें हटाता है।
 
-`omna init` तब **aider**, **Codex CLI**, **VS Code** (Copilot Chat और उस जैसे chat extensions) और **Continue** को भी अपने-आप wire कर देता है — हर एक को सिर्फ़ तब, जब वह पहले से installed/configured हो; जो tool आपके पास नहीं है, उसके लिए कुछ नहीं जोड़ा जाता। किसी tool को बाद में जोड़ना हो, या जो अभी आपके पास नहीं है: `omna enable aider` / `codex` / `continue`; `omna disable` इसे वापस पलट देता है। VS Code फ़िलहाल सिर्फ़ Mac पर है (`omna init` का Mac step); पूरी सूची के लिए [omna.dev/help/plugin-supported-tools](https://omna.dev/help/plugin-supported-tools) देखें — इसमें वे tools भी हैं जो सिर्फ़ in-app setting देते हैं (Cursor, Cline, Windsurf — एक line, एक बार, tool के अंदर टाइप करें) और वे जो अभी support नहीं हैं, साथ में असली कारण।
+`omna init` तब **aider**, **Codex CLI**, **VS Code** (Copilot Chat और उस जैसे chat extensions) और **Continue** को भी अपने-आप wire कर देता है — हर एक को सिर्फ़ तब, जब वह पहले से installed/configured हो; जो tool आपके पास नहीं है, उसके लिए कुछ नहीं जोड़ा जाता। किसी tool को बाद में जोड़ना हो, या जो अभी आपके पास नहीं है: `omna enable aider` / `codex` / `continue`; `omna disable` इसे वापस पलट देता है। VS Code फ़िलहाल सिर्फ़ Mac पर है (`omna init` का Mac step); पूरी सूची के लिए [omna.dev/help/plugin-supported-tools](https://omna.dev/help/plugin-supported-tools) देखें — इसमें वे tools भी हैं जो सिर्फ़ in-app setting देते हैं (Cline, Windsurf — एक line, एक बार, tool के अंदर टाइप करें) और वे जो अभी support नहीं हैं, साथ में असली कारण।
 
-Cursor और Cline सिर्फ़ in-app setting देते हैं (`http://127.0.0.1:7788` / `/v1` paste करें — exact menu path के लिए ऊपर दिया गया docs link देखें)। कोई भी custom SDK app वही address हाथ से इस्तेमाल करता है:
+Cline और Windsurf सिर्फ़ in-app setting देते हैं (`http://127.0.0.1:7788` / `/v1` paste करें — exact menu path के लिए ऊपर दिया गया docs link देखें)। कोई भी custom SDK app वही address हाथ से इस्तेमाल करता है:
 
 ```sh
 export ANTHROPIC_BASE_URL=http://127.0.0.1:7788   # Anthropic SDK
-export OPENAI_BASE_URL=http://127.0.0.1:7788/v1   # OpenAI SDK, Cursor BYOK
+export OPENAI_BASE_URL=http://127.0.0.1:7788/v1   # OpenAI SDK
 ```
 
 ## 30 सेकंड में आज़माएँ

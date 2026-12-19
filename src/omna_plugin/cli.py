@@ -1612,7 +1612,7 @@ def cmd_init(a) -> int:
     with _quiet_unless(details):
         _auto_wire_other_tools(a.port)
         _pair_chrome()
-    say("      other tools: export ANTHROPIC_BASE_URL / OPENAI_BASE_URL to the same address (Cursor BYOK, SDKs).")
+    say("      other tools: export ANTHROPIC_BASE_URL / OPENAI_BASE_URL to the same address (SDKs).")
     sys_door_wired = sys.platform == "darwin" and not a.no_system
     if a.no_system:
         print("omna: Claude Code is wired. Mac-wide setting skipped (--no-system).")

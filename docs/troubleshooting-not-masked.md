@@ -4,7 +4,7 @@ Omna is running, but a tool's requests are not being masked at all. Usually the 
 
 1. **Check the tool is pointed at the proxy.**
    - **Claude Code, aider, Codex CLI, VS Code and Continue:** run `omna init` again, or turn on one tool with `omna enable <tool>` (for example `omna enable aider`).
-   - **Cursor, Cline and Windsurf:** open the tool's settings and check the base URL still points at `http://127.0.0.1:7788/v1`.
+   - **Cline and Windsurf:** open the tool's settings and check the base URL still points at `http://127.0.0.1:7788/v1`.
    - **A custom SDK app:** check the environment variables still point at the proxy:
 
      ```sh
