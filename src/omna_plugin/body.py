@@ -850,6 +850,10 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
 
     not_read: list[str] = []
     files_read: list[str] = []
+    # Claude Code resends the whole chat every turn: a picture or file already
+    # named "Sent as-is" this session is not named again (row 34, the flowchart:
+    # a re-sent history changes nothing).
+    unread_seen = getattr(session, "unread_seen", set())
 
     def detect(text: str) -> list[dict]:
         """Where the values are, without minting stand-ins (what a file sent as
@@ -862,6 +866,12 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
                            # The smart model in use is part of the file cache's key, like
                            # plain text's: smart masking switched on re-reads a resent file.
                            f"{style}\x00{smart_models.model_now(session.smart)}")
+        if not word:
+            return out
+        h = hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()
+        if h in unread_seen:
+            return out
+        unread_seen.add(h)
         for w in ([word] if isinstance(word, str) else word or []):
             if w not in not_read:
                 not_read.append(w)
