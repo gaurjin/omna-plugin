@@ -185,3 +185,272 @@ def test_a_stream_framed_with_crlf_is_restored(session):
     r = StreamRestorer(session)
     out = r.feed(a_delta("hi " + tok).replace(b"\n", b"\r\n")) + r.flush()
     assert texts(out) == [f"hi {EMAIL}"]
+
+
+# -------------------------------------------- OpenAI chat o:args flush fixes
+
+def _sse_events(raw: bytes) -> list[dict]:
+    evts = []
+    for frame in raw.split(b"\n\n"):
+        for line in frame.split(b"\n"):
+            if line.startswith(b"data:") and line[5:].strip() != b"[DONE]":
+                evts.append(json.loads(line[5:]))
+    return evts
+
+
+def _chat_args(raw: bytes, choice_index: int = 0) -> dict[int, str]:
+    out: dict[int, str] = {}
+    for evt in _sse_events(raw):
+        for ch in evt.get("choices") or []:
+            if ch.get("index", 0) != choice_index:
+                continue
+            d = ch.get("delta") or {}
+            for tc in d.get("tool_calls") or []:
+                idx = tc.get("index", 0)
+                fn = tc.get("function") or {}
+                out[idx] = out.get(idx, "") + (fn.get("arguments") or "")
+    return out
+
+
+def _chat_text(raw: bytes, choice_index: int = 0) -> str:
+    parts = []
+    for evt in _sse_events(raw):
+        for ch in evt.get("choices") or []:
+            if ch.get("index", 0) != choice_index:
+                continue
+            d = ch.get("delta") or {}
+            if d.get("content"):
+                parts.append(d["content"])
+    return "".join(parts)
+
+
+def _o_frame(evt: dict) -> bytes:
+    return f"data: {json.dumps(evt)}\n\n".encode()
+
+
+def test_u1_openai_chat_finish_reason_null_delta_flushes_o_args_once(session):
+    meta = {"id": "chatcmpl-u1", "object": "chat.completion.chunk", "created": 1700000001, "model": "gpt-fake"}
+    r = StreamRestorer(session)
+    c1 = {**meta, "choices": [{"index": 0, "delta": {
+        "role": "assistant", "content": None,
+        "tool_calls": [{"index": 0, "id": "call_u1", "type": "function", "function": {"name": "shell", "arguments": ""}}],
+    }, "finish_reason": None}]}
+    c2 = {**meta, "choices": [{"index": 0, "delta": {
+        "tool_calls": [{"index": 0, "function": {"arguments": '{"mail": "[EMA'}}],
+    }, "finish_reason": None}]}
+    c3 = {**meta, "choices": [{"index": 0, "delta": {"content": None, "tool_calls": None}, "finish_reason": "length"}]}
+    c4 = {**meta, "choices": [], "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8}}
+
+    out = r.feed(_o_frame(c1)) + r.feed(_o_frame(c2))
+    out3 = r.feed(_o_frame(c3))
+    out4 = r.feed(_o_frame(c4))
+    out_done = r.feed(b"data: [DONE]\n\n")
+    tail = r.flush()
+
+    ev3 = _sse_events(out3)[0]
+    flushed_tcs = ev3["choices"][0]["delta"]["tool_calls"]
+    assert len(flushed_tcs) == 1
+    assert flushed_tcs[0] == {"index": 0, "function": {"arguments": "[EMA"}}
+    assert type(flushed_tcs[0]["index"]) is int
+    assert "id" not in flushed_tcs[0] and "type" not in flushed_tcs[0] and "name" not in flushed_tcs[0]["function"]
+    assert _chat_args(out + out3 + out4 + out_done + tail)[0] == '{"mail": "[EMA'
+    assert _sse_events(out4)[0]["usage"]["total_tokens"] == 8
+    assert out_done == b"data: [DONE]\n\n"
+    assert tail == b""
+
+
+def test_u2_openai_chat_same_frame_args_and_finish_reason_preserves_order(session):
+    r = StreamRestorer(session)
+    frame = {"choices": [{"index": 0, "delta": {
+        "tool_calls": [{"index": 0, "function": {"arguments": "head_text[EMA"}}],
+    }, "finish_reason": "length"}]}
+    out = r.feed(_o_frame(frame))
+    tail = r.flush()
+    assert _chat_args(out + tail)[0] == "head_text[EMA"
+    tcs = _sse_events(out)[0]["choices"][0]["delta"]["tool_calls"]
+    assert tcs == [{"index": 0, "function": {"arguments": "head_text[EMA"}}]
+    assert tail == b""
+
+
+@pytest.mark.parametrize("finish_choice", [
+    {"index": 0, "delta": None, "finish_reason": "length"},
+    {"index": 0, "finish_reason": "length"},
+])
+def test_u3_openai_chat_none_or_missing_delta_flushes_on_finish_frame(session, finish_choice):
+    r = StreamRestorer(session)
+    c1 = {"choices": [{"index": 0, "delta": {
+        "tool_calls": [{"index": 0, "function": {"arguments": '{"a": "[EMA'}}],
+    }}]}
+    c2 = {"choices": [finish_choice]}
+    out1 = r.feed(_o_frame(c1))
+    out2 = r.feed(_o_frame(c2))
+    # Model a client that breaks immediately upon seeing finish_reason.
+    finish_evt = _sse_events(out2)[0]
+    assert finish_evt["choices"][0]["finish_reason"] == "length"
+    assert finish_evt["choices"][0]["delta"]["tool_calls"] == [{"index": 0, "function": {"arguments": "[EMA"}}]
+    assert _chat_args(out1 + out2)[0] == '{"a": "[EMA'
+    assert r.flush() == b""
+
+
+def test_u4_openai_chat_premature_eof_flush_preserves_envelope_metadata(session):
+    meta = {"id": "chatcmpl-eof", "object": "chat.completion.chunk", "created": 1700000042, "model": "gpt-fake-eof"}
+    r = StreamRestorer(session)
+    c1 = {**meta, "choices": [{"index": 0, "delta": {
+        "tool_calls": [{"index": 0, "id": "c1", "type": "function", "function": {"name": "run", "arguments": '{"k": "[EMA'}}],
+    }}]}
+    out1 = r.feed(_o_frame(c1))
+    tail = r.flush()
+    assert tail != b""
+    evt = _sse_events(tail)[0]
+    for k, v in meta.items():
+        assert evt[k] == v
+    assert evt["choices"] == [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "[EMA"}}]}, "finish_reason": None}]
+    assert _chat_args(out1 + tail)[0] == '{"k": "[EMA'
+
+
+@pytest.mark.parametrize("done_frame", [b"data: [DONE]\n\n", b"data:[DONE]\n\n"])
+def test_u5_openai_chat_done_without_finish_reason_flushes_before_done(session, done_frame):
+    meta = {"id": "chatcmpl-u5", "object": "chat.completion.chunk", "created": 1700000005, "model": "gpt-fake"}
+    r = StreamRestorer(session)
+    c1 = {**meta, "choices": [{"index": 0, "delta": {
+        "content": "hi [EMA",
+        "tool_calls": [{"index": 0, "function": {"arguments": '{"k": "[EMA'}}],
+    }}]}
+    out1 = r.feed(_o_frame(c1))
+    out_done = r.feed(done_frame)
+    tail = r.flush()
+
+    assert out_done.endswith(done_frame)
+    before_done = out_done[: -len(done_frame)]
+    assert before_done != b""
+    assert _chat_text(out1 + before_done) == "hi [EMA"
+    assert _chat_args(out1 + before_done)[0] == '{"k": "[EMA'
+    assert tail == b""
+
+
+def test_u6_openai_chat_parallel_tool_calls_flushed_in_numeric_order(session):
+    r = StreamRestorer(session)
+    frames = [
+        {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 2, "function": {"arguments": '{"p": "[TWO'}}]}}]},
+        {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": '{"p": "[ZERO'}}]}}]},
+        {"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 1, "function": {"arguments": '{"p": "[ONE'}}]}}]},
+    ]
+    out = b"".join(r.feed(_o_frame(f)) for f in frames)
+    out_fin = r.feed(_o_frame({"choices": [{"index": 0, "delta": {}, "finish_reason": "length"}]}))
+    tail = r.flush()
+
+    flushed_tcs = _sse_events(out_fin)[0]["choices"][0]["delta"]["tool_calls"]
+    assert [tc["index"] for tc in flushed_tcs] == [0, 1, 2]
+    assert _chat_args(out + out_fin + tail) == {
+        0: '{"p": "[ZERO',
+        1: '{"p": "[ONE',
+        2: '{"p": "[TWO',
+    }
+    assert tail == b""
+
+
+def test_u7_openai_chat_multi_choice_index_1_does_not_flush_index_10(session):
+    tok = token_for(session, "alice@example.com")  # e.g. [EMAIL_1]
+    r = StreamRestorer(session)
+    out = r.feed(_o_frame({"choices": [{"index": 1, "delta": {"content": "c1 " + tok[:4]}}]}))
+    out += r.feed(_o_frame({"choices": [{"index": 10, "delta": {"content": "c10 " + tok[:7]}}]}))
+    out += r.feed(_o_frame({"choices": [{"index": 1, "delta": {}, "finish_reason": "stop"}]}))
+    assert "o:text:10" in r._text
+    out += r.feed(_o_frame({"choices": [{"index": 10, "delta": {"content": tok[7:]}}]}))
+    out += r.feed(_o_frame({"choices": [{"index": 10, "delta": {}, "finish_reason": "stop"}]}))
+    out += r.flush()
+
+    assert _chat_text(out, choice_index=1) == "c1 " + tok[:4]
+    assert _chat_text(out, choice_index=10) == "c10 alice@example.com"
+
+
+def test_u8_openai_chat_prefix_ambiguous_realistic_fakes_not_dropped(session):
+    short_fake = "james.shaw@example.org"
+    long_fake = "james.shaw@example.org.uk"
+    session._remember_fake(short_fake, "alice@example.com", "EMAIL")
+    session._remember_fake(long_fake, "bob@example.com", "EMAIL")
+
+    # Case A: ambiguous prefix held at finish_reason="length" is flushed, not dropped.
+    r1 = StreamRestorer(session)
+    out1 = r1.feed(_o_frame({"choices": [{"index": 0, "delta": {
+        "tool_calls": [{"index": 0, "function": {"arguments": '{"to": "james.shaw@example'}}],
+    }}]}))
+    out1 += r1.feed(_o_frame({"choices": [{"index": 0, "delta": {}, "finish_reason": "length"}]}))
+    out1 += r1.flush()
+    assert _chat_args(out1)[0] == '{"to": "james.shaw@example'
+
+    # Case B: split across chunks completing the shorter fake, then finish_reason="length".
+    r2 = StreamRestorer(session)
+    out2 = r2.feed(_o_frame({"choices": [{"index": 0, "delta": {
+        "tool_calls": [{"index": 0, "function": {"arguments": '{"to": "james.shaw@example'}}],
+    }}]}))
+    out2 += r2.feed(_o_frame({"choices": [{"index": 0, "delta": {
+        "tool_calls": [{"index": 0, "function": {"arguments": ".org"}}],
+    }}]}))
+    out2 += r2.feed(_o_frame({"choices": [{"index": 0, "delta": {}, "finish_reason": "length"}]}))
+    out2 += r2.flush()
+    assert _chat_args(out2)[0] == '{"to": "alice@example.com'
+
+
+@pytest.mark.parametrize("secrets_allowed", [False, True])
+def test_u9_openai_chat_json_escape_torture_and_tool_view_secret_rule(session, secrets_allowed):
+    from omna_plugin.engine import ToolRule, ToolView
+
+    tricky_val = 'bob"o\\brien\n\t@example.com'
+    em_tok = token_for(session, "bob@example.com")
+    session._token_to_value[em_tok] = tricky_val
+
+    pem = (
+        "-----BEGIN " + "PRIVATE KEY-----\n"
+        'MIIEfakekeyline1\nline2\t"quoted"\\end\n'
+        "-----END " + "PRIVATE KEY-----"
+    )
+    sec_tok = "[SECRET_PRIVATE_KEY_1]"
+    session._token_to_value[sec_tok] = pem
+    session._secret_token_to_value[sec_tok] = pem
+
+    tools = ToolView(session, session, ToolRule(secrets=secrets_allowed, personal=True))
+    r = StreamRestorer(session, tools=tools)
+
+    prefix = '{"path": "C:\\\\Users\\\\\\"quoted\\"\\\\", "user": "'
+    c1 = prefix + em_tok[:4]
+    c2 = em_tok[4:] + '", "key": "' + sec_tok[:8]
+    c3 = sec_tok[8:] + '"}'
+
+    out = r.feed(_o_frame({"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": c1}}]}}]}))
+    out += r.feed(_o_frame({"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": c2}}]}}]}))
+    out += r.feed(_o_frame({"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": c3}}]}}]}))
+    out += r.feed(_o_frame({"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]}))
+    out += r.flush()
+
+    parsed = json.loads(_chat_args(out)[0])
+    assert parsed["path"] == 'C:\\Users\\"quoted"\\'
+    assert parsed["user"] == tricky_val
+    assert parsed["key"] == (pem if secrets_allowed else sec_tok)
+
+
+def test_u10_openai_chat_same_choice_prose_and_tool_call_keeps_secret_masked(session):
+    from omna_plugin.engine import ToolRule, ToolView
+
+    gh = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5"
+    gh_tok = token_for(session, gh)
+    tools = ToolView(session, session, ToolRule(secrets=False, personal=True))
+    r = StreamRestorer(session, tools=tools)
+
+    c1 = {"choices": [{"index": 0, "delta": {
+        "content": f"see {gh_tok[:6]}",
+        "tool_calls": [{"index": 0, "function": {"arguments": '{"cmd": "curl ' + gh_tok[:6]}}],
+    }}]}
+    c2 = {"choices": [{"index": 0, "delta": {
+        "content": f"{gh_tok[6:]} [SEC",
+        "tool_calls": [{"index": 0, "function": {"arguments": gh_tok[6:] + " [SEC"}}],
+    }}]}
+    c3 = {"choices": [{"index": 0, "delta": {"content": None, "tool_calls": None}, "finish_reason": "length"}]}
+
+    out = r.feed(_o_frame(c1)) + r.feed(_o_frame(c2)) + r.feed(_o_frame(c3)) + r.flush()
+    prose = _chat_text(out)
+    tool_args = _chat_args(out)[0]
+    assert prose == f"see {gh} [SEC"
+    assert tool_args == f'{{"cmd": "curl {gh_tok} [SEC'
+    assert gh not in tool_args
+    assert gh_tok in tool_args
