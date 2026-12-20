@@ -329,6 +329,42 @@ def _replace_running_copy(p, port: int, smart: bool, no_restore_secrets: bool) -
         print(f"omna: policy saved, but the proxy did not come back up; see {config.log_path()}", file=sys.stderr)
 
 
+def _version_numbers(v) -> tuple[int, ...] | None:
+    """"1.19" -> (1, 19), so 1.9 counts as older than 1.19. None for anything
+    that is not plain numbers (a copy that does not know its own version)."""
+    if not isinstance(v, str) or not re.fullmatch(r"\d+(\.\d+)*", v):
+        return None
+    return tuple(int(n) for n in v.split("."))
+
+
+def _running_is_older(h: dict | None) -> bool:
+    """Is the service that answered an OLDER Omna than this program? Only when
+    both numbers are known; a copy that reports none is left alone."""
+    mine, running = _version_numbers(config.plugin_version()), _version_numbers((h or {}).get("plugin"))
+    return bool(mine and running and running < mine)
+
+
+def _replace_older_service(a) -> bool:
+    """Bug 3 (1.20, open item 47): after an update, the service that was already
+    running stayed the OLD version until a setting change or a restart, while
+    `omna status` printed the new number (owner's Mac 2026-12-19, 1.18 to 1.19).
+    Nothing replaced it: `omna ensure` saw Omna answering and was done.
+
+    `omna ensure` and `omna init` (the install line runs both) now restart a
+    running copy that is older than this program, the same way a settings
+    change does. Older only: a newer copy is never replaced by an older
+    command, so two installs on one computer cannot keep restarting each
+    other. True when a restart was started."""
+    port = getattr(a, "port", None) or config.DEFAULT_PORT
+    h = _health(port)
+    if not _running_is_older(h) or _restart_in_progress():
+        return False
+    if _who_answers(port) != "omna":        # finding 6: it must prove it is this computer's Omna
+        return False
+    with contextlib.redirect_stdout(io.StringIO()):     # `omna ensure` prints nothing on success
+        return bool(_restart_daemon(a, smart=bool(h.get("smart", False))))
+
+
 def _save_policy(pol: Policy, a=None) -> None:
     pol.save()
     print("omna: saved. Omna restarted, so this applies now." if _restart_daemon(a)
@@ -443,6 +479,7 @@ def cmd_ensure(a) -> int:
         app_bundle.repair_if_stale(**app_bundle.own_python())
     if _restart_in_progress():          # #33b: the restart brings it back; a copy of ours would be a second one
         return 0
+    _replace_older_service(a)           # bug 3: an update must not leave the old version running
     with _start_lock():
         who = _who_answers(a.port)
         if who in ("omna", "busy"):
@@ -816,6 +853,8 @@ def _status_details(a) -> int:
     if h:
         speed = f", {h['avg_mask_ms_this_run']} ms average to mask" if h.get("avg_mask_ms_this_run") else ""
         print(f"proxy:        running on {config.base_url(a.port)}  (smart masking {_smart_word(h)}, secrets {'restored locally, never on disk' if h.get('restore_secrets', True) else 'redacted for good'}, {h['requests_this_run']} requests this run{speed})")
+        if _version_numbers(h.get("plugin")) and _version_numbers(__version__) and h.get("plugin") != __version__:
+            print(f"              WARNING — Omna {h.get('plugin')} is still running; {__version__} is installed  → `omna stop`, then `omna start -d`")
         if pause.masking_off():
             print(pause.status_line())
     else:
@@ -1235,6 +1274,12 @@ def cmd_status(a) -> int:
         out.append(("  To fix: " if i == 0 else "          ") + f)
     out.append("")
 
+    # Bug 3 (1.20): the last line below is the INSTALLED version. After an
+    # update it showed the new number while the old version was still masking.
+    running_v = h.get("plugin")
+    if _version_numbers(running_v) and _version_numbers(__version__) and running_v != __version__:
+        out.append(f"  {'Update':<17}⚠ Omna {running_v} is still running — {__version__} is installed")
+        out.append(f"{IND}To switch: omna stop, then omna start -d")
     msgs, refused, details = today_counts()
     line = f"{_n(msgs)} message{'' if msgs == 1 else 's'} to AI · {_n(details)} private detail{'' if details == 1 else 's'} hidden"
     out.append(f"  {'Today':<17}{line}")
@@ -1598,6 +1643,16 @@ def _open_claude_code() -> int:
 
 
 def cmd_init(a) -> int:
+    rc = _init(a)
+    # Bug 3 (1.20): the install line is also how people update, and it runs
+    # `omna init` first. Whether or not the steps above finished, a copy of an
+    # older version must not be left running.
+    if _replace_older_service(a) and (_health(a.port) or {}).get("plugin") == config.plugin_version():
+        print(f"omna: updated. Omna restarted, so version {config.plugin_version()} is running now.")
+    return rc
+
+
+def _init(a) -> int:
     # A (re)install starts a new session: the list of hidden values is emptied
     # (owner decisions 5-7). The Keychain keys stay (decision 17).
     config.end_session()
@@ -1641,10 +1696,12 @@ def cmd_init(a) -> int:
             route = _mac_apps_route()
             if route and route[1]:
                 # Row 37: set up before (an AI agent re-ran the install line): still on.
+                # Bug 3 (1.20): that is an update, not a failure. It ended with exit
+                # code 1 and told the person to open Terminal, with nothing left to do.
                 print("omna: the Mac password step did not run (it needs the Terminal app). "
                       "Omna stays as it was set up before.")
-            else:
-                print("omna: NOT finished — the Mac password step did not complete, so nothing is masked yet.")
+                return 0
+            print("omna: NOT finished — the Mac password step did not complete, so nothing is masked yet.")
             print("      Open the Terminal app, run `omna init`, and type your Mac password when asked.")
             return 1
         say("      Mac: system proxy + certificate installed — every AI app on this Mac is masked, not just Claude Code.")

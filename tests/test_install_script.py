@@ -87,7 +87,7 @@ Omna is active. Everything you send to an AI from this Mac is masked. `omna stat
 INIT_NO_TERMINAL = """sudo: a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper
 sudo: a password is required
 omna: Omna needs your Mac password once, to set up your Mac (`omna init --details` shows exactly what it runs).
-omna: the Mac password step did not run (it needs the Terminal app). Omna stays as it was set up before.
+omna: NOT finished — the Mac password step did not complete, so nothing is masked yet.
       Open the Terminal app, run `omna init`, and type your Mac password when asked."""
 
 
@@ -117,10 +117,12 @@ def test_the_install_screen_shows_what_init_asks_the_person_to_do(tmp_path):
 
 
 def test_without_a_terminal_one_clear_line_says_open_terminal_and_run_omna_init(tmp_path):
+    # A Mac that was never set up. On one that already was, `omna init` now ends
+    # with exit code 0 (bug 3, 1.20: tests/test_update_runs_new_version.py).
     rc, screen = _install_with_init_saying(tmp_path, INIT_NO_TERMINAL, 1)
     assert rc == 1 and "Omna is ON" not in screen
     assert screen.count("Open the Terminal app, run `omna init`") == 1
-    assert "nothing is masked" not in screen
+    assert "nothing is masked yet" in screen
     assert "Run the install line again" not in screen      # it would fail again in the same shell
     assert "omna-plugin==" not in screen and "sudo:" not in screen
     assert "a terminal is required" in (tmp_path / ".omna" / "install.log").read_text()   # kept for us

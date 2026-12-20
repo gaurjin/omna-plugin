@@ -216,6 +216,18 @@ def self_command() -> list[str]:
     return [sys.executable, "-m", "omna_plugin.cli"]
 
 
+def plugin_version() -> str:
+    """This program's own version, read the same way the running service reads
+    the number it reports (proxy.py) but without loading the masking engine:
+    `omna ensure` asks at the start of every Claude Code chat."""
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return version("omna-plugin")
+    except PackageNotFoundError:
+        return "0.0.0+unknown"
+
+
 def this_computer() -> str:
     """"this Mac" on a Mac, "this computer" anywhere else — a Linux person never reads "Mac" (B26)."""
     import sys
