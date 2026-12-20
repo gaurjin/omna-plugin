@@ -13,7 +13,9 @@ there instead of the internet).
     .venv/bin/python scripts/bench_idle_cpu.py --case extension --conns 6 --reqs 50
 
 Cases:
-  extension  a browser that has Omna for Chrome (its check-in is fresh)
+  extension  a browser that has Omna for Chrome (its check-in is fresh). Opened
+             since Omna 1.20 like any browser (bug 7: a window of it without
+             the extension must be seen), so it costs about what "plain" costs
   plain      a browser without it (background requests are opened and left alone)
 
 Output: CPU-seconds of the door process, of the `lsof`/`ps` it ran, and the

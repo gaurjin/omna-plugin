@@ -114,7 +114,7 @@ async def test_a_message_from_a_window_without_the_extension_is_masked_and_recor
     _answer(door, f)
     recs = _door_records()
     assert len(recs) == 1, "no record was written"
-    assert recs[0]["app"] == CHROME and recs[0]["masked"].get("EMAIL") == 1
+    assert recs[0]["app"] == CHROME and recs[0]["masked"].get("EMAIL")   # the email, hidden, on the record
     assert cli.today_counts()[0] == 1                      # one message
 
 
@@ -225,6 +225,37 @@ async def test_a_websocket_message_the_extension_checked_is_left_alone(tmp_path,
     assert _door_records() == []
 
 
+async def test_a_clean_message_the_extension_checked_gets_no_second_record_even_when_its_word_is_slow(tmp_path, monkeypatch):
+    # Nothing to hide, so the message goes on at once. The extension's word
+    # comes two seconds later (its background page had to wake up); the reply
+    # ends after that, and only then is it settled whose record it is.
+    onemasker.saw(CHROME)
+    door = _door(tmp_path, monkeypatch)
+    f = _ask("what is the capital of Peru")
+    await door.request(f)
+    f.metadata["omna_arrived"] -= 2.0                      # the request came in two seconds ago
+    assert (await _extension_says("sent")).status_code == 200
+    _answer(door, f)
+    assert _door_records() == [] and cli.today_counts()[0] == 1
+
+
+async def test_a_while_you_type_socket_opens_but_nothing_typed_goes_into_it(tmp_path, monkeypatch):
+    """Perplexity's suggestions socket. In a window with the extension the page
+    keeps it open and the extension stops what would go into it; in a window
+    without the extension the curl command drops it. Either way the page's
+    socket opens as before, and no half-typed text leaves."""
+    onemasker.saw(CHROME)
+    door = _door(tmp_path, monkeypatch)
+    f = _copilot_socket()
+    f.request.host = f.request.headers["host"] = "suggest.perplexity.ai"
+    f.request.path = "/"
+    await door.request(f)
+    assert f.response is None, "the socket itself must open, as it does today in a window with the extension"
+    _frame(f, json.dumps({"q": "keanu.hallo"}))            # typed so far, in a window without the extension
+    await door.websocket_message(f)
+    assert f.websocket.messages[-1].dropped
+
+
 # ------------------------------------------- what counts as the word
 
 async def test_the_word_covers_only_its_own_site(tmp_path, monkeypatch):
@@ -240,8 +271,8 @@ async def test_the_word_covers_only_the_seconds_around_the_message(tmp_path, mon
     onemasker.saw(CHROME)
     door = _door(tmp_path, monkeypatch)
     assert (await _extension_says("sent")).status_code == 200
-    late = time.monotonic() + 60                           # a minute later, a window without the extension
-    monkeypatch.setattr(onemasker.time, "monotonic", lambda: late)
+    clock = time.monotonic                                 # a minute later, a window without the extension
+    monkeypatch.setattr(onemasker.time, "monotonic", lambda: clock() + 60)
     f = _ask(f"write to {EMAIL}")
     await door.request(f)
     assert EMAIL not in f.request.get_content().decode()

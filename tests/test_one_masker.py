@@ -1,6 +1,7 @@
 """Rebuild 2026-12-07 (owner decision 18): with both products on, ONE masker per
-message. A browser with Omna's extension is masked by the extension only; the
-curl command lets that browser's website traffic pass untouched. Any browser."""
+message. A message Omna's extension checked is masked by the extension only; the
+curl command lets it pass untouched. Any browser. Since Omna 1.20 (bug 7) it is
+told message by message — see test_window_without_extension.py."""
 import asyncio
 
 import pytest
@@ -38,6 +39,7 @@ def _addon(tmp_path, monkeypatch, app):
 def test_a_browser_with_the_extension_is_left_to_the_extension(tmp_path, monkeypatch):
     brave = _addon(tmp_path, monkeypatch, "Brave Browser")
     onemasker.saw("Brave Browser")                       # its extension checked in
+    onemasker.vouch("ChatGPT")                           # and says it let this message go (bug 7)
     f = _send(brave)
     assert EMAIL.encode() in f.request.get_content()     # the curl command did not mask it again
     assert receipts.tail(0) == []                        # and did not count it (decision 19)

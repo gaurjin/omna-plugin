@@ -498,6 +498,12 @@ def create_app(
                 or not isinstance(engine, str) or len(engine) > 64
                 or not isinstance(unlisted, int) or isinstance(unlisted, bool) or not 0 <= unlisted <= 1_000_000):
             return JSONResponse({"error": "not a valid record"}, status_code=400)
+        # One masker per message (bug 7): this is also the extension's word
+        # that it just let a message or a file go on this site. Kept in
+        # memory for seconds, whether or not the record itself is kept.
+        if kind in onemasker.VOUCH_KINDS:
+            from . import sites
+            onemasker.vouch(sites.site_of(site))
         # Golden chart: while the curl command is paused, Chrome's record stays
         # in the extension only; the menu bar and the report do not go up.
         if not Policy.load().reports_enabled or pause.masking_off():
