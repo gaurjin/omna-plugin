@@ -15,7 +15,7 @@ import re
 from collections import Counter
 from datetime import datetime, time, timedelta
 
-from . import config, receipts, ruleset, shared
+from . import config, pause, receipts, ruleset, shared
 from .engine import engine_version
 
 SECRET_KINDS_HINT = ("KEY", "TOKEN", "SECRET", "PASSWORD", "JWT", "CONNECTION_STRING", "CREDENTIAL", "WEBHOOK")
@@ -58,12 +58,15 @@ def build(days: int = 7) -> dict:
     since = _window_start(now, days)
     recs = []
     period_recs: list[dict] = []          # every record of the period, in order (the exported report)
+    control_recs: list[tuple[datetime, dict]] = []   # every pause/stop/back-on line, also from before the period (#212)
     for r in all_recs:
         t = _parse_ts(str(r.get("ts", "")))
         if t is None:
             continue
         if t.tzinfo is None:
             t = t.replace(tzinfo=now.tzinfo)
+        if r.get("note") in CONTROL_NOTES:
+            control_recs.append((t, r))
         if t >= since:
             period_recs.append(r)
         if t >= since and not (r.get("door") == "chrome" and r.get("kind") == "sent"):
@@ -95,19 +98,12 @@ def build(days: int = 7) -> dict:
     rulesets: list[str] = []          # ruleset fingerprints, in the order first seen (finding 15)
     # Protection switched off on purpose (Pause, `omna stop`) — finding 16.
     # These lines are not requests: they are taken out before anything is counted.
-    control = [r for _, r in recs if r.get("note") in CONTROL_NOTES]
-    pauses: list[dict] = []           # each time protection was off: when, how it began, when it ended
-    for t, r in recs:
-        note = r.get("note")
-        if note in ("protection-paused", "protection-stopped"):
-            pauses.append({"start": t, "end": None, "seconds": 0,
-                           "how": "Paused" if note == "protection-paused" else "Stopped"})
-        elif note == "protection-resumed" and pauses and pauses[-1]["end"] is None:
-            pauses[-1]["end"] = t
-            pauses[-1]["seconds"] = int(r.get("off_seconds") or max(0, (t - pauses[-1]["start"]).total_seconds()))
+    # Each time protection was off: when, how it began, when it ended. The
+    # count and the total below come from this one list (#212).
+    pauses = _off_periods(control_recs, since, now)
     recs = [(t, r) for t, r in recs if r.get("note") not in CONTROL_NOTES]
-    off_times = sum(1 for r in control if r.get("note") != "protection-resumed")
-    off_seconds = sum(int(r.get("off_seconds") or 0) for r in control if r.get("note") == "protection-resumed")
+    off_times = len(pauses)
+    off_seconds = sum(p["seconds"] for p in pauses)
     for t, r in recs:
         for k, v in (r.get("masked") or {}).items():
             by_kind[k] += v
@@ -216,7 +212,8 @@ def build(days: int = 7) -> dict:
         "rulesets": rulesets,
         "by_masking": dict(by_masking.most_common()),
         "pauses": [{"start": p["start"].strftime("%Y-%m-%d %H:%M"), "end": p["end"].strftime("%Y-%m-%d %H:%M") if p["end"] else None,
-                    "seconds": p["seconds"], "how": p["how"]} for p in pauses],
+                    "seconds": p["seconds"], "how": p["how"],
+                    **({"began": p["began"].strftime("%Y-%m-%d %H:%M")} if p.get("began") else {})} for p in pauses],
         "protection_off_times": off_times,
         "protection_off_seconds": off_seconds,
         "sessions": len(sessions),
@@ -284,6 +281,62 @@ def _masking_line(d: dict) -> str:
 
 
 CONTROL_NOTES = ("protection-paused", "protection-stopped", "protection-resumed")
+
+
+def _off_periods(control: list[tuple[datetime, dict]], since: datetime, now: datetime) -> list[dict]:
+    """Each time protection was off, cut to the report's period (#212).
+
+    ``control`` is every pause / stop / back-on line of the whole log, in
+    order. A time off is paired with its "back on" BEFORE the period is
+    applied, so a pause that began before the period (paused 23:55, back on
+    00:05) shows the part inside it, and one that is still going on runs to
+    ``now``. ``began`` is set when the start shown is the period's start.
+    """
+    periods: list[dict] = []
+    cur: dict | None = None
+    for t, r in control:
+        note = r.get("note")
+        if note == "protection-resumed":
+            secs = int(r.get("off_seconds") or 0)
+            if cur is None:
+                if not secs:
+                    continue
+                # Its start line is not in the log; the line itself says how long.
+                cur = {"start": t - timedelta(seconds=secs), "how": "Paused or stopped"}
+                periods.append(cur)
+            cur["end"] = t
+            cur["full"] = secs or max(0, int((t - cur["start"]).total_seconds()))
+            cur = None
+        elif cur is not None and cur["how"] == "Paused" and note == "protection-stopped":
+            continue            # `omna stop` during a Pause: off without a break (pause._pause_becomes_stop)
+        else:
+            cur = {"start": t, "end": None, "full": 0, "how": "Paused" if note == "protection-paused" else "Stopped"}
+            periods.append(cur)
+    # No "back on" line: still off only if the pause note of that very pause is
+    # there now. Otherwise the line was never written (Local Reports off at the
+    # time) and nobody knows the end: listed in its own period, no time made up.
+    live = pause.state() if cur is not None else None
+    going_on = cur if live and abs(live["since"] - cur["start"].timestamp()) < 300 else None
+    out = []
+    for p in periods:
+        start, end = p["start"], p["end"]
+        if p is going_on:
+            first = max(start, since)
+            seconds = max(0, int((now - first).total_seconds()))
+        elif end is None:
+            if start < since:
+                continue
+            first, seconds = start, 0
+        else:
+            if end < since or (end == since and start < since):
+                continue        # over before the period began
+            first = max(start, since)
+            seconds = p["full"] if start >= since else max(0, int((end - first).total_seconds()))
+        row = {"start": first, "end": end, "seconds": seconds, "how": p["how"]}
+        if first > start:
+            row["began"] = start
+        out.append(row)
+    return out
 
 
 def _off_total(seconds: int, words: bool = False) -> str:
@@ -385,8 +438,9 @@ def render_text(d: dict) -> str:
     lines.append("          " + _ruleset_line(d))
     lines.append("          " + _protection_off_line(d))
     for p in d.get("pauses", []):
-        end = f"back on {p['end']}, {_duration(p['seconds'])}" if p["end"] else "not back on in this period"
-        lines.append(f"          {p['how'].lower()} {p['start']} · {end}")
+        end = f"back on {p['end']}, {_duration(p['seconds'])}" if p["end"] else "not back on in this period" + _so_far(p, ", ")
+        began = f" (began {p['began']})" if p.get("began") else ""
+        lines.append(f"          {p['how'].lower()} {p['start']}{began} · {end}")
     lines.append("          " + _masking_line(d))
     apps_str = " · ".join(
         f"{k} {v}" + (" (bypassed)" if k in d["bypassed_apps"] else "") for k, v in d["by_app"].items()
@@ -860,6 +914,11 @@ def _duration(seconds: int) -> str:
     return " ".join(parts)
 
 
+def _so_far(p: dict, lead: str = "") -> str:
+    """'10 minutes so far' for a time off that is still going on (#212), else ''."""
+    return f"{lead}{_duration(p['seconds'])} so far" if not p["end"] and p["seconds"] else ""
+
+
 def _n(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
@@ -979,8 +1038,9 @@ def render_html(d: dict) -> str:
                + "</table>") if ex_rows else "<p class=h-sub>No record with something hidden in this period yet.</p>"
     notes = _notes(d)
     pause_rows = "".join(
-        f"<tr><td>{e(p['how'])}</td><td class=num>{e(p['start'])}</td>"
-        f"<td class=num>{e(p['end'] or 'not back on in this period')}</td><td>{e(_duration(p['seconds']) if p['end'] else '—')}</td></tr>"
+        f"<tr><td>{e(p['how'])}</td><td class=num>{e(p['start'] + (' (began ' + p['began'] + ')' if p.get('began') else ''))}</td>"
+        f"<td class=num>{e(p['end'] or 'not back on in this period')}</td>"
+        f"<td>{e(_duration(p['seconds']) if p['end'] else _so_far(p) or '—')}</td></tr>"
         for p in d.get("pauses", []))
     pause_table = (
         "<h3>Protection was off</h3><p class=h-sub>You paused or stopped Omna. While it was off, messages went to the AI as they were "
