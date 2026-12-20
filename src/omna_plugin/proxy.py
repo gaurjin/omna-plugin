@@ -647,7 +647,9 @@ def create_app(
 
         if not _dashboard_ok(request):
             return _page_or_401(request)
-        d = dash.snapshot(days=7, sent_as_is=stats.get("sent_as_is", 0))
+        # On a worker thread, never on the loop that masks (#208). The page
+        # polls this every 3 s: `live` reads only the log lines written since.
+        d = await asyncio.to_thread(dash.live, 7, stats.get("sent_as_is", 0))
         return Response(dash.render(d), media_type="text/html; charset=utf-8", headers={"cache-control": "no-store"})
 
     async def dashboard_json(request: Request) -> Response:
@@ -655,7 +657,7 @@ def create_app(
 
         if not _dashboard_ok(request):
             return _unauthorised()
-        return JSONResponse(dash.snapshot(days=7, sent_as_is=stats.get("sent_as_is", 0)))
+        return JSONResponse(await asyncio.to_thread(dash.snapshot, 7, stats.get("sent_as_is", 0)))
 
     _NO_STORE = {"cache-control": "no-store"}
 

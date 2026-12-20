@@ -19,6 +19,7 @@ from . import config, receipts, ruleset, shared
 from .engine import engine_version
 
 SECRET_KINDS_HINT = ("KEY", "TOKEN", "SECRET", "PASSWORD", "JWT", "CONNECTION_STRING", "CREDENTIAL", "WEBHOOK")
+WHAT_LEFT_THE_MACHINE = "masked requests only, to the AI provider you were already using; nothing to Omna"
 
 
 def _parse_ts(ts: str) -> datetime | None:
@@ -251,7 +252,7 @@ def build(days: int = 7) -> dict:
         "chain": {"intact": chain_ok, "receipts": chain_n, "message": chain_msg},
         "tools": sorted(tools.values(), key=lambda x: (-x["requests"], x["tool"])),
         "example": example,
-        "what_left_the_machine": "masked requests only, to the AI provider you were already using; nothing to Omna",
+        "what_left_the_machine": WHAT_LEFT_THE_MACHINE,
         # The exported Proof Report's numbers (PDF / CSV / JSON — issue 10).
         "plain": plain_numbers,
         # Owner item 53: the person's two lists — the counts of words now, and
