@@ -316,6 +316,11 @@ def _off_periods(control: list[tuple[datetime, dict]], since: datetime, now: dat
     # there now. Otherwise the line was never written (Local Reports off at the
     # time) and nobody knows the end: listed in its own period, no time made up.
     live = pause.state() if cur is not None else None
+    if live and abs(live["since"] - cur["start"].timestamp()) < 300 and 0 < live["until"] <= now.timestamp():
+        # A timed Pause whose note stayed behind ended at its own end time.
+        cur["end"] = cur["start"] + timedelta(seconds=live["until"] - cur["start"].timestamp())
+        cur["full"] = int(live["until"] - cur["start"].timestamp())
+        live = None
     going_on = cur if live and abs(live["since"] - cur["start"].timestamp()) < 300 else None
     out = []
     for p in periods:

@@ -166,3 +166,17 @@ def test_an_old_stop_whose_back_on_line_was_never_written_is_not_still_off_today
     assert today["pauses"] == [] and today["protection_off_times"] == 0
     assert week["pauses"] == [{"start": "2026-12-10 09:00", "end": None, "seconds": 0, "how": "Stopped"}]
     assert week["protection_off_times"] == 1 and week["protection_off_seconds"] == 0
+
+
+def test_a_timed_pause_that_already_ended_is_not_still_going_on(monkeypatch):
+    """Review 2026-12-20: a 15-minute menu-bar Pause whose note stayed behind
+    (the menu bar was quit, no chat ran `omna ensure`) ended at its own end
+    time. The report must not say "not back on, still off"."""
+    with _local_tz("IST-5:30"):
+        _control("protection-paused", "2026-12-17T23:50:00+0530", auto_end_seconds=900)
+        since = datetime.strptime("2026-12-17T23:50:00+0530", "%Y-%m-%dT%H:%M:%S%z").timestamp()
+        pause.path().write_text(json.dumps({"since": since, "until": since + 900, "by": "menubar"}))
+        d = _today_at_0010(monkeypatch)
+    assert d["pauses"] == [{"start": "2026-12-18 00:00", "end": "2026-12-18 00:05", "seconds": 300,
+                            "how": "Paused", "began": "2026-12-17 23:50"}]
+    assert d["protection_off_times"] == 1 and d["protection_off_seconds"] == 300
