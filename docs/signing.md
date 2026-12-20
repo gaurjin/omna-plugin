@@ -1,6 +1,6 @@
 # How to check that the Omna you installed is the Omna we published
 
-Three distribution routes, three different guarantees. Here is what each one
+Two distribution routes, two different guarantees. Here is what each one
 actually gives you, without overstating it.
 
 ## 1. Homebrew cask — signed by Apple's notary service
@@ -38,17 +38,7 @@ reason the notarization ticket cannot be *stapled* into a bare CLI binary;
 Gatekeeper verifies it online instead, which we tested by setting the
 quarantine attribute on a fresh download and running it.
 
-## 2. GitHub release assets — SHA-256 checksums
-
-Every release carries `SHA256SUMS.txt`. Verify a download before using it:
-
-```sh
-curl -fsSLO https://github.com/gaurjin/omna-plugin/releases/download/v0.6.0/omna-0.6.0-macos-arm64.zip
-curl -fsSLO https://github.com/gaurjin/omna-plugin/releases/download/v0.6.0/SHA256SUMS.txt
-shasum -a 256 -c SHA256SUMS.txt --ignore-missing
-```
-
-## 3. `uv tool install` from git — signed commits and tags
+## 2. `uv tool install` from git — install from a fixed tag
 
 ```sh
 uv tool install --python 3.12 git+https://github.com/gaurjin/omna-plugin@v0.6.0

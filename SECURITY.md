@@ -94,5 +94,6 @@ those upstream, though we would still like to hear about it so we can pin or pat
 - Releases are tagged and published from this repository.
 - The masking engine ships as a compiled wheel (`omna-pii-mask`) built from a private kernel; its
   release artefacts are built in CI, not on a laptop.
-- Dependencies are pinned in `uv.lock`.
+- `uv.lock` pins the dependencies for this repo and the Homebrew build. The curl command installs from
+  PyPI, using the version ranges in `pyproject.toml`.
 - See `docs/SBOM.md` for the component inventory and how to regenerate it.

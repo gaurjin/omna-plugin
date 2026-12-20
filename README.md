@@ -44,8 +44,8 @@ like `[EMAIL_1]` until you turn it on. Then real values come back in browsers, d
 - **Nothing you type is sent to Omna.** Your requests go only to the provider you were already using.
   Omna counts installs, uninstalls and, once a day, how many of each kind of value were hidden (a random id + version + counts, never the text — [details](#what-omna-sends-and-to-whom); off with `OMNA_NO_TELEMETRY=1`).
   A local receipt log (no values, hash-chained) shows what was caught — Omna for Chrome's too.
-- **16 ms** to mask a 68 KB request — measured, not estimated, on an M5 MacBook Air, and it is on top of a
-  call that already takes seconds. You will not feel it. ([How it was measured](#speed).)
+- **You will not feel it.** Masking runs on top of a call that already takes seconds, and `omna status`
+  shows your own average. ([Speed](#speed).)
 
 Same compiled engine as Omna for Chrome and the `omna` Python library. New to Omna? Read the [FAQ](docs/faq.md).
 
@@ -219,7 +219,7 @@ omna log --verify
 | `omna tls [strict\|default\|pin HOST\|unpin HOST]` | How Omna verifies the AI provider on the way out. With no argument it shows the current mode and pinned hosts. `strict` checks providers against the certifi bundle instead of this machine's trust store. `pin HOST` shows the live keys; add `--save` to store them (a pinned host stops working if its certificate rotates). |
 | `omna version` | Print the plugin and engine versions. |
 | `omna forget` | Wipe the token registry and its encryption key (personal-data tokens renumber; a secret's stand-in number is never reused, even after this). |
-| `omna crash [--show N] [--send] [--clear]` | What broke on this machine. Masked by Omna's own engine before it is written to disk, and **never sent anywhere** — `--send` opens a GitHub issue pre-filled with the report you just read, and you submit it or close the tab. |
+| `omna crash [--show N] [--send] [--issue] [--always\|--never] [--clear]` | What broke on this machine. Masked by Omna's own engine before it is written to disk, and **sent to omna.dev only if you say so**: `--send` sends the pending reports now, `--always` sends them from now on (`--never` stops it), or you answer yes to the one question asked after a crash. `--issue` opens a GitHub issue pre-filled with the report instead, and you submit it or close the tab. |
 | `omna verify-model` | Re-hash both on-device smart models and compare every file to the hash this engine was built against. Does the full check every time, never a cached answer. |
 | `omna dashboard` | Open the live dashboard. It is protected by a local token (`~/.omna/dashboard.token`, owner-only), so another program on your machine cannot read your numbers over HTTP. The token is never part of the address the browser keeps: it rides after a `#` once, then in a header. |
 | `omna mappings` | Open the Mappings Review screen — every value Omna has masked, real values hidden until you click Reveal. Same token as the dashboard. |
@@ -247,20 +247,13 @@ Omna is on — protecting everything below
 
 ## Speed
 
-Measured on a MacBook Air M5 with Claude Code 2.1.274, a 4-request task (read a file, write a file, answer):
-
-| | direct | through omna |
-|---|---|---|
-| wall time | 8.8 s | 9.8 s |
-| fast masking, 68 KB request body | | **16 ms** |
-
-Fast masking (rules + checksums) is the 16 ms. Smart masking (off by default, `omna smart on`) adds on-device models:
-the compact model alone is ~15 ms a message (the default); with the opt-in OpenAI privacy filter
-too (`omna privacy-filter on`, 16 GB machines) a typed message is ~0.5 s, 8 KB ~1.5 s, 64 KB ~14 s,
-measured on the same Mac with 4 cores (see [Smart masking](#smart-masking-off-by-default-models-chosen-for-you)).
+Fast masking (rules + checksums) runs on top of an AI call that already takes seconds: you will not feel it.
+Smart masking (off by default, `omna smart on`) adds on-device models, which take longer; the opt-in OpenAI
+privacy filter (`omna privacy-filter on`, 16 GB machines) takes longest on long messages
+(see [Smart masking](#smart-masking-off-by-default-models-chosen-for-you)).
 
 `omna status` reports the real average for **your** machine and your traffic
-(`avg_mask_ms_this_run`), so you never have to take this table's word for it.
+(`avg_mask_ms_this_run`), so you never have to take our word for it.
 
 The proxy relays the stream as it arrives (pings included), forwards `anthropic-beta`, `anthropic-version`,
 `cache_control` and the `system` array untouched, and forwards provider errors unmodified, per Claude Code's
@@ -279,7 +272,7 @@ The proxy relays the stream as it arrives (pings included), forwards `anthropic-
 | `paused.json` | only while masking is paused or stopped on purpose: since when, and when the pause ends by itself. | 0600 |
 | `proxy.log`, `omna.pid` | background-process housekeeping | |
 | `policy.json` | which tools/apps/hosts are covered, and — only if you ran `omna enroll` — an organisation name, a department name, and a random device id. | 0600 |
-| `crashes.jsonl` | the last 50 crashes: error type, message, stack frames (filenames only), versions. Masked by the engine before it is written, so a value that leaked into an error message is a token here too. Never sent. | 0600 |
+| `crashes.jsonl` | the last 50 crashes: error type, message, stack frames (filenames only), versions. Masked by the engine before it is written, so a value that leaked into an error message is a token here too. Sent to omna.dev only if you say so (`omna crash`). | 0600 |
 | `dashboard.token` | the local secret the dashboard asks for. | 0600 |
 | `install_id` | a random id made on the first `omna init`, so the uninstall and daily counts match the install count. Nothing else. | 0600 |
 | `usage_sent.json` | which days' counts were already sent (a short fingerprint per day), so a day is not sent twice. | |
@@ -316,12 +309,14 @@ No prompts, no values, no hosts, app names, username, hostname or file path. You
 (Mac or Linux) is in the request's user-agent. The code is one short file,
 `src/omna_plugin/installping.py`. Turn it all off with `OMNA_NO_TELEMETRY=1` or `DO_NOT_TRACK=1`.
 
-There is no crash reporter phoning home, no licence check, no update ping.
-When something crashes, it is written to `~/.omna/crashes.jsonl` on your machine and stays there —
-`omna crash` shows you the exact bytes, and `omna crash --send` opens a pre-filled GitHub issue
-that **you** submit, or close. That is a deliberate difference from tools that ship an opt-in
-crash reporter: an opt-in promise is something you have to trust, and a file on your disk is
-something you can read.
+Crash reports, only if you say so, to `https://omna.dev/api/public/crash`: the masked rows from
+`~/.omna/crashes.jsonl`, exactly as they sit on disk. They go only when you run `omna crash --send`,
+turn on `omna crash --always`, or answer yes to the one-time question Omna asks after a crash.
+`omna crash` shows you the exact bytes first, and sending never deletes your local copy.
+`omna crash --issue` opens a pre-filled GitHub issue instead, that **you** submit, or close.
+The code is one short file, `src/omna_plugin/crashsend.py`.
+
+There is no licence check and no update ping.
 
 ### Where the real values live, and what protects them
 
@@ -478,8 +473,8 @@ same as `omna forget` — it also resets your encryption key.
 
 **Restore on reply** is one switch for every app (menu bar → Settings), off by default. It changes only
 what comes *back*: with it off you read the stand-ins (`[EMAIL_1]`) that were actually sent; with it on
-the real values come back in every browser, desktop app and agent. **Masking is not affected by it and
-is never optional.** In Omna for Chrome the same switch is also off by default, on purpose, so people
+the real values come back in every browser, desktop app and agent. **Restore on reply does not change
+masking.** In Omna for Chrome the same switch is also off by default, on purpose, so people
 learn the stand-ins first.
 
 A reply only ever gets back the real values that request itself sent: a value you typed into claude.ai
@@ -579,7 +574,7 @@ upload is refused, never sent.
   refused, never forwarded unmasked, and named: `omna status` shows `refused: AppName → host ×N (pinned)`
   with the exact `omna bypass app "AppName"` command to let it through untouched instead.
 - If the daemon goes down, what a browser does next depends on whether it already loaded the PAC file: one
-  that hasn't yet falls back to DIRECT (unmasked) until `launchd` restarts the daemon (seconds); one that
+  that hasn't yet falls back to DIRECT (unmasked) until the menu bar restarts it (seconds); one that
   already cached the proxy address instead fails closed (a connection error, nothing loads) until then. This
   Mac's `file://` PAC is not honoured by Safari/Chrome, so the PAC itself is served by the proxy — an honest
   limit either way, not a fail-closed guarantee like the coding-CLI door.
