@@ -49,6 +49,7 @@ import json
 import os
 import threading
 import time
+from contextlib import contextmanager
 from datetime import date
 from typing import Iterator
 
@@ -70,6 +71,37 @@ _LOCK = threading.Lock()
 _HEAD: dict[str, tuple[tuple[int, int], str]] = {}   # path -> (stamp, last hash)
 _KEYS: dict[str, bytes | None] = {}
 _TAIL_BYTES = 64 * 1024
+
+# Reading the log on a worker thread while the proxy's loop masks (#208).
+# Python lets one thread run at a time. A reader that goes back to the disk
+# every few lines hands that turn over and takes it straight back, and the
+# loop, woken each time for nothing, never gets to ask for it: measured, the
+# loop went 0.6 s without running while a 20,000-line log was read 8 KB at a
+# time. So the log is read in large pieces. And a long read that says it runs
+# beside the loop (``beside_the_loop``) stops for a moment every few lines, so
+# a message being masked waits milliseconds for its turn, not the read's end.
+_READ_BUFFER = 1024 * 1024
+_BREATHE_EVERY = 32
+_BREATHE_SECONDS = 0.001
+_BESIDE_THE_LOOP = threading.local()
+
+
+@contextmanager
+def beside_the_loop():
+    """Around a long read on a worker thread of the running proxy: the read
+    gives way to the loop that masks. Commands (`omna report`, `omna log`)
+    have no loop to give way to and read at full speed."""
+    _BESIDE_THE_LOOP.on = True
+    try:
+        yield
+    finally:
+        _BESIDE_THE_LOOP.on = False
+
+
+def _breathe(n: int) -> None:
+    """Called once per line read."""
+    if n % _BREATHE_EVERY == 0 and getattr(_BESIDE_THE_LOOP, "on", False):
+        time.sleep(_BREATHE_SECONDS)
 
 
 FORMAT = 1
@@ -249,8 +281,9 @@ def _iter(path, since: date | None = None, until: date | None = None) -> Iterato
         return
     key = None
     key_loaded = False
-    with open(path, "r", encoding="utf-8") as f:
-        for line in f:
+    with open(path, "r", encoding="utf-8", buffering=_READ_BUFFER) as f:
+        for n, line in enumerate(f, 1):
+            _breathe(n)
             line = line.strip()
             if not line:
                 continue
@@ -456,39 +489,132 @@ def count() -> int:
     return sum(1 for _ in _iter(config.receipts_path()))
 
 
-def _walk() -> Iterator[tuple[int, dict, str | None]]:
-    """Every receipt, its position, and the verdict on its link: the ONE place
-    the chain is judged.
-
-    verify() and bad_receipts() each used to walk the file themselves, and
-    after a reinstall they disagreed about the same file (found 2026-12-16):
-    bad_receipts() was written later and never learned the anchor rule that
-    verify() applies to line 1, so ``omna status`` called a healthy chain
-    damaged while ``omna log --verify`` and the report called it intact.
+class _Chain:
+    """Judges each receipt's link in turn. ``step`` is the ONE place the chain
+    is judged: ``_walk`` (the whole file) and ``Follower`` (only what was
+    appended, #208) both go through it, so they cannot disagree.
 
     ``problem`` is None when the receipt checks out, else the sentence a
     person reads. The walk goes on after a bad link: each later receipt still
     checks against the one before it (#40), so one bad line does not make
     every later receipt unprovable.
     """
-    prev = GENESIS
-    n = 0
-    for rec in _iter(config.receipts_path()):
-        n += 1
+
+    def __init__(self) -> None:
+        self.prev = GENESIS
+        self.n = 0
+
+    def step(self, rec: dict) -> str | None:
+        self.n += 1
+        n = self.n
         if "_corrupt" in rec:
             # nothing to chain onto, so the next receipt is judged against the
             # same prev this one was (as bad_receipts() always did)
-            yield n, rec, f"line {n} is not valid JSON"
-            continue
+            return f"line {n} is not valid JSON"
         if n == 1 and rec.get("prev") != GENESIS and rec.get("prev") == vault.load_anchor():
-            prev = rec["prev"]       # continues the chain of an earlier install (decision 17)
-        if rec.get("prev") != prev:
-            yield n, rec, f"line {n}: prev does not match the previous hash"
-        elif rec.get("hash") != _hash(prev, rec):
-            yield n, rec, f"line {n}: hash does not match its contents"
+            self.prev = rec["prev"]  # continues the chain of an earlier install (decision 17)
+        if rec.get("prev") != self.prev:
+            problem = f"line {n}: prev does not match the previous hash"
+        elif rec.get("hash") != _hash(self.prev, rec):
+            problem = f"line {n}: hash does not match its contents"
         else:
-            yield n, rec, None
-        prev = rec.get("hash", prev)
+            problem = None
+        self.prev = rec.get("hash", self.prev)
+        return problem
+
+
+def _walk() -> Iterator[tuple[int, dict, str | None]]:
+    """Every receipt, its position, and the verdict on its link.
+
+    verify() and bad_receipts() each used to walk the file themselves, and
+    after a reinstall they disagreed about the same file (found 2026-12-16):
+    bad_receipts() was written later and never learned the anchor rule that
+    verify() applies to line 1, so ``omna status`` called a healthy chain
+    damaged while ``omna log --verify`` and the report called it intact.
+    """
+    chain = _Chain()
+    for rec in _iter(config.receipts_path()):
+        problem = chain.step(rec)
+        yield chain.n, rec, problem
+
+
+class Follower:
+    """Reads the log once, then only the lines appended since (#208).
+
+    The dashboard page asks again every 3 s. Re-reading, decrypting and
+    re-checking every receipt ever written for each of those polls took
+    seconds on a big log; the log is append-only, so the next poll needs only
+    its new lines. The chain is judged line by line with the same ``_Chain``
+    as ``verify()``, carried on from where the last read stopped.
+
+    ``catch_up`` hands each new record to ``add``. When the file is not a
+    continuation of what was read (replaced, cut short, rewritten) it calls
+    ``restart`` first and reads from the top, so the caller forgets its tally.
+    A line whose newline has not been written yet is left for the next call.
+    """
+
+    _EDGE = 64      # bytes before the read position, kept to see that the file was only added to
+
+    def __init__(self) -> None:
+        self._forget()
+
+    def _forget(self) -> None:
+        self._at = 0
+        self._file: tuple[int, int] | None = None
+        self._edge = b""
+        self._chain = _Chain()
+        self._first_problem: tuple[int, str] | None = None
+
+    def _continues(self, f) -> bool:
+        st = os.fstat(f.fileno())
+        if self._file != (st.st_dev, st.st_ino) or st.st_size < self._at:
+            return False
+        f.seek(self._at - len(self._edge))
+        return f.read(len(self._edge)) == self._edge
+
+    def catch_up(self, add, restart) -> None:
+        try:
+            f = open(config.receipts_path(), "rb", buffering=_READ_BUFFER)
+        except FileNotFoundError:
+            if self._file is not None or self._at:
+                self._forget()
+                restart()
+            return
+        with f:
+            if not self._continues(f):
+                self._forget()
+                restart()
+                st = os.fstat(f.fileno())
+                self._file = (st.st_dev, st.st_ino)
+            f.seek(self._at)
+            key = None
+            key_loaded = False
+            last = b""
+            for n, raw in enumerate(f, 1):
+                if not raw.endswith(b"\n"):
+                    break            # still being written: read it whole next time
+                _breathe(n)
+                self._at += len(raw)
+                last = raw
+                line = raw.decode("utf-8", "replace").strip()
+                if not line:
+                    continue
+                if vault.is_sealed(line) and not key_loaded:
+                    key, key_loaded = _key(), True
+                rec = _open_line(line, key)
+                problem = self._chain.step(rec)
+                if problem and self._first_problem is None:
+                    self._first_problem = (self._chain.n, problem)
+                add(rec)
+            if last:
+                f.seek(max(0, self._at - self._EDGE))
+                self._edge = f.read(self._at - f.tell())
+
+    def verify(self) -> tuple[bool, int, str]:
+        """What ``verify()`` says about the lines read so far."""
+        if self._first_problem:
+            return False, self._first_problem[0], self._first_problem[1]
+        return True, self._chain.n, "chain intact"
 
 
 def verify() -> tuple[bool, int, str]:
@@ -500,16 +626,17 @@ def verify() -> tuple[bool, int, str]:
     return True, n, "chain intact"
 
 
-def details_once(records, by: str = "entity") -> dict[str, int]:
-    """How many DIFFERENT private details, per kind (``by="entity"``) or per
-    layer (``by="layer"``) — the one count every screen uses (#19, #14-15,
-    #41; lesson 95: every count that reaches the person counts the same thing).
-    A chat resends its history every turn, so a detail is counted once by its
-    private fingerprint. A finding with no fingerprint adds its own number; a
-    record with no findings at all adds its masked counts (older format)."""
-    seen: dict[str, set] = {}
-    loose: dict[str, int] = {}
-    for rec in records:
+class DetailsOnce:
+    """The count behind ``details_once``, one record at a time, so a screen
+    that stays open can add only the new records (#208)."""
+
+    def __init__(self, by: str = "entity") -> None:
+        self.by = by
+        self._seen: dict[str, set] = {}
+        self._loose: dict[str, int] = {}
+
+    def add(self, rec: dict) -> None:
+        by, seen, loose = self.by, self._seen, self._loose
         finds = [f for f in (rec.get("finds") or []) if isinstance(f, dict)]
         if not finds:
             if by == "entity":
@@ -520,7 +647,7 @@ def details_once(records, by: str = "entity") -> dict[str, int]:
                 for k, v in (rec.get("by_layer") or {}).items():
                     if isinstance(v, int) and v > 0:
                         loose[k] = loose.get(k, 0) + v
-            continue
+            return
         for f in finds:
             key = str(f.get(by) or "?")
             fps = f.get("fp")
@@ -530,10 +657,25 @@ def details_once(records, by: str = "entity") -> dict[str, int]:
                 seen.setdefault(key, set()).update(str(x) for x in fps)
             elif isinstance(f.get("n"), int) and f["n"] > 0:
                 loose[key] = loose.get(key, 0) + f["n"]
-    out = {k: len(v) for k, v in seen.items()}
-    for k, v in loose.items():
-        out[k] = out.get(k, 0) + v
-    return dict(sorted(out.items(), key=lambda kv: -kv[1]))
+
+    def result(self) -> dict[str, int]:
+        out = {k: len(v) for k, v in self._seen.items()}
+        for k, v in self._loose.items():
+            out[k] = out.get(k, 0) + v
+        return dict(sorted(out.items(), key=lambda kv: -kv[1]))
+
+
+def details_once(records, by: str = "entity") -> dict[str, int]:
+    """How many DIFFERENT private details, per kind (``by="entity"``) or per
+    layer (``by="layer"``) — the one count every screen uses (#19, #14-15,
+    #41; lesson 95: every count that reaches the person counts the same thing).
+    A chat resends its history every turn, so a detail is counted once by its
+    private fingerprint. A finding with no fingerprint adds its own number; a
+    record with no findings at all adds its masked counts (older format)."""
+    once = DetailsOnce(by)
+    for rec in records:
+        once.add(rec)
+    return once.result()
 
 
 def bad_receipts() -> tuple[int, list[tuple[int, str]]]:
