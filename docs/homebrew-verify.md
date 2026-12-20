@@ -12,13 +12,13 @@ Team ID are in [signing.md](signing.md), and the real checksum is in
 
 | Check | What it proves | Step |
 |---|---|---|
-| SHA-256 of the download | The zip is byte for byte the one the cask names | 1, 2, 3 |
-| Apple code signature | The program was not changed after we signed it | 4 |
-| Developer ID and Team ID | It was signed by us and not by someone else | 5 |
-| Gatekeeper (notarization) | Apple scanned this build and your Mac accepts it | 6 |
+| SHA-256 of the download | The zip is byte for byte the one the cask names | 1, 2 |
+| Apple code signature | The program was not changed after we signed it | 3 |
+| Developer ID and Team ID | It was signed by us and not by someone else | 4 |
+| Gatekeeper (notarization) | Apple scanned this build and your Mac accepts it | 5 |
 
-There is no GPG, minisign or cosign signature to check. The release has a checksum file and an
-Apple signature, and that is all. See "What is not signed, and why" in [signing.md](signing.md).
+There is no GPG, minisign or cosign signature to check. The cask has a checksum and the program
+has an Apple signature, and that is all. See "What is not signed, and why" in [signing.md](signing.md).
 
 The cask is Apple Silicon only and needs macOS Ventura or later.
 
@@ -80,29 +80,11 @@ Good: the 64 characters match the `sha256` line exactly.
 Bad: even one character is different. Download once more in case the file was cut short. If it
 is still different, do not unzip or run it.
 
-## 3. Check it against the release's checksum file (optional)
-
-Every release also carries `SHA256SUMS.txt`. In the same folder:
-
-```sh
-curl -fsSLO "https://github.com/gaurjin/omna-plugin/releases/download/v${VERSION}/SHA256SUMS.txt"
-shasum -a 256 -c SHA256SUMS.txt --ignore-missing
-```
-
-Good:
-
-```text
-omna-9.9.9-macos-arm64.zip: OK
-```
-
-Bad: `FAILED`, or a warning that a computed checksum did not match. The zip and the release do
-not agree. Do not use the zip.
-
-Steps 2 and 3 compare the zip with two files that both live on GitHub. They catch a broken or
-swapped download. Steps 4 to 6 are the stronger checks, because the signature comes from Apple
+Steps 1 and 2 compare the zip with the checksum in the cask, which lives on GitHub. They catch a
+broken or swapped download. Steps 3 to 5 are the stronger checks, because the signature comes from Apple
 and not from this repo.
 
-## 4. Check the code signature
+## 3. Check the code signature
 
 Homebrew links `omna` into its bin folder. `readlink -f` follows the link to the real file.
 
@@ -125,7 +107,7 @@ If `which omna` prints nothing, the install did not finish or your PATH does not
 Homebrew bin folder. See
 [troubleshooting-command-not-found.md](troubleshooting-command-not-found.md).
 
-## 5. Check who signed it
+## 4. Check who signed it
 
 A valid signature is not enough. Anyone with an Apple developer account can make one. This step
 checks that the signature is ours.
@@ -149,7 +131,7 @@ there. The last line must be `Authority=Apple Root CA`.
 Bad: a different name, a different Team ID, or no `Authority` lines at all. It is not our build.
 Go to [If a check fails](#if-a-check-fails).
 
-## 6. Check that your Mac accepts it
+## 5. Check that your Mac accepts it
 
 Apple notarizes each build. Your Mac checks that with Apple when it runs the program. So the
 plain test is to run it:
@@ -174,7 +156,7 @@ the network, and try once more. If the dialog comes back, go to
 `omna` is a command-line program, not an `.app` bundle. Two common Apple checks do not fit it.
 
 - `spctl --assess --type execute` on `omna` reports "the code is valid but does not seem to be
-  an app". That is expected. `spctl` is assessing it as an app, and it is not one. Step 4 is the
+  an app". That is expected. `spctl` is assessing it as an app, and it is not one. Step 3 is the
   right check.
 - `stapler validate` finds no ticket, and stapling fails with `Error 73`. That is expected too.
   Apple staples tickets only into `.app`, `.pkg` and `.dmg` files. For a bare program, Gatekeeper
