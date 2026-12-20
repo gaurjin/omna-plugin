@@ -4,7 +4,11 @@ sent). Three causes found in the code, 2026-12-09:
 1. The app behind a connection was looked up again on every request when the
    first lookup found no app (`lsof` + `ps` are separate programs).
 2. A browser that has Omna for Chrome was still opened (TLS) and read request
-   by request, only to be let through untouched (decision 18).
+   by request, only to be let through untouched (decision 18). From 1.10 to
+   1.19 its connections were passed through unopened instead. That left every
+   window of that browser WITHOUT the extension (private, Guest, another
+   profile) masked by nobody (Omna 1.20, bug 7), so it is opened again; what
+   it sends on its own (page loads, polls) is let through without being read.
 3. The menu bar's 10-second check opened a new connection each time: the
    service closed the kept-open one after 5 seconds.
 
@@ -58,16 +62,27 @@ async def test_a_connection_whose_app_is_not_found_is_looked_up_once():
     assert len(calls) == 2, "a new connection is looked up again"
 
 
-# ---- cause 2: a browser with Omna for Chrome is never opened on the extension's sites
-@pytest.mark.parametrize("sni", ["claude.ai", "gemini.google.com", "grok.com", "chat.deepseek.com"])
-async def test_a_browser_with_the_extension_is_tunnelled_not_opened(sni):
+# ---- cause 2: what a browser with Omna for Chrome sends on its own is not read
+@pytest.mark.parametrize("host", ["claude.ai", "gemini.google.com", "grok.com", "chat.deepseek.com"])
+async def test_what_the_extensions_browser_sends_on_its_own_is_let_through_unread(host, monkeypatch):
+    """Opened since 1.20 (bug 7: a window without the extension must be seen),
+    but a page load or a poll costs one app lookup per connection and no
+    masking work, and gets no record."""
     onemasker.saw("Google Chrome")
-    addon = _addon(lambda peer: (1, "Google Chrome"))
-    hello = _hello(sni)
+    calls = []
+    addon = _addon(lambda peer: calls.append(peer) or (1, "Google Chrome"))
+    hello = _hello(host)
     await addon.tls_clienthello(hello)
-    assert hello.ignore_connection, f"{sni}: the extension's browser was opened (TLS) for nothing"
+    assert not hello.ignore_connection, "a window without the extension would be masked by nobody"
+    monkeypatch.setattr("omna_plugin.system_door.for_host", lambda h: pytest.fail("a poll was handed to the masker"))
+    f = tflow.tflow()
+    f.request.host, f.request.path, f.request.method = host, "/api/poll", "GET"
+    f.request.set_content(b"")
+    for _ in range(20):
+        await addon._request(f)
+    assert f.metadata.get("omna_hands_off"), "a poll of the extension's browser was read"
+    assert len(calls) == 2, "one lookup for the hello's connection, one for the polls' connection"
     assert receipts.tail(0) == [], "background traffic gets no record"
-    addon._ext_watch.cancel()
 
 
 @pytest.mark.parametrize("app,sni", [
@@ -83,30 +98,6 @@ async def test_everything_else_is_still_opened(app, sni):
     hello = _hello(sni)
     await addon.tls_clienthello(hello)
     assert not hello.ignore_connection, f"{app} -> {sni} must still be opened and masked"
-
-
-async def test_a_tunnelled_connection_is_closed_when_the_extension_goes_away(monkeypatch):
-    """Constitution: if the extension goes away, the curl command takes over
-    again. A kept-open tunnel must not outlive it: it is closed, the browser
-    opens a new connection, and that one is masked."""
-    onemasker.saw("Google Chrome")
-    addon = _addon(lambda peer: (1, "Google Chrome"))
-    hello = _hello("claude.ai", cid="c9")
-    await addon.tls_clienthello(hello)
-    assert hello.ignore_connection
-    closed = []
-    server = SimpleNamespace(connections={"c9": SimpleNamespace(close_connection=closed.append)})
-    monkeypatch.setattr("omna_plugin.system_door.ctx", SimpleNamespace(master=SimpleNamespace(
-        addons=SimpleNamespace(get=lambda name: server))))
-    await asyncio.sleep(0.05)
-    assert closed == [], "still checked in: the tunnel stays"
-    onemasker.forget("Google Chrome")                    # switched off / stopped checking in
-    await asyncio.wait_for(addon._close_tunnels_when_extension_goes(every=0.01), 2)
-    assert closed == [hello.context.client]
-    again = _hello("claude.ai", cid="c10")
-    await addon.tls_clienthello(again)
-    assert not again.ignore_connection, "without the extension the browser is masked again"
-    addon._ext_watch.cancel()
 
 
 # ---- cause 3: the menu bar's check reuses one connection
@@ -164,10 +155,9 @@ def test_the_menu_bar_check_reuses_one_connection_across_its_10_second_gap():
 
 
 def test_extension_label_hosts_match_the_hosts_still_opened():
-    """shared.json `extension_label_hosts` = the hosts the curl command still
-    opens in a browser that has Omna for Chrome. Omna for Chrome sends the
-    x-omna-extension label only there; anywhere else it would reach the AI
-    company, because a passed-through connection is never read (#165)."""
+    """shared.json `extension_label_hosts` = the hosts where only some
+    addresses are an agent's (chatgpt.com: Codex). Omna for Chrome sends the
+    x-omna-extension label only there (#165)."""
     import json
     from importlib import resources
     from omna_plugin import sites

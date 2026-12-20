@@ -15,3 +15,12 @@ sandbox folder and only a test Chrome is pointed at it.
 - `out.json` lists every request sent before Send and which fake values the BROWSER put in it. Prove Omna masked them by (a) the sandbox `registry.json` holding the fake email/phone (secrets are memory-only, never written), or (b) running the captured body through `adapters.for_host(host).mask(...)`.
 - A masked request the site cancels before any reply is receipted with the note `cancelled` (MASTER #158, fixed 2026-10-25); blocked while-typing requests show as `blocked-while-typing`.
 - Results 2026-10-24: MASTER #156 (typing) and #157 (uploads).
+
+## Both products on: a window without Omna for Chrome (Omna 1.20, bug 7)
+
+    .venv/bin/python scripts/live/window_without_extension.py
+
+Runs both real doors in a sandbox with a stand-in for perplexity.ai and sends one message the way a window
+without the extension would, and one the way a normal window would (Omna for Chrome's signed "sent" record
+first). Prints what the site received and the records. No Chrome needed; the real check is still a private
+window on the installed build.

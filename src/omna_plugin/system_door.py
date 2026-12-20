@@ -110,9 +110,9 @@ CA_CN = "Omna Local Certificate Authority"
 # before forwarding. Lower-case: mitmproxy's header access is case-insensitive,
 # but `pop` wants the name the way we store it.
 EXT_HEADER = "x-omna-extension"
-# How often a passed-through connection of the extension's browser is checked
-# against the extension's check-in (closed once it is gone).
-EXT_TUNNEL_CHECK_S = 5.0
+# The receipt-less note on what is left to Omna for Chrome (never written:
+# decision 15, nothing the curl command did not check is recorded).
+LEFT_TO_EXTENSION = "extension-masks-this-browser"
 REFUSED_BODY = (b'{"type":"error","error":{"type":"omna_refused",'
                 b'"message":"omna could not mask this request; refused rather than sent unmasked"}}')
 BLOCKED_WHILE_TYPING = (b'{"type":"error","error":{"type":"omna_blocked_while_typing",'
@@ -195,9 +195,6 @@ class OmnaAddon:
         self.paused_conns: dict[str, object] = {}
         self._conn_app: dict[str, str | None] = {}   # connection id -> app (issue 20)
         self._pause_watch: asyncio.Task | None = None
-        # Decision 18: the extension's browser, passed through (client id -> (Client, app)).
-        self.ext_tunnels: dict[str, tuple[object, str]] = {}
-        self._ext_watch: asyncio.Task | None = None
 
     # ------------------------------------------------------------ live policy
     def _fresh(self) -> Policy:
@@ -252,7 +249,6 @@ class OmnaAddon:
     def client_disconnected(self, client) -> None:
         cid = getattr(client, "id", None)
         self._conn_app.pop(cid, None)
-        self.ext_tunnels.pop(cid, None)
 
     def _door_for_client(self, client) -> str:
         """Deep vs system, from a raw ``connection.Client`` (works at both TLS-clienthello
@@ -296,6 +292,12 @@ class OmnaAddon:
         if flow.metadata.get("omna_receipted"):
             return  # already wrote one for this flow (normal completion or abort) — never double-receipt
         flow.metadata["omna_receipted"] = True
+        if (flow.metadata.get("omna_ext_site") and not flow.metadata.get("omna_masked_here")
+                and onemasker.vouched(flow.metadata["omna_ext_site"], flow.metadata.get("omna_arrived"),
+                                      late=onemasker.VOUCH_LATE_SECONDS)):
+            # Nothing was hidden here, so it went on without waiting; by now
+            # the extension's word has arrived: its message, its record (bug 7).
+            return
         t0 = flow.metadata.get("omna_t0") or time.time()
         self.pipeline.receipt(
             door=self._door_for(flow), route=flow.request.path.split("?")[0][:256], host=flow.request.pretty_host,
@@ -332,45 +334,46 @@ class OmnaAddon:
                                   host=data.client_hello.sni or "?", status=0,
                                   stats=MaskStats(), nbytes=0, ms=0, stream=False, app=app,
                                   note=note, session_id=None, checked=False)   # decision 15: no record
-        elif self._extension_owns(app, data.client_hello.sni or ""):
-            # Decision 18 at the door itself (idle CPU, 2026-12-09): the browser
-            # with Omna for Chrome is left to the extension, so its connection
-            # is passed through as it is — never opened, never read request by
-            # request, no record. Closed if the extension goes away (below).
-            client = data.context.client
-            data.ignore_connection = True
-            self.ext_tunnels[client.id] = (client, app)
-            self._watch_ext_tunnels()
+        # A browser that has Omna for Chrome is opened like any other (Omna
+        # 1.20, bug 7). Until 1.19 its connections were passed through unread
+        # here, for the whole app — but a private window, a Guest window or
+        # another profile of that app has no extension, and nothing at this
+        # point says which window a connection is from. `_request` decides
+        # message by message.
 
     @staticmethod
-    def _extension_owns(app: str | None, host: str) -> bool:
-        """Decision 18: this browser's Omna for Chrome masks this site. Only on
-        the extension's own sites, only while its check-in is fresh, never an
-        agent API. At this point only the host is known, not the address on it:
-        a host where only SOME addresses are an agent API (chatgpt.com's Codex
-        address) is still opened, and `_request` decides per request as before."""
+    def _extension_site(app: str | None, host: str, path: str = "") -> str | None:
+        """Decision 18: the site, when this request is from a browser whose
+        Omna for Chrome is alive (its check-in is fresh and says switched on)
+        and the site is one the extension masks. Never an agent API. Whether
+        THIS message is the extension's is a second question
+        (``onemasker.vouched``): the browser may have windows without it."""
         h = (host or "").lower()
-        return bool(app and onemasker.has_extension(app) and sites.site_of(h) in sites.EXTENSION_SITES
-                    and not sites.is_agent_api(h)
-                    and not any(h == x or h.endswith("." + x) for x, _ in sites._AGENT_PATHS))
+        site = sites.site_of(h)
+        if app and onemasker.has_extension(app) and site in sites.EXTENSION_SITES and not sites.is_agent_api(h, path):
+            return site
+        return None
 
-    def _watch_ext_tunnels(self) -> None:
-        if self._ext_watch is None or self._ext_watch.done():
-            self._ext_watch = asyncio.get_running_loop().create_task(self._close_tunnels_when_extension_goes())
+    @staticmethod
+    async def _word_arrives(flow: http.HTTPFlow, arrived: float) -> bool:
+        """The curl command found something to hide in a message of a browser
+        that has Omna for Chrome. The page's request can be here a moment
+        before the extension's word about it: wait for it, briefly. True = the
+        extension's message, leave it; False = no word, the curl command masks
+        it (and may put its values back in the reply)."""
+        ext_site = flow.metadata.get("omna_ext_site")
+        if not ext_site:
+            return False
+        if await onemasker.wait_vouched(ext_site, arrived):
+            return True
+        flow.metadata["omna_masked_here"] = True
+        return False
 
-    async def _close_tunnels_when_extension_goes(self, every: float = EXT_TUNNEL_CHECK_S) -> None:
-        """Constitution: if the extension goes away (removed, switched off, no
-        check-in for 5 minutes) the curl command takes over again. A tunnel is
-        never read, so it cannot be masked: it is closed, and the browser's
-        next connection is opened and masked. Runs only while a tunnel is open."""
-        while self.ext_tunnels:
-            gone = {cid: c for cid, (c, app) in self.ext_tunnels.items() if not onemasker.has_extension(app)}
-            for cid in gone:
-                self.ext_tunnels.pop(cid, None)
-            self._close(gone)
-            if not self.ext_tunnels:
-                return
-            await asyncio.sleep(every)
+    @staticmethod
+    def _left_to_extension(flow: http.HTTPFlow, app: str | None) -> None:
+        """One masker per message: Omna for Chrome checked this one. It passes
+        untouched, both ways, with no record."""
+        flow.metadata.update(omna_app=app, omna_note=LEFT_TO_EXTENSION, omna_hands_off=True)
 
     def _watch_pause_end(self) -> None:
         if self._pause_watch is None or self._pause_watch.done():
@@ -441,6 +444,12 @@ class OmnaAddon:
            desktop apps and agents were always restored). Off by default.
         """
         if flow.metadata.get("omna_ext"):
+            return True
+        if flow.metadata.get("omna_ext_site") and not flow.metadata.get("omna_masked_here"):
+            # A browser with Omna for Chrome: both maskers number their
+            # stand-ins on their own, and nothing says which window a reply
+            # goes to. A value comes back only in the reply to a message the
+            # curl command masked itself (bug 7).
             return True
         return not self._restore_switch()
 
@@ -538,12 +547,20 @@ class OmnaAddon:
             # add it to a request some AI API allows from any origin, and would
             # switch masking off for the whole browser (security review
             # 2026-12-08). Only the extension's SIGNED check-in marks a browser.
-        if (app and onemasker.has_extension(app) and sites.site_of(flow.request.pretty_host) in sites.EXTENSION_SITES
-                and not sites.is_agent_api(flow.request.pretty_host, flow.request.path)):
-            # Decision 18 (owner 2026-12-07): this browser has Omna's extension,
-            # which masks its chat box and files. One masker per message: the
-            # curl command lets it pass untouched, both ways, with no record.
-            flow.metadata.update(omna_app=app, omna_note="extension-masks-this-browser", omna_hands_off=True)
+        arrived = time.monotonic()
+        ext_site = self._extension_site(app, flow.request.pretty_host, flow.request.path)
+        if ext_site:
+            # Decision 18 (owner 2026-12-07), one masker per message: this
+            # browser has Omna's extension, which masks its chat box and files.
+            # But not in every window (bug 7): only a message the extension
+            # says it let go is left to it. Anything else of this browser is
+            # from a window without the extension, or something the extension
+            # never saw, and is handled like any other browser's.
+            flow.metadata.update(omna_ext_site=ext_site, omna_arrived=arrived)
+        typing = while_typing.blocked(flow.request.pretty_host, flow.request.path, dict(flow.request.headers))
+        socket = flow.request.headers.get("upgrade", "").lower() == "websocket"
+        if ext_site and not (typing and socket) and onemasker.vouched(ext_site, arrived):
+            self._left_to_extension(flow, app)
             return
         if pause.masking_off():
             # Paused from the menu bar (issue 16): Omna stays up so open Claude
@@ -551,12 +568,24 @@ class OmnaAddon:
             # hands-off path leaves the reply alone too and writes the receipt.
             flow.metadata.update(omna_app=app, omna_note="paused", omna_hands_off=True)
             return
-        if while_typing.blocked(flow.request.pretty_host, flow.request.path, dict(flow.request.headers)):
+        if typing and ext_site and socket:
+            # A while-you-type socket (Perplexity's suggestions). In a window
+            # with the extension the page keeps it open and the extension
+            # stops what goes into it, so it opens here too; what a window
+            # without the extension sends into it is dropped (websocket_message).
+            flow.metadata.update(omna_app=app, omna_typing_socket=True, omna_hands_off=True)
+            return
+        if typing:
             # Sent while you type: would carry what is in the box, half-typed
             # values included. Answered here, never forwarded (MASTER #156).
             flow.metadata.update(omna_app=app, omna_note="blocked-while-typing", omna_refused=True)
             flow.response = http.Response.make(403, BLOCKED_WHILE_TYPING, {"content-type": "application/json"})
             self._receipt(flow, 403, stream=False)
+            return
+        if ext_site and not socket and not (flow.request.get_content() or b""):
+            # Nothing in it to read (a page load, a poll): left alone, and no
+            # value is put back into its reply (see `_skip_restore`).
+            flow.metadata.update(omna_app=app, omna_hands_off=True)
             return
         adapter = for_host(flow.request.pretty_host)
         untouched = hands_off.reason(flow.request.pretty_host, flow.request.path,
@@ -579,6 +608,12 @@ class OmnaAddon:
         # and on the loop every AI site on the Mac waited for it (client test
         # 2026-11-21, bug list row 2). The API door does the same (proxy.py).
         out = await asyncio.to_thread(mask)
+        if ext_site and (out.refused or _found(out.stats) or (out.body is not None and out.body != req.body)):
+            # There is something to hide, or a file Omna cannot read. Nothing
+            # of what was just worked out has touched the request yet.
+            if await self._word_arrives(flow, arrived):
+                self._left_to_extension(flow, app)
+                return
         note = f"file-not-masked:{out.stats.not_masked}" if out.stats.not_masked else (
             "passthrough-nonprompt" if out.passthrough else None)
         flow.metadata.update(omna_app=app, omna_adapter=adapter, omna_stats=out.stats, omna_nbytes=len(req.body),
@@ -822,6 +857,8 @@ class OmnaAddon:
             return True
         if new is None:
             return False
+        if new != msg.content and await self._word_arrives(flow, time.monotonic()):
+            return True         # Omna for Chrome checked this one: as it is
         msg.content = new
         if not stats and new[:1] == clippy.MESSAGE_KIND:
             # A message frame with no text where it was recorded: never call it
@@ -835,6 +872,13 @@ class OmnaAddon:
     async def websocket_message(self, flow: http.HTTPFlow) -> None:
         assert flow.websocket
         msg = flow.websocket.messages[-1]
+        ext_site, arrived = flow.metadata.get("omna_ext_site"), time.monotonic()
+        if msg.from_client and flow.metadata.get("omna_typing_socket"):
+            if not pause.masking_off():
+                msg.drop()      # sent while you type, from a window without the extension (see `_request`)
+            return
+        if msg.from_client and ext_site and onemasker.vouched(ext_site, arrived):
+            return              # one masker per message: Omna for Chrome checked this one (bug 7)
         if (msg.from_client and not msg.is_text and flow.request.pretty_host.lower() == clippy.HOST
                 and not pause.masking_off()):
             if await self._mask_clippy(flow, msg):
@@ -867,6 +911,8 @@ class OmnaAddon:
             except Exception as e:  # noqa: BLE001 — same rule as `request`: never send it unmasked
                 log.error("omna: masking a WebSocket message failed (%s) — message dropped", type(e).__name__)
                 msg.drop()
+                return
+            if ext_site and (masked != text or _found(stats)) and await self._word_arrives(flow, arrived):
                 return
             msg.content = masked.encode("utf-8")
             st: MaskStats = flow.metadata.setdefault("omna_stats", MaskStats())
@@ -917,6 +963,12 @@ class OmnaAddon:
             status=101, stats=st or MaskStats(), nbytes=0, ms=0, stream=True,
             app=flow.metadata.get("omna_app"), note=note, session_id=None,
             style=flow.metadata.get("omna_style", TOKENS), checked=True)
+
+
+def _found(stats: MaskStats) -> bool:
+    """Did masking find anything to hide, or a file it could not read?"""
+    return bool(stats.counts or stats.secrets or stats.pii or stats.finds or stats.not_masked
+                or stats.files or stats.files_unread)
 
 
 def _ws_chat(flow: http.HTTPFlow) -> bool:
