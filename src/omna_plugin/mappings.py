@@ -200,7 +200,9 @@ def never_hide(session: MaskingSession, label: str) -> tuple[bool, str]:
         try:
             if value not in ruleset.lists()[ruleset.NEVER_HIDE]:
                 err = "Omna's list file cannot be read, so nothing changed."
-            elif session.mask_text(value).masked != value:
+            # Checked inside a sentence, the way it is sent: smart masking can catch
+            # part of a bare value that the exact-spelling entry covers in real text (#219).
+            elif session.mask_text(f"Please see {value} today.").masked != f"Please see {value} today.":
                 err = "Omna still hides this value (it may also be on Always mask), so nothing changed."
         except ValueError:
             err = "Omna's list file cannot be read, so nothing changed."

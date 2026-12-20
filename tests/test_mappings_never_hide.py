@@ -154,3 +154,20 @@ def test_hide_again_says_so_when_a_wider_hand_written_entry_still_covers_the_val
     config.ruleset_path().write_text(json.dumps(data))
     ok, msg = mappings.hide_again(session, MAIL)
     assert not ok and "stays visible" in msg
+
+
+def test_never_hide_is_not_refused_when_smart_masking_catches_part_of_the_bare_value(session, monkeypatch):
+    """#219: smart masking can catch part of a value standing alone while the
+    exact-spelling Never hide entry covers it in a real sentence. The check
+    must judge the value the way it is really sent: inside a sentence."""
+    real = session.mask_text
+
+    def smart_like(text, *a, **kw):
+        out = real(text, *a, **kw)
+        if text == MAIL:                                     # the model's partial catch on a bare address
+            out.masked = "[EMAIL_1]" + MAIL[MAIL.index("."):]
+        return out
+    monkeypatch.setattr(session, "mask_text", smart_like)
+    ok, msg = mappings.never_hide(session, _label(session))
+    assert ok, msg
+    assert session.mask_text(TEXT).masked == TEXT
