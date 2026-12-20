@@ -28,6 +28,26 @@ Omna is running, but a tool's requests are not being masked at all. Usually the 
 
    A new entry for your request means traffic is going through Omna. No new entry means the tool is still not pointed at the proxy: go back to step 1.
 
+## Claude Code started with `--setting-sources`
+
+`omna status` says "1 Claude Code session is not protected". That session was started with
+`--setting-sources` and a list that leaves out `user` (for example `claude --setting-sources project`).
+Claude Code then never reads `~/.claude/settings.json`, where `omna init` puts the lines that send it
+through Omna, so what that session sends goes to the AI as it is. An app built on the Claude Agent SDK
+can start Claude Code the same way, with an empty list.
+
+Omna cannot change this for a session that is already open. Restart the session one of these ways, then
+run `omna status` again; the line goes away once no such session is open.
+
+- **Put Omna's address in front:** `ANTHROPIC_BASE_URL=http://127.0.0.1:7788 claude --setting-sources project`.
+  For an SDK app, set the same variable in the app's environment.
+- **Add `user` to the list:** `claude --setting-sources user,project`.
+- **Wire the project folder:** run `omna init --project` in that folder. It writes the same lines to
+  `./.claude/settings.json`, which `--setting-sources project` does read. That file is usually shared
+  with everyone who works on the project, so use this only where they all run Omna.
+
+To check, send a made-up value such as `test@example.com` and look for a new entry in `omna log`.
+
 ## Requests are masked, but one value came through
 
 If the requests themselves are being masked and one particular value came back as it is, the request is not the problem, the value is. Ask Omna what it decided:

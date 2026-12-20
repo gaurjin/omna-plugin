@@ -85,6 +85,17 @@ def _no_wait_for_open_claude_chats(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_claude_code_sessions(monkeypatch):
+    """Bug 4 (1.20): `omna status` looks at this computer's running programs for
+    Claude Code sessions that skip the user settings. A developer's own open
+    chats must never change a test's result: every test starts with none
+    running; a test of that check gives it its own list."""
+    from omna_plugin import claude_code
+
+    monkeypatch.setattr(claude_code, "_own_processes", lambda: "")
+
+
+@pytest.fixture(autouse=True)
 def _never_touch_the_real_network_settings(monkeypatch):
     """Issue 17: a Pause switches this Mac's auto-proxy off and back on with
     `networksetup`. No test may change the developer's real network settings:

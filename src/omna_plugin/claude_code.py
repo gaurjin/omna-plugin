@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import config
 
@@ -299,3 +302,114 @@ def _forget_pause_blanks(path: Path, env: dict) -> bool:
     for k in gone:
         del env[k]
     return bool(gone)
+
+
+# Bug 4 (Omna 1.20): `claude --setting-sources project` never reads
+# ~/.claude/settings.json, so the lines `init` wrote there are skipped and that
+# session talks to the AI directly, unmasked. An Agent SDK app can start Claude
+# Code the same way (an empty list). Checked live on Claude Code 2.1.353
+# (2026-12-20). The one file Claude Code reads whatever that flag says is the
+# administrator's managed settings; Omna does not write there: every change
+# (stop, start, uninstall) would need the administrator again, it applies to
+# every user of the computer, and Claude Code would be left pointing at Omna
+# after Omna is gone. So such a session cannot be hidden from here, and
+# `omna status` names it instead of calling Claude Code protected. A session
+# sent through Omna another way gets no warning: Omna's address in its own
+# environment (`ANTHROPIC_BASE_URL=... claude`), or in the project's settings
+# file when `project` is in its list (`omna init --project`).
+SOURCES_FLAG = "--setting-sources"
+
+
+def skipped_sources(argv: list[str]) -> str | None:
+    """The ``--setting-sources`` list when it leaves ``user`` out, else None."""
+    value = None
+    for i, arg in enumerate(argv):
+        if arg == SOURCES_FLAG:
+            nxt = argv[i + 1] if i + 1 < len(argv) else ""
+            value = "" if nxt.startswith("-") else nxt        # `ps` shows an empty value as nothing at all
+        elif arg.startswith(SOURCES_FLAG + "="):
+            value = arg.split("=", 1)[1]
+    if value is None or "user" in value.split(","):
+        return None
+    return value
+
+
+def _is_claude_code(argv: list[str]) -> bool:
+    name = argv[0].rsplit("/", 1)[-1] if argv else ""
+    return name == "claude" or (name in ("node", "bun") and len(argv) > 1 and "claude" in argv[1])
+
+
+def _ps(*args: str) -> str:
+    try:
+        return subprocess.run(["ps", *args], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _own_processes() -> str:
+    """This person's running programs, one ``pid command`` per line."""
+    return _ps("-xww", "-o", "pid=,command=")
+
+
+def _process(pid: int, command: str) -> tuple[list[str], dict[str, str], Path | None]:
+    """(arguments, environment it was started with, folder it runs in) of a
+    running program. Linux gives all three exactly; a Mac gives the arguments
+    as `ps` prints them, and the other two through `ps -E` and `lsof`.
+    Whatever cannot be read comes back empty, and the session is then not
+    counted as sent through Omna."""
+    proc = Path(f"/proc/{pid}")
+    if proc.is_dir():
+        try:
+            argv = (proc / "cmdline").read_bytes().decode("utf-8", "replace").split("\0")[:-1]
+        except OSError:
+            argv = []
+        try:
+            pairs = (proc / "environ").read_bytes().decode("utf-8", "replace").split("\0")
+        except OSError:
+            pairs = []
+        try:
+            cwd = Path(os.readlink(proc / "cwd"))
+        except OSError:
+            cwd = None
+        return argv or command.split(), dict(x.split("=", 1) for x in pairs if "=" in x), cwd
+    pairs = _ps("-p", str(pid), "-wwE", "-o", "command=").split()
+    cwd = None
+    try:
+        out = subprocess.run(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"],
+                             capture_output=True, text=True, timeout=5).stdout
+        cwd = next((Path(line[1:]) for line in out.splitlines() if line.startswith("n/")), None)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return command.split(), dict(x.split("=", 1) for x in pairs if "=" in x), cwd
+
+
+def _sent_through_omna(env: dict, port: int) -> bool:
+    """Omna's own address only: a person's own gateway on another local port is not Omna."""
+    try:
+        url = urlsplit(str(env.get(ENV_KEY) or ""))
+        api_door = url.scheme == "http" and url.hostname in (config.DEFAULT_HOST, "localhost") and url.port == port
+    except ValueError:
+        api_door = False
+    return api_door or _door_url() in (env.get(PROXY_KEY), env.get("https_proxy"))
+
+
+def unprotected_sessions(listing: str | None = None, port: int = config.DEFAULT_PORT) -> list[dict]:
+    """Open Claude Code sessions that were started without the user settings
+    and are not sent through Omna another way: ``[{"pid": 4242, "sources": "project"}]``."""
+    found = []
+    for line in (_own_processes() if listing is None else listing).splitlines():
+        pid, _, command = line.strip().partition(" ")
+        if not pid.isdigit() or SOURCES_FLAG not in command or not _is_claude_code(command.split()):
+            continue
+        argv, env, cwd = _process(int(pid), command.strip())
+        sources = skipped_sources(argv)
+        if sources is None or not _is_claude_code(argv):
+            continue
+        env = dict(env)
+        for source, name in (("project", "settings.json"), ("local", "settings.local.json")):
+            data = _read_quietly(cwd / ".claude" / name) if cwd and source in sources.split(",") else None
+            if data:
+                env.update(data["env"])            # a settings file wins over the environment, as in Claude Code
+        if not _sent_through_omna(env, port):
+            found.append({"pid": int(pid), "sources": sources})
+    return found
