@@ -877,6 +877,12 @@ def _status_details(a) -> int:
     cc = claude_code.status(claude_code.settings_file("user"))
     wired = cc["wired"]
     print(f"claude code:  {'wired' if wired else 'not wired'} ({cc['file']}){'  hook ok' if cc['hook'] else ''}{'' if wired else '  → `omna init`'}")
+    skipping = claude_code.unprotected_sessions(port=a.port) if h and wired and not pause.masking_off() else []
+    if skipping:
+        n, (flag, who) = len(skipping), _skipping_words(skipping)
+        print(f"claude code:  ⚠ {n} open session{' is' if n == 1 else 's are'} NOT masked: {who} "
+              f"{'was' if n == 1 else 'were'} started with {flag}, which skips the settings that send Claude Code "
+              f"through Omna  → {_skipping_fix(n, a.port, ', ')}")
     if h:
         last = h.get("extension_last_seen")
         if last and (time.time() - last) < 120:
@@ -1148,6 +1154,27 @@ def _is_message(r: dict) -> bool:
     return not _BACKGROUND.search(route)
 
 
+def _skipping_words(sessions: list[dict]) -> tuple[str, str]:
+    """Bug 4 (1.20), for both status screens: (the flag as it was typed,
+    "process 4242" or "processes 1, 2, 3 and 4 more")."""
+    values = {s["sources"] for s in sessions}
+    flag = claude_code.SOURCES_FLAG
+    if len(values) == 1:
+        v = next(iter(values))
+        if not v:
+            flag += ' ""'
+        elif set(v.split(",")) <= {"project", "local"}:
+            flag += " " + v
+    pids = [str(s["pid"]) for s in sessions]
+    more = f" and {len(pids) - 3} more" if len(pids) > 3 else ""
+    return flag, f"process{'' if len(pids) == 1 else 'es'} {', '.join(pids[:3])}{more}"
+
+
+def _skipping_fix(n: int, port: int, join: str) -> str:
+    return (f"restart {'it' if n == 1 else 'each'} as {claude_code.ENV_KEY}={config.base_url(port)} claude ..."
+            f"{join}or add user to its {claude_code.SOURCES_FLAG} list")
+
+
 def cmd_status(a) -> int:
     """The client screen (#41). Owner 2026-11-22: easy to read, "like Apple,
     not Windows". Wording from a fresh client read-through of the real screens:
@@ -1217,6 +1244,19 @@ def cmd_status(a) -> int:
     rows.append(("✓", "Claude Code", []) if cc["wired"] else ("✗", "Claude Code", ["Not set up"]))
     if not cc["wired"]:
         fixes.append(INIT)
+    # Bug 4 (1.20): a session started with `--setting-sources` and no `user`
+    # skips the settings that send Claude Code through Omna (claude_code.py).
+    called: dict[str, str] = {}                       # a row's name -> its name in the headline
+    skipping = claude_code.unprotected_sessions(port=a.port) if cc["wired"] else []
+    if skipping:
+        n, (flag, who) = len(skipping), _skipping_words(skipping)
+        row = f"{n} session{'' if n == 1 else 's'}"
+        called[row] = f"{n} Claude Code session{'' if n == 1 else 's'}"
+        under = [f"Started with {flag}, which skips",
+                 "the settings that send Claude Code through Omna."]
+        under += [f"What it sends is NOT masked ({who})."] if n == 1 else ["What they send is NOT masked", f"({who})."]
+        rows.append(("✗", row, under))
+        fixes.append(_skipping_fix(n, a.port, "\n" + IND))
     last = h.get("extension_last_seen")
     if last and (time.time() - last) < 120:
         rows.append(("✓", "Chrome", [f"Omna for Chrome {h.get('extension_version') or ''}".rstrip()]))
@@ -1251,12 +1291,12 @@ def cmd_status(a) -> int:
         rows.append(("✓", "Continue", []) if cw else ("✗", "Continue", ["Not set up"]))
         cw or fixes.append("omna enable continue")
 
-    off = [name for mark, name, _ in rows if mark == "✗"]
+    off = [called.get(name, name) for mark, name, _ in rows if mark == "✗"]
     if not any(mark == "✓" for mark, _, _ in rows):
         out = ["Omna is running, but nothing is protected yet"]
     elif off:
         names = off[0] if len(off) == 1 else ", ".join(off[:-1]) + " and " + off[-1]
-        verb = "are" if len(off) > 1 or off[0].endswith("apps") else "is"
+        verb = "are" if len(off) > 1 or off[0].endswith(("apps", "sessions")) else "is"
         out = [f"Omna is on — but {names} {verb} not protected"]
     else:
         out = ["Omna is on — protecting everything below"]
