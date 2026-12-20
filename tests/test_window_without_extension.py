@@ -233,7 +233,7 @@ async def test_a_clean_message_the_extension_checked_gets_no_second_record_even_
     door = _door(tmp_path, monkeypatch)
     f = _ask("what is the capital of Peru")
     await door.request(f)
-    f.metadata["omna_arrived"] -= 2.0                      # the request came in two seconds ago
+    f.metadata["omna_arrived"] = f.metadata.get("omna_arrived", time.monotonic()) - 2.0   # it came in two seconds ago
     assert (await _extension_says("sent")).status_code == 200
     _answer(door, f)
     assert _door_records() == [] and cli.today_counts()[0] == 1
