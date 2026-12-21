@@ -681,6 +681,60 @@ def test_report_merge_on_a_missing_file_fails_cleanly(tmp_path, capsys):
     assert rc == 1 and "no such file" in err
 
 
+def test_report_export_and_merge_same_minute_cli_roundtrip(tmp_path, monkeypatch, capsys):
+    import json as _json
+    from datetime import datetime, timezone
+    from omna_plugin import receipts, report
+
+    main(["enroll", "--org", "Acme Inc", "--dept", "engineering"])
+
+    def freeze(instant: datetime) -> None:
+        class FrozenDatetime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return instant if tz is None else instant.astimezone(tz)
+        monkeypatch.setattr(report, "datetime", FrozenDatetime)
+
+    receipts.append({"route": "/v1/messages", "upstream": "api.anthropic.com", "status": 200, "masked": {}, "ms": 5, "ts": "2026-12-18T10:10:01+0000"})
+    freeze(datetime(2026, 12, 18, 10, 10, 5, 123456, tzinfo=timezone.utc))
+    earlier = tmp_path / "earlier.json"
+    assert main(["report", "--export", str(earlier)]) == 0
+
+    receipts.append({"route": "/v1/messages", "upstream": "api.anthropic.com", "status": 200, "masked": {}, "ms": 5, "ts": "2026-12-18T10:10:20+0000"})
+    freeze(datetime(2026, 12, 18, 10, 10, 25, 654321, tzinfo=timezone.utc))
+    later = tmp_path / "later.json"
+    assert main(["report", "--export", str(later)]) == 0
+
+    earlier_payload = _json.loads(earlier.read_text())
+    later_payload = _json.loads(later.read_text())
+    assert earlier_payload["generated"] == later_payload["generated"]
+    assert earlier_payload["generated_at"] == "2026-12-18T10:10:05.123456Z"
+    assert later_payload["generated_at"] == "2026-12-18T10:10:25.654321Z"
+
+    capsys.readouterr()
+    assert main(["report", "--merge", str(earlier), str(later), "--json"]) == 0
+    forward = _json.loads(capsys.readouterr().out)
+    assert main(["report", "--merge", str(later), str(earlier), "--json"]) == 0
+    reverse = _json.loads(capsys.readouterr().out)
+    assert forward["company"]["requests"] == reverse["company"]["requests"] == 2
+    assert forward["duplicates_dropped"] == reverse["duplicates_dropped"] == 1
+
+
+def test_report_merge_rejects_ambiguous_legacy_exports_on_cli(tmp_path, capsys):
+    import json as _json
+
+    earlier = tmp_path / "earlier.json"
+    later = tmp_path / "later.json"
+    earlier.write_text(_json.dumps({"format": "omna-share-1", "device_id": "demo", "generated": "2026-12-18 10:10 UTC", "requests": 1}))
+    later.write_text(_json.dumps({"format": "omna-share-1", "device_id": "demo", "generated": "2026-12-18 10:10 UTC", "requests": 2}))
+
+    for order in ([str(earlier), str(later)], [str(later), str(earlier)]):
+        capsys.readouterr()
+        rc = main(["report", "--merge", *order, "--json"])
+        _, err = capsys.readouterr()
+        assert rc == 1 and "ambiguous" in err
+
+
 # ---------------------------------------------- registry at rest (#131), in status
 def _kc_fake(monkeypatch):
     from omna_plugin import vault
