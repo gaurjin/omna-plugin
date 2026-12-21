@@ -30,7 +30,7 @@ Thank you to everyone who has contributed to Omna. Every merged pull request bel
 | @ayushkumarbiswal | #166, #176, #180, #187, #189 |
 | @yashbiyani-34 | #168 |
 | @RuhaaBhalerao | #183 |
-| @NaveenGP2005 | #201, #210 |
+| @NaveenGP2005 | #201, #210, #221 |
 | @AbsoluteKarthik | #205, #211 |
 | @shaguftahhh | #218 |
 | @aamithkishoretj | #224 |
