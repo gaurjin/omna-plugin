@@ -92,8 +92,10 @@ The window covers N whole local calendar dates — starting at local midnight on
 (`N - 1` days before today, so 1-, 7- and 30-day windows cover 1, 7 and 30 local dates
 including today) through the moment shown on the first line — matching `omna log --since <since>`
 and showing up to N whole days in `by day`. A request older than that is not in these numbers.
-If you need older proof, ask for a longer window; the receipts themselves stay on this computer
-until you remove them.
+If you need older proof, ask for a longer window. The receipts themselves stay on this computer
+until you remove them. To shrink the live file, `omna log --archive YYYY-MM-DD` moves receipts older
+than that local date into `receipts-<date>.jsonl` beside the live file and saves the chain anchor, so
+the live chain still verifies; you can keep the archive or delete it.
 
 ## Step 3 — Read each section
 

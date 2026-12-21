@@ -6,6 +6,7 @@
     omna status                            is it running, what is wired, what was caught today
     omna log [-n 20] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--verify] [--json]
                                             the local receipts (counts only, never values)
+    omna log --archive YYYY-MM-DD          move older receipts to receipts-<date>.jsonl beside the live file
     omna mask [TEXT|-] [--smart]           mask a piece of text and print it
     omna style [tokens|realistic]          how a masked value is WRITTEN: a numbered token
                                             (the default, everywhere) or a realistic fake value
@@ -1384,6 +1385,28 @@ def _log_date(text: str) -> date:
 def cmd_log(a) -> int:
     since = getattr(a, "since", None)
     until = getattr(a, "until", None)
+    archive = getattr(a, "archive", None)
+    if archive is not None:
+        extras = [name for name, on in (
+            ("--verify", a.verify),
+            ("--json", a.json),
+            ("-n", a.n is not None),
+            ("--since", since is not None),
+            ("--until", until is not None),
+        ) if on]
+        if extras:
+            print(f"omna: --archive cannot be combined with {', '.join(extras)}", file=sys.stderr)
+            return 2
+        try:
+            count, where = receipts.archive(archive)
+        except (receipts.ArchiveError, OSError) as e:
+            print(f"omna: {e}", file=sys.stderr)
+            return 1
+        if count == 0:
+            print(f"no receipts older than {archive.isoformat()}")
+        else:
+            print(f"archived {count} {'receipt' if count == 1 else 'receipts'} to {where}")
+        return 0
     if since is not None and until is not None and since > until:
         print(f"omna: --since {since.isoformat()} is after --until {until.isoformat()}; "
               "give the earlier date first", file=sys.stderr)
@@ -2432,6 +2455,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
                    help="check the hash chain; with --json, list every bad receipt")
     s.add_argument("--json", action="store_true",
                    help="print receipts as JSON lines, or with --verify one JSON summary")
+    s.add_argument("--archive", type=_log_date, metavar="YYYY-MM-DD",
+                   help="move receipts older than this local date to receipts-<date>.jsonl beside the live file")
     s.set_defaults(fn=cmd_log)
     s = sub.add_parser("mask", help="mask a piece of text, or `mask app NAME` to set an app's action to mask")
     s.add_argument("text", nargs="*"); s.add_argument("--smart", action="store_true"); s.add_argument("--counts", action="store_true")

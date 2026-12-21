@@ -51,11 +51,17 @@ import threading
 import time
 from contextlib import contextmanager
 from datetime import date
+from pathlib import Path
 from typing import Iterator
 
 from . import config, vault
 
 GENESIS = "0" * 64
+
+
+class ArchiveError(Exception):
+    """Archiving was refused before any file was changed."""
+
 
 # The daemon runs the API door and the system door on separate OS threads
 # sharing one Pipeline; both can call append() at once. This guards the
@@ -360,6 +366,142 @@ def last_hash() -> str:
     return h
 
 
+def _plan_archive(raw: bytes, before: date) -> tuple[list[bytes], bytes, int, str | None]:
+    """Work out which whole lines to move to the archive, without changing disk.
+
+    Only a valid, in-date-order prefix of receipts can be moved: later records
+    link to the hash of the record before them, and the live file can only
+    continue from one saved anchor at its first line. Corrupt lines, missing
+    dates, broken chains and dates that interleave old after new are refused so
+    archiving cannot hide damage or break the remaining chain.
+    """
+    parts = raw.split(b"\n")
+    moved: list[bytes] = []
+    kept: list[bytes] = []
+    kept_records = 0
+    count = 0
+    last_hash: str | None = None
+    prefix_open = True
+    chain = _Chain()
+    key = None
+    key_loaded = False
+    for i, part in enumerate(parts):
+        line_bytes = part + b"\n" if i < len(parts) - 1 else part
+        if not part.strip():
+            kept.append(line_bytes)
+            continue
+        try:
+            line = part.decode("utf-8").strip()
+        except UnicodeDecodeError as e:
+            raise ArchiveError(f"receipt on line {chain.n + 1} cannot be read: {e}; nothing was changed") from e
+        if vault.is_sealed(line) and not key_loaded:
+            key, key_loaded = _key(), True
+        rec = _open_line(line, key)
+        if not isinstance(rec, dict) or "_corrupt" in rec:
+            raise ArchiveError(
+                f"receipt on line {chain.n + 1} cannot be read; "
+                "run `omna log --verify` first; nothing was changed")
+        problem = chain.step(rec)
+        if problem:
+            raise ArchiveError(f"receipt chain is broken ({problem}); nothing was changed")
+        try:
+            day = date.fromisoformat(str(rec.get("ts", ""))[:10])
+        except ValueError:
+            raise ArchiveError(
+                f"receipt on line {chain.n} has no readable date; nothing was changed") from None
+        if day < before:
+            if not prefix_open:
+                raise ArchiveError(
+                    "receipts are not in date order (an older receipt follows a newer one); "
+                    "nothing was changed")
+            moved.append(line_bytes)
+            last_hash = str(rec["hash"])
+            count += 1
+        else:
+            prefix_open = False
+            kept.append(line_bytes)
+            kept_records += 1
+    kept_bytes = b"".join(kept) if kept_records else b""
+    return moved, kept_bytes, count, last_hash
+
+
+def _append_archive(path: Path, lines: list[bytes]) -> None:
+    """Append moved lines to an archive without overwriting earlier ones."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        needs_newline = False
+        if os.fstat(fd).st_size:
+            with open(path, "rb") as current:
+                current.seek(-1, os.SEEK_END)
+                needs_newline = current.read(1) != b"\n"
+        data = (b"\n" if needs_newline else b"") + b"".join(lines)
+        while data:
+            written = os.write(fd, data)
+            if written <= 0:
+                raise OSError("short write")
+            data = data[written:]
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def archive(before: date) -> tuple[int, Path]:
+    """Move receipts older than ``before`` into receipts-<date>.jsonl beside
+    the live file, saving the last moved hash as the chain anchor first.
+
+    Returns ``(moved, archive_path)``. Raises ``ArchiveError`` before changing
+    any file if the chain cannot be continued safely or the anchor cannot be
+    saved. The archive is plain lines byte-for-byte from the live file; the
+    live file keeps its permissions and the remaining records keep verifying.
+    """
+    path = config.receipts_path()
+    archive_path = path.with_name(f"receipts-{before.isoformat()}.jsonl")
+    with _LOCK:
+        if not path.exists():
+            return 0, archive_path
+        fd = os.open(path, os.O_RDWR, 0o600)
+        with os.fdopen(fd, "r+b") as f:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+            try:
+                moved, kept, count, last_hash = _plan_archive(f.read(), before)
+                if count == 0:
+                    return 0, archive_path
+                if (not last_hash or len(last_hash) != 64
+                        or any(c not in "0123456789abcdef" for c in last_hash)):
+                    raise ArchiveError("the last archived receipt has no valid hash; nothing was changed")
+                if not vault.save_anchor(last_hash):
+                    raise ArchiveError(
+                        "could not save the chain anchor (Keychain is not available); "
+                        "no receipts were archived and nothing was changed")
+                try:
+                    _append_archive(archive_path, moved)
+                except OSError as e:
+                    raise ArchiveError(
+                        f"could not write {archive_path}: {e}; the live receipts file was not changed") from e
+                try:
+                    f.seek(0)
+                    f.write(kept)
+                    f.flush()
+                    f.truncate(len(kept))
+                    f.flush()
+                    os.fsync(f.fileno())
+                except OSError as e:
+                    raise ArchiveError(f"could not rewrite {path}: {e}") from e
+                _HEAD.pop(str(path), None)
+                return count, archive_path
+            finally:
+                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+
+
+def _archive_paths(path: Path) -> list[Path]:
+    """Archive files beside the live receipts file, oldest name first."""
+    try:
+        return sorted(p for p in path.parent.glob(f"{path.stem}-*.jsonl") if p.is_file())
+    except OSError:
+        return []
+
+
 def _missed_path():
     return config.home() / "receipts_missed.json"
 
@@ -464,24 +606,33 @@ def tail(n: int = 20, since: date | None = None, until: date | None = None) -> l
     those whose local date is in the ``since``..``until`` window (#195).
     ``n`` is applied after the window, so it means "the last n in the window".
 
-    Without a window, only the last ``n`` lines are read and decrypted
-    (#207): a corrupt line earlier in the file no longer shows up here (it
-    still breaks ``verify()``, which checks the chain whole), while a
-    corrupt line among the last ``n`` is surfaced as ``_corrupt``, as
-    before. A window still scans the whole file, because a receipt's date
-    is inside the sealed line — there is no way to know which lines are in
-    the window without opening them.
+    Without a window, only the last ``n`` lines of the live file are read and
+    decrypted (#207): a corrupt line earlier in the file no longer shows up
+    here (it still breaks ``verify()``, which checks the chain whole), while a
+    corrupt line among the last ``n`` is surfaced as ``_corrupt``, as before.
+    A window still scans the whole file, because a receipt's date is inside
+    the sealed line: there is no way to know which lines are in the window
+    without opening them. A window also searches archive files beside the live
+    file (#209), merged in local timestamp order, while a plain no-window
+    listing stays live-only and reads only the tail.
     """
-    if n > 0 and since is None and until is None:
+    live = config.receipts_path()
+    window = since is not None or until is not None
+    if n > 0 and not window:
         key = None
         key_loaded = False
         recs = []
-        for line in _last_lines(config.receipts_path(), n):
+        for line in _last_lines(live, n):
             if vault.is_sealed(line) and not key_loaded:
                 key, key_loaded = _key(), True
             recs.append(_open_line(line, key))
         return recs
-    recs = list(_iter(config.receipts_path(), since, until))
+    paths = [*_archive_paths(live), live] if window else [live]
+    recs = []
+    for path in paths:
+        recs.extend(_iter(path, since, until))
+    if window:
+        recs.sort(key=lambda r: str(r.get("ts", "")))
     return recs[-n:] if n else recs
 
 

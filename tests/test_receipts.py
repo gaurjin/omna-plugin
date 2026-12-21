@@ -568,3 +568,246 @@ def test_log_tail_reads_a_line_longer_than_the_first_window(home):
     rows = receipts.tail(1)
     assert rows[0]["route"] == "/big" and len(rows[0]["note"]) == receipts._TAIL_BYTES * 3
     assert [r["route"] for r in receipts.tail(2)] == ["/small", "/big"]
+
+
+# ------------------------------------------- omna log --archive BEFORE (#209)
+# All dates, timestamps, routes and counts below are invented.
+
+def _archive_fixture_dates():
+    old = _append_at("2026-12-08T09:00:00+0530", "/old-1")
+    _append_at("2026-12-09T23:59:59+0530", "/old-2")
+    new1 = _append_at("2026-12-10T00:00:00+0530", "/new-1")
+    new2 = _append_at("2026-12-11T09:14:02+0530", "/new-2")
+    return old, new1, new2
+
+
+def test_archive_moves_old_receipts_and_keeps_live_chain(home, receipt_keychain, capsys):
+    from omna_plugin import vault
+
+    old, _new1, new2 = _archive_fixture_dates()
+    path = home / "receipts.jsonl"
+    archive = home / "receipts-2026-12-10.jsonl"
+    original = path.read_bytes().splitlines(keepends=True)
+    live_mode = path.stat().st_mode & 0o777
+
+    assert main(["log", "--archive", "2026-12-10"]) == 0
+    out, _ = capsys.readouterr()
+    assert "2 receipts" in out and str(archive) in out
+
+    # The moved lines are byte-for-byte what was on disk (sealed lines are
+    # never decrypted and resealed), and permissions stay owner-only.
+    assert archive.read_bytes() == b"".join(original[:2])
+    assert path.read_bytes() == b"".join(original[2:])
+    assert archive.stat().st_mode & 0o777 == 0o600
+    assert path.stat().st_mode & 0o777 == live_mode == 0o600
+    assert original[0].startswith(b'{"omna_registry": 2')
+
+    # Acceptance 1: live file verifies and its first record continues from
+    # the saved anchor, which is the hash of the last removed receipt.
+    saved = vault.load_anchor()
+    assert saved and saved != receipts.GENESIS
+    ok, n, msg = receipts.verify()
+    assert (ok, n, msg) == (True, 2, "chain intact")
+    assert receipts.tail(20)[0]["prev"] == saved
+    assert receipts.tail(20)[0]["route"] == "/new-1"
+
+    # Acceptance 3: deleting the archive leaves the live chain intact, and
+    # the next append still links onto the live head.
+    archive.unlink()
+    assert receipts.verify() == (True, 2, "chain intact")
+    appended = receipts.append({"route": "/new-3", "ts": "2026-12-12T09:14:02+0530"})
+    assert appended["prev"] == new2["hash"]
+    assert receipts.verify() == (True, 3, "chain intact")
+
+
+def test_log_date_window_finds_archived_receipts(home, receipt_keychain, capsys):
+    _archive_fixture_dates()
+    assert main(["log", "--archive", "2026-12-10"]) == 0
+    capsys.readouterr()
+
+    # Acceptance 2: a day inside the archived range is listed from the archive.
+    assert main(["log", "--since", "2026-12-08", "--until", "2026-12-08", "--json"]) == 0
+    out, _ = capsys.readouterr()
+    assert [json.loads(line)["route"] for line in out.splitlines()] == ["/old-1"]
+    rows = receipts.tail(0, since=date(2026, 12, 9), until=date(2026, 12, 9))
+    assert [r["route"] for r in rows] == ["/old-2"]
+
+    # A window spanning archive and live merges both in date order.
+    assert main(["log", "--since", "2026-12-08", "--until", "2026-12-11", "--json"]) == 0
+    out, _ = capsys.readouterr()
+    assert [json.loads(line)["route"] for line in out.splitlines()] == [
+        "/old-1", "/old-2", "/new-1", "/new-2"]
+
+    # No-window listing stays live-only and does not read the archive.
+    assert main(["log", "-n", "20", "--json"]) == 0
+    out, _ = capsys.readouterr()
+    assert [json.loads(line)["route"] for line in out.splitlines()] == ["/new-1", "/new-2"]
+
+
+def test_archive_no_old_receipts_and_empty_file_change_nothing(home, receipt_keychain, capsys):
+    from omna_plugin import vault
+
+    path = home / "receipts.jsonl"
+    archive = home / "receipts-2026-12-10.jsonl"
+
+    # No file yet.
+    assert main(["log", "--archive", "2026-12-10"]) == 0
+    out, _ = capsys.readouterr()
+    assert "no receipts older than 2026-12-10" in out
+    assert not path.exists() and not archive.exists() and vault.load_anchor() is None
+
+    # Empty file.
+    path.write_text("")
+    assert main(["log", "--archive", "2026-12-10"]) == 0
+    capsys.readouterr()
+    assert path.read_bytes() == b"" and not archive.exists() and vault.load_anchor() is None
+
+    # Receipts exist but none are old enough: no anchor change, no archive.
+    _append_at("2026-12-11T09:14:02+0530", "/newer")
+    assert vault.save_anchor("a" * 64)
+    before = path.read_bytes()
+    assert main(["log", "--archive", "2026-12-10"]) == 0
+    out, _ = capsys.readouterr()
+    assert "no receipts older than 2026-12-10" in out
+    assert path.read_bytes() == before
+    assert not archive.exists()
+    assert vault.load_anchor() == "a" * 64
+
+
+def test_archive_refuses_when_anchor_cannot_be_saved(home, monkeypatch, capsys):
+    # No Keychain (Linux/headless, or encryption off): save_anchor returns
+    # False. Refuse before touching the live file or any archive.
+    monkeypatch.setenv("OMNA_REGISTRY_ENCRYPTION", "off")
+    _append_at("2026-12-08T09:00:00+0530", "/old-1")
+    _append_at("2026-12-11T09:14:02+0530", "/new-1")
+    path = home / "receipts.jsonl"
+    archive = home / "receipts-2026-12-10.jsonl"
+    archive.write_bytes(b'{"note":"invented earlier archive"}\n')
+    live_before, archive_before = path.read_bytes(), archive.read_bytes()
+
+    assert main(["log", "--archive", "2026-12-10"]) == 1
+    out, err = capsys.readouterr()
+    assert out == "" and "anchor" in err.lower() and "Keychain" in err
+    assert path.read_bytes() == live_before
+    assert archive.read_bytes() == archive_before
+
+
+@pytest.mark.parametrize("bad", ["yesterday", "10-12-2026", "2026-13-01", "2026-02-30"])
+def test_log_archive_refuses_a_date_it_cannot_read(home, capsys, bad):
+    with pytest.raises(SystemExit) as exc:
+        main(["log", "--archive", bad])
+    assert exc.value.code == 2
+    _, err = capsys.readouterr()
+    assert "YYYY-MM-DD" in err and "Traceback" not in err
+    assert not (home / "receipts.jsonl").exists()
+    assert list(home.glob("receipts-*.jsonl")) == []
+
+
+@pytest.mark.parametrize("extra", [
+    ["--verify"],
+    ["--json"],
+    ["-n", "5"],
+    ["--since", "2026-12-01"],
+    ["--until", "2026-12-20"],
+])
+def test_log_archive_refuses_conflicting_options(home, receipt_keychain, capsys, extra):
+    _archive_fixture_dates()
+    path = home / "receipts.jsonl"
+    before = path.read_bytes()
+    assert main(["log", "--archive", "2026-12-10", *extra]) == 2
+    out, err = capsys.readouterr()
+    assert out == "" and "--archive cannot be combined" in err
+    assert path.read_bytes() == before
+    assert list(home.glob("receipts-*.jsonl")) == []
+    assert receipts.vault.load_anchor() is None
+
+
+def test_archive_appends_to_an_existing_archive_without_losing_it(home, receipt_keychain, capsys):
+    _archive_fixture_dates()
+    path = home / "receipts.jsonl"
+    original = path.read_bytes().splitlines(keepends=True)
+    archive = home / "receipts-2026-12-10.jsonl"
+    earlier = b'{"ts":"2026-12-07T09:00:00+0530","route":"/earlier-archive"}'
+    archive.write_bytes(earlier)          # deliberately no trailing newline
+
+    assert main(["log", "--archive", "2026-12-10"]) == 0
+    out, _ = capsys.readouterr()
+    assert "2 receipts" in out
+    assert archive.read_bytes() == earlier + b"\n" + b"".join(original[:2])
+    assert archive.stat().st_mode & 0o777 == 0o600
+    assert receipts.verify() == (True, 2, "chain intact")
+
+
+def test_archive_all_records_then_append_uses_saved_anchor(home, receipt_keychain, capsys):
+    from omna_plugin import vault
+
+    _append_at("2026-12-08T09:00:00+0530", "/old-1")
+    last = _append_at("2026-12-09T23:59:59+0530", "/old-2")
+    path = home / "receipts.jsonl"
+
+    count, where = receipts.archive(date(2026, 12, 10))
+    assert count == 2 and where == home / "receipts-2026-12-10.jsonl"
+    assert path.read_bytes() == b""
+    assert vault.load_anchor() == last["hash"]
+    assert receipts.verify() == (True, 0, "chain intact")
+
+    appended = receipts.append({"route": "/after-archive", "ts": "2026-12-12T09:14:02+0530"})
+    assert appended["prev"] == last["hash"]
+    assert receipts.verify() == (True, 1, "chain intact")
+    assert receipts.tail(0)[0]["route"] == "/after-archive"
+
+
+def test_archive_plaintext_lines_are_preserved_byte_for_byte(home, monkeypatch, capsys):
+    monkeypatch.setenv("OMNA_REGISTRY_ENCRYPTION", "off")
+    anchor = {}
+    monkeypatch.setattr(receipts.vault, "save_anchor",
+                        lambda h: bool(anchor.__setitem__("h", h) or True))
+    monkeypatch.setattr(receipts.vault, "load_anchor", lambda: anchor.get("h"))
+    _archive_fixture_dates()
+    path = home / "receipts.jsonl"
+    archive = home / "receipts-2026-12-10.jsonl"
+    original = path.read_bytes().splitlines(keepends=True)
+    assert b'"omna_registry"' not in original[0]
+
+    assert main(["log", "--archive", "2026-12-10"]) == 0
+    capsys.readouterr()
+    assert archive.read_bytes() == b"".join(original[:2])
+    assert path.read_bytes() == b"".join(original[2:])
+    assert receipts.verify() == (True, 2, "chain intact")
+    assert receipts.tail(20)[0]["prev"] == anchor["h"]
+
+
+def test_archive_refuses_a_corrupt_line(home, receipt_keychain, capsys):
+    from omna_plugin import vault
+
+    _append_at("2026-12-08T09:00:00+0530", "/old-1")
+    path = home / "receipts.jsonl"
+    with path.open("a", encoding="utf-8") as f:
+        f.write("not a receipt\n")
+    _append_at("2026-12-11T09:14:02+0530", "/new-1")
+    before = path.read_bytes()
+
+    assert main(["log", "--archive", "2026-12-10"]) == 1
+    out, err = capsys.readouterr()
+    assert out == "" and "cannot be read" in err
+    assert path.read_bytes() == before
+    assert list(home.glob("receipts-*.jsonl")) == []
+    assert vault.load_anchor() is None
+
+
+def test_archive_refuses_interleaved_dates(home, receipt_keychain, capsys):
+    from omna_plugin import vault
+
+    _append_at("2026-12-08T09:00:00+0530", "/old-1")
+    _append_at("2026-12-11T09:14:02+0530", "/new-1")
+    _append_at("2026-12-09T09:14:02+0530", "/old-2")
+    path = home / "receipts.jsonl"
+    before = path.read_bytes()
+
+    assert main(["log", "--archive", "2026-12-10"]) == 1
+    out, err = capsys.readouterr()
+    assert out == "" and "date order" in err
+    assert path.read_bytes() == before
+    assert list(home.glob("receipts-*.jsonl")) == []
+    assert vault.load_anchor() is None
+    assert receipts.verify() == (True, 3, "chain intact")
