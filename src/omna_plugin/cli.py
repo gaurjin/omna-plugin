@@ -6,7 +6,7 @@
     omna status                            is it running, what is wired, what was caught today
     omna log [-n 20] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--verify] [--json]
                                             the local receipts (counts only, never values)
-    omna log --archive YYYY-MM-DD          move older receipts to receipts-<date>.jsonl beside the live file
+    omna log --archive YYYY-MM-DD          move older receipts to receipts-<date>.jsonl beside the live file (macOS only)
     omna mask [TEXT|-] [--smart]           mask a piece of text and print it
     omna style [tokens|realistic]          how a masked value is WRITTEN: a numbered token
                                             (the default, everywhere) or a realistic fake value
@@ -2456,7 +2456,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     s.add_argument("--json", action="store_true",
                    help="print receipts as JSON lines, or with --verify one JSON summary")
     s.add_argument("--archive", type=_log_date, metavar="YYYY-MM-DD",
-                   help="move receipts older than this local date to receipts-<date>.jsonl beside the live file")
+                   help="move receipts older than this local date to receipts-<date>.jsonl beside the live file "
+                        "(macOS only: the chain anchor is kept in the Keychain)")
     s.set_defaults(fn=cmd_log)
     s = sub.add_parser("mask", help="mask a piece of text, or `mask app NAME` to set an app's action to mask")
     s.add_argument("text", nargs="*"); s.add_argument("--smart", action="store_true"); s.add_argument("--counts", action="store_true")

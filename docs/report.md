@@ -93,9 +93,10 @@ The window covers N whole local calendar dates — starting at local midnight on
 including today) through the moment shown on the first line — matching `omna log --since <since>`
 and showing up to N whole days in `by day`. A request older than that is not in these numbers.
 If you need older proof, ask for a longer window. The receipts themselves stay on this computer
-until you remove them. To shrink the live file, `omna log --archive YYYY-MM-DD` moves receipts older
+until you remove them. To shrink the live file on macOS, `omna log --archive YYYY-MM-DD` moves receipts older
 than that local date into `receipts-<date>.jsonl` beside the live file and saves the chain anchor, so
-the live chain still verifies; you can keep the archive or delete it.
+the live chain still verifies; you can keep the archive or delete it. Archiving is macOS only, because
+the anchor is kept in the Keychain.
 
 ## Step 3 — Read each section
 

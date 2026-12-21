@@ -757,6 +757,67 @@ def test_archive_all_records_then_append_uses_saved_anchor(home, receipt_keychai
     assert receipts.tail(0)[0]["route"] == "/after-archive"
 
 
+def test_archive_failure_puts_the_previous_anchor_back(home, receipt_keychain, capsys):
+    # Archive once, then make the next archive fail because its file name is
+    # taken by a folder. The live file already starts from the first anchor,
+    # so the anchor saved for the failed run must be undone or the live chain
+    # stops verifying.
+    from omna_plugin import vault
+
+    _archive_fixture_dates()
+    assert main(["log", "--archive", "2026-12-10"]) == 0
+    capsys.readouterr()
+    first_anchor = vault.load_anchor()
+    path = home / "receipts.jsonl"
+    before = path.read_bytes()
+    (home / "receipts-2026-12-11.jsonl").mkdir()
+
+    assert main(["log", "--archive", "2026-12-11"]) == 1
+    out, err = capsys.readouterr()
+    assert out == "" and "live receipts file was not changed" in err
+    assert path.read_bytes() == before
+    assert vault.load_anchor() == first_anchor
+    assert receipts.verify() == (True, 2, "chain intact")
+
+
+def test_archive_failure_with_no_previous_anchor_leaves_none(home, receipt_keychain, capsys):
+    from omna_plugin import vault
+
+    _archive_fixture_dates()
+    (home / "receipts-2026-12-10.jsonl").mkdir()
+
+    assert main(["log", "--archive", "2026-12-10"]) == 1
+    capsys.readouterr()
+    assert vault.load_anchor() is None
+    assert receipts.verify() == (True, 4, "chain intact")
+
+
+def test_archive_live_rewrite_failure_puts_the_previous_anchor_back(
+        home, receipt_keychain, monkeypatch, capsys):
+    from omna_plugin import vault
+
+    _archive_fixture_dates()
+    assert main(["log", "--archive", "2026-12-10"]) == 0
+    capsys.readouterr()
+    first_anchor = vault.load_anchor()
+
+    # The archive write fsyncs first; fail the second fsync, which is the
+    # live file rewrite.
+    real_fsync, calls = receipts.os.fsync, []
+
+    def failing_fsync(fd):
+        calls.append(fd)
+        if len(calls) == 2:
+            raise OSError("invented disk error")
+        return real_fsync(fd)
+
+    monkeypatch.setattr(receipts.os, "fsync", failing_fsync)
+    assert main(["log", "--archive", "2026-12-11"]) == 1
+    _, err = capsys.readouterr()
+    assert "could not rewrite" in err
+    assert vault.load_anchor() == first_anchor
+
+
 def test_archive_plaintext_lines_are_preserved_byte_for_byte(home, monkeypatch, capsys):
     monkeypatch.setenv("OMNA_REGISTRY_ENCRYPTION", "off")
     anchor = {}

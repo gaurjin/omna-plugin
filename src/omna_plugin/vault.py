@@ -198,6 +198,12 @@ def save_anchor(last_hash: str) -> bool:
     return True
 
 
+def delete_anchor() -> bool:
+    if not keychain_supported():
+        return False
+    return _kc_delete(ANCHOR_ACCOUNT)
+
+
 def load_anchor() -> str | None:
     if not keychain_supported():
         return None

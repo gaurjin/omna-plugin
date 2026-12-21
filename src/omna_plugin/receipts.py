@@ -446,6 +446,17 @@ def _append_archive(path: Path, lines: list[bytes]) -> None:
         os.close(fd)
 
 
+def _restore_anchor(previous: str | None) -> str:
+    """Put the anchor back as it was before a failed archive.
+
+    The live file may already start from an earlier anchor; leaving the new
+    one in place would make it stop verifying. Returns text to add to the
+    error message when the anchor could not be put back.
+    """
+    restored = vault.save_anchor(previous) if previous else vault.delete_anchor()
+    return "" if restored else "; the previous chain anchor could not be put back"
+
+
 def archive(before: date) -> tuple[int, Path]:
     """Move receipts older than ``before`` into receipts-<date>.jsonl beside
     the live file, saving the last moved hash as the chain anchor first.
@@ -470,6 +481,7 @@ def archive(before: date) -> tuple[int, Path]:
                 if (not last_hash or len(last_hash) != 64
                         or any(c not in "0123456789abcdef" for c in last_hash)):
                     raise ArchiveError("the last archived receipt has no valid hash; nothing was changed")
+                previous_anchor = vault.load_anchor()
                 if not vault.save_anchor(last_hash):
                     raise ArchiveError(
                         "could not save the chain anchor (Keychain is not available); "
@@ -478,7 +490,8 @@ def archive(before: date) -> tuple[int, Path]:
                     _append_archive(archive_path, moved)
                 except OSError as e:
                     raise ArchiveError(
-                        f"could not write {archive_path}: {e}; the live receipts file was not changed") from e
+                        f"could not write {archive_path}: {e}; the live receipts file was not changed"
+                        + _restore_anchor(previous_anchor)) from e
                 try:
                     f.seek(0)
                     f.write(kept)
@@ -487,7 +500,8 @@ def archive(before: date) -> tuple[int, Path]:
                     f.flush()
                     os.fsync(f.fileno())
                 except OSError as e:
-                    raise ArchiveError(f"could not rewrite {path}: {e}") from e
+                    raise ArchiveError(
+                        f"could not rewrite {path}: {e}" + _restore_anchor(previous_anchor)) from e
                 _HEAD.pop(str(path), None)
                 return count, archive_path
             finally:
