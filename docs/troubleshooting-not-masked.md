@@ -38,15 +38,15 @@ Check these in order. For aider setup, run `omna enable aider` (or `omna init`);
    grep '^openai-api-base:' ~/.aider.conf.yml
    ```
 
-   It should point to Omna's proxy, not the provider. Example only: `openai-api-base: "https://localhost:7788/v1"`. For Anthropic models, run:
+   It should point to Omna's proxy, not the provider. Example only: `openai-api-base: "http://127.0.0.1:7788/v1"`. For Anthropic models, run:
 
    ```sh
    grep '^ANTHROPIC_BASE_URL=' ~/.env
    ```
 
-   It should print a URL pointing to Omna's proxy, for example `ANTHROPIC_BASE_URL=https://localhost:7788`.
+   It should print a URL pointing to Omna's proxy, for example `ANTHROPIC_BASE_URL=http://127.0.0.1:7788`.
 
-2. **Check the request is not going straight to the provider.** Send a harmless test prompt in aider, then run `omna log`. A new entry for that aider request means it went through Omna; no new entry means aider is bypassing the proxy. API keys are credentials, not proxy addresses. Example-only config values are `openai-api-base: "https://localhost:7788/v1"` and `openai-api-key: sk-fake-example-key`—do not use these fake values for a real request or share your actual key.
+2. **Check the request is not going straight to the provider.** Send a harmless test prompt in aider, then run `omna log`. A new entry for that aider request means it went through Omna; no new entry means aider is bypassing the proxy. API keys are credentials, not proxy addresses. Example-only config values are `openai-api-base: "http://127.0.0.1:7788/v1"` and `openai-api-key: sk-fake-example-key`—do not use these fake values for a real request or share your actual key.
 
 3. **Check that the proxy is running.**
 
