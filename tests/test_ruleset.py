@@ -102,6 +102,30 @@ async def _send(client, text):
 
 
 @pytest.mark.anyio
+async def test_allowlist_pattern_and_exact_value_at_the_api_proxy(home):
+    """#16: a pattern cannot spare a secret, even on the running proxy."""
+    other_token = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5"
+    text = f"tokens {TOKEN} and {other_token}; contact {EMAIL}"
+    _set(["ghp_.*", r".*@fakecorp\.example"])
+    up, _, client = _api()
+
+    async with client:
+        assert (await _send(client, text)).status_code == 200
+        first = up.calls[-1]["raw"]
+        assert TOKEN not in first and other_token not in first
+        assert EMAIL in first
+        assert receipts.tail(1)[0]["secrets"] == 2
+
+        # Reuse the same proxy and prompt after allowing only this fake token.
+        assert main(["allow", TOKEN]) == 0
+        assert (await _send(client, text)).status_code == 200
+        second = up.calls[-1]["raw"]
+        assert TOKEN in second and other_token not in second
+        assert EMAIL in second
+        assert receipts.tail(1)[0]["secrets"] == 1
+
+
+@pytest.mark.anyio
 async def test_every_receipt_carries_the_rulesets_fingerprint_and_a_change_shows(home):
     up, session, client = _api()
     await _send(client, "A " + TEXT)
