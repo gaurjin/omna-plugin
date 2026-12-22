@@ -34,6 +34,8 @@ def word_lists(monkeypatch):
     ("DIGITAL", "/chat"), ("DIGITAL", "plugin/"), ("DIGITAL", "src/omna_plugin/engine.py"),
     ("DIGITAL", "https://docs"), ("DIGITAL", "linkedin.com"), ("DIGITAL", "https://docs.pytest.org/en/stable"),
     ("DIGITAL", "https://github.com/janedoe/tool/releases/latest/download/install.sh"),
+    # a link is never spread, a person's page included (owner 2026-12-21)
+    ("DIGITAL", "linkedin.com/in/maria-lopez"), ("DIGITAL", "github.com/janedoe"), ("DIGITAL", "https://www.linkedin.com/in/maria-lopez/"),
     ("BIRTH", "/14/1985"), ("BIRTH", "09-08"),
 ])
 def test_junk_does_not_fit(kind, value):
@@ -48,12 +50,11 @@ def test_junk_does_not_fit(kind, value):
     ("ADDRESS", "1 Maple Street, Springfield, IL 62701"), ("ADDRESS", "New York"),
     ("FINANCIAL", "4111 1111 1111 1111"), ("FINANCIAL", "GB82WEST12345698765432"),
     ("GOV_ID", "123-45-6789"), ("GOV_ID", "ABCDE1234F"),
-    ("DIGITAL", "linkedin.com/in/maria-lopez"), ("DIGITAL", "github.com/janedoe"), ("DIGITAL", "a4:83:e7:1f:2b:9c"),
+    ("DIGITAL", "a4:83:e7:1f:2b:9c"),
     ("BIRTH", "03/14/1985"), ("BIRTH", "March 14, 1985"),
     ("CLIENT", "acme"), ("HEALTH", "R11.9"),
     # fresh reviewer 2026-12-07: real values the first rules stopped spreading
     ("ADDRESS", "1 Infinite Loop"), ("ADDRESS", "Flat 4, Park Lane"), ("PHONE", "+1-800-FLOWERS"),
-    ("DIGITAL", "https://www.linkedin.com/in/maria-lopez/"),
 ])
 def test_real_values_fit(kind, value):
     assert shape.fits(kind, value) and not shape.junk(kind, value)

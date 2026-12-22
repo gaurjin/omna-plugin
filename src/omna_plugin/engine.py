@@ -1723,6 +1723,8 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
                 continue       # calendar days as phones, a lone city as an address (owner 2026-12-12)
             if sp.get("layer") == "L3" and _not_its_kind(text, a, b, whole.get(idx, text[a:b]), sp.get("entity")):
                 continue       # weather, a drug and its dose, a lone zip, an email with no @ (overnight QA 2026-12-13)
+            if sp.get("layer") == "L1" and sp.get("entity") == "PERSONAL_URL" and _public_page(text, a, b, "PERSONAL_URL"):
+                continue       # engines before 1.21 hide profile links by rule (owner 2026-12-21)
             if sp.get("layer") == "L3" and (_work_code(text, a, b) or _known_not_value(text, a, b, sp.get("entity"))
                                             or _public_page(text, a, b, sp.get("entity"))
                                             or _public_links_only(text, a, b, sp.get("entity"))
@@ -1826,29 +1828,16 @@ def _known_not_value(text: str, a: int, b: int, entity) -> bool:
     return (a == 0 or edge(text[a - 1])) and (b == len(text) or edge(text[b]))
 
 
-# Issue 17 (owner's Gemini chat, 2026-12-02) + owner rule 2026-12-05 ("a normal
-# web address is never masked — only a profile link that names a person is") +
-# owner item 41 (2026-12-09: 51 "Personal profile links" in one day were the
-# owner's own GitHub, docs and PyPI links, masked by smart masking): smart
-# masking lets every ordinary link through, whatever its path or query. It
-# keeps masking only a link that points at a person:
-#   * a profile site with a profile-shaped path: one path word
-#     ("github.com/mlopez", "x.com/jdoe"), a word that introduces a person
-#     ("/in/", "/u/", "/team/") or an @handle ("medium.com/@jdoe/post");
-#   * a person's own site on a hosting site ("janedoe.wordpress.com");
-#   * a path that introduces a person or holds a first name ("acme.com/team/maria");
-#   * a path part shaped like a key ("1aB2cD3eF4gH5iJ", "QpZxWvRtYuIo"), or
-#     anything after a reset / invite / share word ("/reset/9f8a…", "/s/…"),
-#     or a query naming a secret or an email ("?token=", "?email=", an "@") —
-#     a link that opens something private or carries a person's detail.
+# Owner 2026-12-21: a link is never masked, a person's page included (before:
+# issue 17, item 41 kept links that name a person). Smart masking lets every
+# link through unless it holds something private: an email or key the rules
+# find in it, a query naming a secret ("?token="), or the code after a reset /
+# invite word ("/reset/9f8a…").
 # A bare word with no scheme, no www and no path must end in a common ending:
-# "maria.lopez" is a name, not a site. Names in a page's words that are not on
-# the names list go through (owner: names are grey, a false alarm is worse).
-# Fast masking (rules) still reads every link: an email or key inside one is
-# hidden as usual (owner 2026-12-08).
-_PUBLIC_PAGE = re.compile(r"(?P<scheme>[Hh][Tt][Tt][Pp][Ss]?://)?(?P<www>[Ww]{3}\.)?"
+# "maria.lopez" is a name, not a site.
+_PUBLIC_PAGE = re.compile(r"(?P<scheme>(?:[Hh][Tt][Tt][Pp][Ss]?:)?//)?(?P<www>[Ww]{3}\.)?"
                           r"(?P<host>(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,24})(?::\d{1,5})?"
-                          r"(?P<path>(?:/[A-Za-z0-9._~%+@!$&'()*,;=:-]*)*)(?:[?#]\S*)?")
+                          r"(?P<path>(?:/[\w.~%+@!$&'()*,;=:-]*)*)(?:[?#]\S*)?")
 _COMMON_ENDINGS = frozenset("com org net io ai dev app co gov edu info biz tech so sh xyz page site cloud "
                             "us uk de fr in ca au jp cn eu nl es it ch se no".split())
 _PROFILE_SITES = frozenset("""
@@ -1859,19 +1848,14 @@ angel crunchbase about gravatar flickr vimeo ko-fi kofi buymeacoffee gumroad ets
 letterboxd zoom bio beacons carrd notion hey
 hubspot huggingface kaggle fiverr upwork dev bit ly tinyurl lnkd rb gl goo
 """.split())
-# The first path word of a profile site's page that is NOT a person ("youtube.com/watch").
-_NOT_A_PERSON = frozenset("watch search explore questions q docs doc help blog about settings topics topic tags tag "
-                          "hashtag features pricing login signup home trending marketplace orgs sponsors apps shorts "
-                          "playlist results r p status jobs events groups pages posts collections models datasets "
-                          "spaces competitions".split())
 # Hosting sites: the part before them is a person's own site ("janedoe.wordpress.com").
 _HOSTING_SITES = frozenset("wordpress wixsite wix blogspot vercel netlify pages squarespace "
                            "weebly webflow carrd framer substack tumblr glitch replit herokuapp".split())
-# GitHub / GitLab only host a person's site under .io ("jdoe.github.io").
-_HOSTING_IO = frozenset({"github", "gitlab"})
 # A path word after which the link opens something private ("acme.com/reset/<code>").
-_SECRET_PATHS = frozenset("reset token tokens invite invites invitation verify confirm activate magic auth share "
-                          "s password unsubscribe".split())
+_SECRET_PATHS = frozenset("reset token tokens invite invites invitation verify confirm activate magic auth "
+                          "password unsubscribe".split())
+_ROUTE_WORDS = frozenset("callback login logout signin signup new overview docs help settings success error "
+                         "password email index".split())
 _SECRET_QUERY = re.compile(r"(?i)[?&#;](?:[a-z_-]*(?:token|key|secret|pass|pwd|auth|code|sig|session|email|mail)[a-z_-]*)=")
 # ("X-Amz-Signature=": the word may go on after "sig" — over-matching only masks more.)
 # A first path word that introduces a person ("acme.com/team/jane").
@@ -1895,7 +1879,7 @@ def _key_shaped(seg: str) -> bool:
 
 
 def _public_page(text: str, a: int, b: int, entity) -> bool:
-    if entity not in ("PERSONAL_URL", "URL"):
+    if entity not in _PATH_KINDS:
         return False
     wa, wb = _word_around(text, a, b)
     while wb > b and text[wb - 1] in "?!.,;:)\"'":
@@ -1908,31 +1892,17 @@ def _public_page(text: str, a: int, b: int, entity) -> bool:
     # "https://x.com/*" (a match pattern, overnight QA 2026-12-13): a path part
     # with no letter or digit names no one.
     path = [seg for seg in m.group("path").split("/") if any(c.isalnum() for c in seg)]
-    if not (m.group("scheme") or m.group("www") or path) and labels[-1] not in _COMMON_ENDINGS:
+    clear = (m.group("scheme") or "").lower().startswith("http") or m.group("www") or labels[-1] in _COMMON_ENDINGS
+    # A name needs a clear link: "Maria.Lopez/HR" and "//john.smith" are people.
+    if not clear and (not path or entity not in ("PERSONAL_URL", "URL")):
         return False
-    if any(seg.startswith("@") or _key_shaped(seg) for seg in path):
+    after = next((path[i + 1:] for i, seg in enumerate(path) if seg.lower() in _SECRET_PATHS), [])
+    if any(seg.lower() not in _ROUTE_WORDS for seg in after):        # a code, not a page ("/auth/callback")
         return False
-    if any(seg.lower() in _SECRET_PATHS for seg in path[:-1]):
+    if _SECRET_QUERY.search(text[wa:wb][m.end("path"):]):
         return False
-    rest = text[wa:wb][m.end("path"):]
-    if "@" in rest or _SECRET_QUERY.search(rest):
-        return False
-    first = re.split(r"[._~-]", path[0].lower())[0] if path else ""
-    if first in _PERSON_PATHS:
-        return False
-    names = _first_names()
-    if path and not names:
-        return False                     # no names list (off a Mac): a path cannot be cleared
-    if any(w.lower() in names for seg in path for w in re.findall(r"[A-Za-z]+", seg)):
-        return False
-    owner = labels[:-1]                  # the ending (".dev", ".to") is not the site
-    if any(label in _PROFILE_SITES for label in owner) and len(path) == 1 and first not in _NOT_A_PERSON:
-        return False
-    for i, label in enumerate(labels[:-1]):
-        hosting = label in _HOSTING_SITES or (label in _HOSTING_IO and labels[-1] == "io")
-        if hosting and i > 0 and labels[0] != "www":
-            return False
-    return True
+    # An email or key inside the link. Engines before 1.21 still call a profile link a find of its own.
+    return all(sp["entity"] in ("PERSONAL_URL", "URL") for sp in omna_pii_mask.detect(text[wa:wb], model=False))
 
 
 # Owner 2026-12-13 (Chrome): the compact model gave ONE link catch that starts
@@ -2110,8 +2080,8 @@ def _file_paths_only(text: str, a: int, b: int, entity) -> bool:
 
 # Issue 16 (owner 2026-12-05, final rule): text Claude Code makes ITSELF is
 # never masked; the person's own folder and file names get fast masking only
-# (the rules), never smart; a normal web link is not private (a profile link
-# is); file contents and command results keep fast + smart. Everything below
+# (the rules), never smart; a web link is not private;
+# file contents and command results keep fast + smart. Everything below
 # only DROPS a catch (one-way, lesson 98). The checks are
 # omna-workspace/scripts/issue16_replay.py (installed build) and
 # issue16_leak_probes.py (names inside file contents stay masked).
