@@ -195,6 +195,79 @@ def test_merge_counts_the_same_device_once_keeping_the_newer_file():
     assert m["company"]["requests"] == 100, "newer file wins, older is dropped entirely"
 
 
+def test_share_exports_precise_utc_generated_at_alongside_human_label(monkeypatch):
+    with _local_tz("IST-5:30"):
+        _freeze_now(monkeypatch, datetime(2026, 12, 18, 15, 40, 12, 345678).astimezone())
+        s = report.share(report.build(days=7))
+    assert s["generated"] == "2026-12-18 15:40 IST"
+    assert s["generated_at"] == "2026-12-18T10:10:12.345678Z"
+
+
+def test_merge_selects_latest_same_minute_export_regardless_of_order():
+    earlier = _share(device="d1", generated="2026-12-18 10:10 UTC", generated_at="2026-12-18T10:10:05.100000Z", requests=1)
+    later = _share(device="d1", generated="2026-12-18 10:10 UTC", generated_at="2026-12-18T10:10:42.654321Z", requests=2)
+
+    forward = report.merge([earlier, later])
+    reverse = report.merge([later, earlier])
+    assert forward["devices"] == reverse["devices"] == 1
+    assert forward["duplicates_dropped"] == reverse["duplicates_dropped"] == 1
+    assert forward["company"]["requests"] == reverse["company"]["requests"] == 2
+
+
+def test_merge_compares_legacy_timestamps_across_timezones():
+    ist_earlier = _share(device="d1", generated="2026-12-10 15:00 IST", requests=3)   # 09:30 UTC
+    utc_later = _share(device="d1", generated="2026-12-10 10:00 UTC", requests=6)     # 10:00 UTC
+
+    assert report.merge([ist_earlier, utc_later])["company"]["requests"] == 6
+    assert report.merge([utc_later, ist_earlier])["company"]["requests"] == 6
+
+
+def test_merge_still_reads_older_exports_from_every_time_zone():
+    """Exports made by Omna 1.20 and earlier carry the Mac's own time zone name (Sydney: AEDT)."""
+    for zone in ("AEDT", "NZDT", "HKT", "SAST", "PKT", "AKST", "HST", "EET"):
+        earlier = _share(device="d1", generated=f"2026-12-10 15:00 {zone}", requests=3)
+        later = _share(device="d1", generated=f"2026-12-10 16:00 {zone}", requests=6)
+        assert report.merge([later, earlier])["company"]["requests"] == 6, zone
+
+
+def test_merge_an_export_made_after_the_update_beats_the_one_made_before_it():
+    """The older export only names the Mac's zone (AEDT, or CST in China), the newer one has the exact instant."""
+    for zone, exact in (("AEDT", "05:00"), ("CST", "08:00"), ("EST", "21:00")):
+        before = _share(device="d1", generated=f"2026-12-10 15:00 {zone}", requests=3)
+        after = _share(device="d1", generated=f"2026-12-10 16:00 {zone}", generated_at=f"2026-12-10T{exact}:00.000000Z", requests=6)
+        for files in ([before, after], [after, before]):
+            assert report.merge(files)["company"]["requests"] == 6, zone
+        same_minute = _share(device="d1", generated=f"2026-12-10 16:00 {zone}", requests=5)
+        assert report.merge([same_minute, after])["company"]["requests"] == 6, zone
+
+
+def test_merge_deduplicates_identical_legacy_exports_and_rejects_ambiguous_ones():
+    copy_a = _share(device="d1", generated="2026-12-18 10:10 UTC", requests=5)
+    copy_b = _share(device="d1", generated="2026-12-18 10:10 UTC", requests=5)
+    deduped = report.merge([copy_a, copy_b])
+    assert deduped["devices"] == 1 and deduped["duplicates_dropped"] == 1 and deduped["company"]["requests"] == 5
+
+    other = _share(device="d1", generated="2026-12-18 10:10 UTC", requests=9)
+    with pytest.raises(ValueError, match="ambiguous exports"):
+        report.merge([copy_a, other])
+    with pytest.raises(ValueError, match="ambiguous exports"):
+        report.merge([other, copy_a])
+
+    # When a genuinely newer export supersedes an ambiguous pair, it wins cleanly.
+    newer = _share(device="d1", generated="2026-12-18 10:11 UTC", requests=12)
+    assert report.merge([copy_a, other, newer])["company"]["requests"] == 12
+
+
+@pytest.mark.parametrize("bad", [
+    {"generated_at": "not-a-timestamp"},
+    {"generated_at": "2026-12-18T10:10:12"},
+    {"generated": "not-a-timestamp"},
+])
+def test_merge_rejects_malformed_or_naive_timestamps(bad):
+    with pytest.raises(ValueError, match="timestamp"):
+        report.merge([_share(**bad)])
+
+
 def test_merge_keeps_unenrolled_machines_but_cannot_dedupe_them():
     m = report.merge([_share(device="", org="", dept=""), _share(device="", org="", dept="")])
     assert m["devices"] == 2

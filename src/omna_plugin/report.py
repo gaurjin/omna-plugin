@@ -13,7 +13,7 @@ import json
 import math
 import re
 from collections import Counter
-from datetime import datetime, time, timedelta
+from datetime import datetime, time, timedelta, timezone
 
 from . import config, pause, receipts, ruleset, shared
 from .engine import engine_version
@@ -196,6 +196,7 @@ def build(days: int = 7) -> dict:
     refused_struct = {"count": sum(tls_refused.values()), "by_app_host": refused_breakdown}
     return {
         "generated": now.strftime("%Y-%m-%d %H:%M %Z"),
+        "generated_at": now.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z"),
         "period_days": days,
         "since": since.strftime("%Y-%m-%d"),
         "engine": engine_version(),
@@ -573,8 +574,82 @@ def share(d: dict, pol=None) -> dict:
     out["dept"] = pol.dept
     out["device_id"] = pol.device_id
     out["generated"] = d.get("generated", "")
+    if d.get("generated_at"):
+        out["generated_at"] = d["generated_at"]
     out["format"] = "omna-share-1"
     return out
+
+
+_LEGACY_TZ_OFFSETS = {
+    "UTC": timedelta(0),
+    "GMT": timedelta(0),
+    "Z": timedelta(0),
+    "EST": timedelta(hours=-5),
+    "EDT": timedelta(hours=-4),
+    "CST": timedelta(hours=-6),
+    "CDT": timedelta(hours=-5),
+    "MST": timedelta(hours=-7),
+    "MDT": timedelta(hours=-6),
+    "PST": timedelta(hours=-8),
+    "PDT": timedelta(hours=-7),
+    "IST": timedelta(hours=5, minutes=30),
+    "BST": timedelta(hours=1),
+    "CET": timedelta(hours=1),
+    "CEST": timedelta(hours=2),
+    "JST": timedelta(hours=9),
+}
+_LEGACY_TS_RE = re.compile(
+    r"(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)\s+([A-Za-z]+|[+-]\d{2}:?\d{2})"
+)
+
+
+def _parse_share_ts(share: dict) -> datetime:
+    """Parse an export's generation instant into a UTC-aware datetime."""
+    raw_precise = share.get("generated_at")
+    if raw_precise not in (None, ""):
+        if not isinstance(raw_precise, str):
+            raise ValueError(f"invalid generated_at timestamp: {raw_precise!r}")
+        try:
+            dt = datetime.fromisoformat(raw_precise.strip())
+        except ValueError as exc:
+            raise ValueError(f"invalid generated_at timestamp: {raw_precise!r}") from exc
+        if dt.tzinfo is None:
+            raise ValueError(f"generated_at timestamp must include a timezone: {raw_precise!r}")
+        return dt.astimezone(timezone.utc)
+
+    raw_legacy = share.get("generated")
+    if raw_legacy in (None, ""):
+        return datetime.min.replace(tzinfo=timezone.utc)
+    if not isinstance(raw_legacy, str):
+        raise ValueError(f"invalid generation timestamp: {raw_legacy!r}")
+    text = raw_legacy.strip()
+    try:
+        dt = datetime.fromisoformat(text)
+        return (dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+    except ValueError:
+        pass
+    m = _LEGACY_TS_RE.fullmatch(text)
+    if not m:
+        raise ValueError(f"invalid generation timestamp: {raw_legacy!r}")
+    day, clock, tz_part = m.groups()
+    try:
+        base = datetime.fromisoformat(f"{day}T{clock}")
+    except ValueError as exc:
+        raise ValueError(f"invalid generation timestamp: {raw_legacy!r}") from exc
+    if tz_part[0] in "+-":
+        tz = datetime.strptime(tz_part.replace(":", ""), "%z").tzinfo
+        return base.replace(tzinfo=tz).astimezone(timezone.utc)
+    # A zone not in the list reads as UTC: only exports of one device are compared, and they share its zone
+    # (merge() compares an old and a new export by the Mac's own clock).
+    offset = _LEGACY_TZ_OFFSETS.get(tz_part.upper(), timedelta(0))
+    return base.replace(tzinfo=timezone(offset)).astimezone(timezone.utc)
+
+
+def _canonical_share(share: dict) -> str:
+    normalized = dict(share)
+    if share.get("generated_at"):
+        normalized["generated_at"] = _parse_share_ts(share).isoformat()
+    return json.dumps(normalized, sort_keys=True, separators=(",", ":"))
 
 
 def _is_share(d: dict) -> bool:
@@ -585,8 +660,8 @@ def merge(shares: list[dict]) -> dict:
     """Add up exported reports into a company view plus a per-department view.
 
     A device that appears twice (the same file collected from two places, or
-    an admin re-running a collection) is counted ONCE — the later `generated`
-    timestamp wins. Without that, a rollup silently double-counts, which is
+    an admin re-running a collection) is counted ONCE — the latest generation
+    instant wins. Without that, a rollup silently double-counts, which is
     the sort of error nobody catches because the number still looks plausible.
     """
     bad = [s for s in shares if not _is_share(s)]
@@ -596,19 +671,38 @@ def merge(shares: list[dict]) -> dict:
             "(expected \"format\": \"omna-share-1\" — did you pass a plain `--json` report?)"
         )
 
-    latest: dict[str, dict] = {}
+    by_device: dict[str, list[tuple[datetime, dict]]] = {}
     anonymous: list[dict] = []
     for s in shares:
+        ts = _parse_share_ts(s)
         did = str(s.get("device_id") or "")
         if not did:
             # A machine that was never enrolled still has numbers worth adding;
             # it just cannot be de-duplicated, so keep every one of them.
             anonymous.append(s)
             continue
-        prev = latest.get(did)
-        if prev is None or str(s.get("generated", "")) >= str(prev.get("generated", "")):
-            latest[did] = s
-    used = list(latest.values()) + anonymous
+        by_device.setdefault(did, []).append((ts, s))
+
+    latest: list[dict] = []
+    for did, entries in by_device.items():
+        if len({bool(s.get("generated_at")) for _, s in entries}) == 2:
+            # Made before and after an update to 1.21: an older export's zone may be misread, so
+            # compare the Mac's own clock (both have it), then the exact instant.
+            no_instant = datetime.min.replace(tzinfo=timezone.utc)
+            entries = [((str(s.get("generated") or "")[:16], ts if s.get("generated_at") else no_instant), s) for ts, s in entries]
+        max_ts = max(ts for ts, _ in entries)
+        at_max = [s for ts, s in entries if ts == max_ts]
+        unique: dict[str, dict] = {}
+        for s in at_max:
+            unique.setdefault(_canonical_share(s), s)
+        if len(unique) > 1:
+            label = at_max[0].get("generated_at") or at_max[0].get("generated") or "an unknown time"
+            raise ValueError(
+                f"ambiguous exports for device {did!r} at {label!r}: "
+                "multiple differing reports share the same generation timestamp"
+            )
+        latest.append(next(iter(unique.values())))
+    used = latest + anonymous
 
     def totals(group: list[dict]) -> dict:
         by_kind: Counter = Counter()
