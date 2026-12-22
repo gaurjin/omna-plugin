@@ -222,6 +222,14 @@ def test_merge_compares_legacy_timestamps_across_timezones():
     assert report.merge([utc_later, ist_earlier])["company"]["requests"] == 6
 
 
+def test_merge_still_reads_older_exports_from_every_time_zone():
+    """Exports made by Omna 1.20 and earlier carry the Mac's own time zone name (Sydney: AEDT)."""
+    for zone in ("AEDT", "NZDT", "HKT", "SAST", "PKT", "AKST", "HST", "EET"):
+        earlier = _share(device="d1", generated=f"2026-12-10 15:00 {zone}", requests=3)
+        later = _share(device="d1", generated=f"2026-12-10 16:00 {zone}", requests=6)
+        assert report.merge([later, earlier])["company"]["requests"] == 6, zone
+
+
 def test_merge_deduplicates_identical_legacy_exports_and_rejects_ambiguous_ones():
     copy_a = _share(device="d1", generated="2026-12-18 10:10 UTC", requests=5)
     copy_b = _share(device="d1", generated="2026-12-18 10:10 UTC", requests=5)

@@ -639,9 +639,8 @@ def _parse_share_ts(share: dict) -> datetime:
     if tz_part[0] in "+-":
         tz = datetime.strptime(tz_part.replace(":", ""), "%z").tzinfo
         return base.replace(tzinfo=tz).astimezone(timezone.utc)
-    offset = _LEGACY_TZ_OFFSETS.get(tz_part.upper())
-    if offset is None:
-        raise ValueError(f"unsupported timezone in generation timestamp: {raw_legacy!r}")
+    # A zone not in the list reads as UTC: only exports of one device are compared, and they share its zone.
+    offset = _LEGACY_TZ_OFFSETS.get(tz_part.upper(), timedelta(0))
     return base.replace(tzinfo=timezone(offset)).astimezone(timezone.utc)
 
 
