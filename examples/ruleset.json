@@ -1,0 +1,13 @@
+{
+  "_comment": "Example ruleset demonstrating how to mask customer IDs matching ACME- followed by exactly six digits. Copy this file to ~/.omna/ruleset.json to use it.",
+  "allowlist" : [],
+  "custom_rules" : [
+    {
+      "label" : "CUSTOMER_ID",
+      "pattern" : "ACME-\\d{6}",
+      "note": "Matches customer IDs with the ACME- prefix followed by exactly six digits, such as ACME-123456. An allowlist pattern never spares a secret; secrets are always masked even if they match an allowlist pattern.",
+      "why": "Customer IDs may be sensitive information. Masking them helps prevent accidental exposure when sharing logs, prompts, or other text."
+    }
+  ],
+  "mask_off" : []
+}
