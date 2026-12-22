@@ -446,15 +446,113 @@ def _append_archive(path: Path, lines: list[bytes]) -> None:
         os.close(fd)
 
 
-def _restore_anchor(previous: str | None) -> str:
-    """Put the anchor back as it was before a failed archive.
+def _pending_path() -> Path:
+    """The recovery note an archive keeps on disk while it changes files.
 
-    The live file may already start from an earlier anchor; leaving the new
-    one in place would make it stop verifying. Returns text to add to the
-    error message when the anchor could not be put back.
+    Named so the archive glob (``receipts-*.jsonl``) never picks it up.
     """
-    restored = vault.save_anchor(previous) if previous else vault.delete_anchor()
-    return "" if restored else "; the previous chain anchor could not be put back"
+    path = config.receipts_path()
+    return path.with_name(f"{path.stem}.archive-pending.json")
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _write_pending(note: dict) -> None:
+    pending = _pending_path()
+    tmp = pending.with_name(pending.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(note, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, pending)
+
+
+def _cut_archive(path: Path, size: int | None) -> None:
+    """Put an archive file back to the size it had before this run."""
+    if not path.is_file():
+        return                       # never written, or a folder in the way
+    if size is None:
+        path.unlink()
+    elif path.stat().st_size > size:
+        os.truncate(path, size)
+
+
+def _recover(f) -> str:
+    """Finish or undo an archive that stopped part way (#209).
+
+    ``f`` is the live receipts file, open read/write and locked. An archive
+    writes a recovery note before it saves the new anchor, and removes it when
+    done, so a note on disk means the last run was stopped (an error, Ctrl-C,
+    a kill or a power cut). The live file says how far it got:
+
+    - still whole: undo. Cut the archive back and put the old anchor back.
+    - already shortened: finish. Keep the new anchor.
+    - shortened but not yet cut to length, so the old tail is still behind
+      the kept lines: cut that tail off, then finish.
+
+    Returns "undone", "finished" or "" when there was nothing to do. Raises
+    ``ArchiveError`` and keeps the note when the file matches none of these.
+    """
+    pending = _pending_path()
+    try:
+        note = json.loads(pending.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return ""
+    except (OSError, ValueError) as e:
+        raise ArchiveError(f"cannot read {pending}: {e}") from e
+    f.seek(0)
+    cur = f.read()
+    size, kept = note["live_size"], note["kept_size"]
+    if len(cur) >= size and _sha(cur[:size]) == note["live_sha"]:
+        _cut_archive(Path(note["archive"]), note["archive_size"])
+        previous = note["previous_anchor"]
+        if not (vault.save_anchor(previous) if previous else vault.delete_anchor()):
+            raise ArchiveError("could not put the previous chain anchor back; "
+                               f"run the command again to retry ({pending} was kept)")
+        outcome = "undone"
+    elif _sha(cur[:kept]) == note["kept_sha"]:
+        if len(cur) >= size and _sha(cur[kept:size]) == note["tail_sha"]:
+            rest = cur[:kept] + cur[size:]
+            f.seek(0)
+            f.write(rest)
+            f.truncate(len(rest))
+            f.flush()
+            os.fsync(f.fileno())
+        if not vault.save_anchor(note["anchor"]):
+            raise ArchiveError("could not save the chain anchor; "
+                               f"run the command again to retry ({pending} was kept)")
+        outcome = "finished"
+    else:
+        raise ArchiveError(
+            f"an earlier archive was stopped and {config.receipts_path()} has changed since in a "
+            f"way it cannot account for; run `omna log --verify` ({pending} was kept)")
+    pending.unlink()
+    _HEAD.pop(str(config.receipts_path()), None)
+    return outcome
+
+
+def recover_archive() -> str:
+    """Settle an archive that was stopped part way, if there is one.
+
+    Called before anything reads the chain or the archives, so ``--verify``
+    and date-window listings never see a half-done archive.
+    """
+    if not _pending_path().exists():
+        return ""
+    path = config.receipts_path()
+    with _LOCK:
+        if not path.exists():
+            return ""
+        fd = os.open(path, os.O_RDWR, 0o600)
+        with os.fdopen(fd, "r+b") as f:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+            try:
+                return _recover(f)
+            finally:
+                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
 
 def archive(before: date) -> tuple[int, Path]:
@@ -465,6 +563,11 @@ def archive(before: date) -> tuple[int, Path]:
     any file if the chain cannot be continued safely or the anchor cannot be
     saved. The archive is plain lines byte-for-byte from the live file; the
     live file keeps its permissions and the remaining records keep verifying.
+
+    A recovery note is written before the anchor changes. If a later step
+    fails, or the process is stopped, ``_recover`` uses it to undo or finish
+    the run, now or on the next run, so the chain keeps verifying and each
+    receipt ends up in exactly one file.
     """
     path = config.receipts_path()
     archive_path = path.with_name(f"receipts-{before.isoformat()}.jsonl")
@@ -475,14 +578,31 @@ def archive(before: date) -> tuple[int, Path]:
         with os.fdopen(fd, "r+b") as f:
             fcntl.flock(f.fileno(), fcntl.LOCK_EX)
             try:
-                moved, kept, count, last_hash = _plan_archive(f.read(), before)
+                _recover(f)
+                f.seek(0)
+                raw = f.read()
+                moved, kept, count, last_hash = _plan_archive(raw, before)
                 if count == 0:
                     return 0, archive_path
                 if (not last_hash or len(last_hash) != 64
                         or any(c not in "0123456789abcdef" for c in last_hash)):
                     raise ArchiveError("the last archived receipt has no valid hash; nothing was changed")
-                previous_anchor = vault.load_anchor()
+                try:
+                    _write_pending({
+                        "archive": str(archive_path),
+                        "archive_size": archive_path.stat().st_size if archive_path.is_file() else None,
+                        "previous_anchor": vault.load_anchor(),
+                        "anchor": last_hash,
+                        "live_size": len(raw),
+                        "live_sha": _sha(raw),
+                        "kept_size": len(kept),
+                        "kept_sha": _sha(kept),
+                        "tail_sha": _sha(raw[len(kept):]),
+                    })
+                except OSError as e:
+                    raise ArchiveError(f"could not write {_pending_path()}: {e}; nothing was changed") from e
                 if not vault.save_anchor(last_hash):
+                    _pending_path().unlink(missing_ok=True)
                     raise ArchiveError(
                         "could not save the chain anchor (Keychain is not available); "
                         "no receipts were archived and nothing was changed")
@@ -491,7 +611,7 @@ def archive(before: date) -> tuple[int, Path]:
                 except OSError as e:
                     raise ArchiveError(
                         f"could not write {archive_path}: {e}; the live receipts file was not changed"
-                        + _restore_anchor(previous_anchor)) from e
+                        + _settle(f)) from e
                 try:
                     f.seek(0)
                     f.write(kept)
@@ -500,12 +620,44 @@ def archive(before: date) -> tuple[int, Path]:
                     f.flush()
                     os.fsync(f.fileno())
                 except OSError as e:
-                    raise ArchiveError(
-                        f"could not rewrite {path}: {e}" + _restore_anchor(previous_anchor)) from e
+                    raise ArchiveError(f"could not rewrite {path}: {e}" + _settle(f, raw)) from e
+                _pending_path().unlink()
                 _HEAD.pop(str(path), None)
                 return count, archive_path
             finally:
                 fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+
+
+def _settle(f, raw: bytes | None = None) -> str:
+    """After a failed step, undo or finish the run now. Returns text for the
+    error message. ``raw`` is the live file as read, written back when the
+    rewrite stopped somewhere ``_recover`` cannot account for."""
+    try:
+        try:
+            outcome = _recover(f)
+        except ArchiveError:
+            if raw is None:
+                raise
+            f.seek(0)
+            f.write(raw)
+            f.truncate(len(raw))
+            f.flush()
+            os.fsync(f.fileno())
+            outcome = _recover(f)
+    except (ArchiveError, OSError) as e:
+        return f"; {e}"
+    if outcome == "finished":
+        return "; the archive was finished and the chain anchor matches the live file"
+    return "; nothing was archived and the previous chain anchor was put back"
+
+
+def _recover_quietly() -> None:
+    """recover_archive() for readers: if it cannot settle, the reader reports
+    what is on disk, and the next ``--archive`` names the problem."""
+    try:
+        recover_archive()
+    except (ArchiveError, OSError):
+        pass
 
 
 def _archive_paths(path: Path) -> list[Path]:
@@ -641,6 +793,8 @@ def tail(n: int = 20, since: date | None = None, until: date | None = None) -> l
                 key, key_loaded = _key(), True
             recs.append(_open_line(line, key))
         return recs
+    if window:
+        _recover_quietly()
     paths = [*_archive_paths(live), live] if window else [live]
     recs = []
     for path in paths:
@@ -697,6 +851,7 @@ def _walk() -> Iterator[tuple[int, dict, str | None]]:
     verify() applies to line 1, so ``omna status`` called a healthy chain
     damaged while ``omna log --verify`` and the report called it intact.
     """
+    _recover_quietly()
     chain = _Chain()
     for rec in _iter(config.receipts_path()):
         problem = chain.step(rec)

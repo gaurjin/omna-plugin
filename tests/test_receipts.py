@@ -793,30 +793,137 @@ def test_archive_failure_with_no_previous_anchor_leaves_none(home, receipt_keych
     assert receipts.verify() == (True, 4, "chain intact")
 
 
-def test_archive_live_rewrite_failure_puts_the_previous_anchor_back(
+ALL_ROUTES = ["/old-1", "/old-2", "/new-1", "/new-2"]
+
+
+def _listed_routes():
+    """Every receipt in the archives and the live file, in date order."""
+    return [r["route"] for r in receipts.tail(0, since=date(2026, 1, 1), until=date(2026, 12, 31))]
+
+
+REAL_FSYNC = receipts.os.fsync
+
+
+def _fail_live_fsync(monkeypatch, home, exc):
+    """Raise ``exc`` from the fsync of the live receipts file only."""
+    real_fsync = REAL_FSYNC
+    live = home / "receipts.jsonl"
+
+    def fsync(fd):
+        if receipts.os.fstat(fd).st_ino == live.stat().st_ino:
+            raise exc
+        return real_fsync(fd)
+
+    monkeypatch.setattr(receipts.os, "fsync", fsync)
+
+
+class _Killed(BaseException):
+    """Stands in for Ctrl-C, a kill or a power cut: no except OSError sees it."""
+
+
+def test_archive_live_fsync_failure_keeps_the_new_anchor(
         home, receipt_keychain, monkeypatch, capsys):
+    # The live file was already shortened when its fsync failed. Putting the
+    # old anchor back would no longer match it, so the archive is finished.
     from omna_plugin import vault
 
     _archive_fixture_dates()
     assert main(["log", "--archive", "2026-12-10"]) == 0
     capsys.readouterr()
-    first_anchor = vault.load_anchor()
 
-    # The archive write fsyncs first; fail the second fsync, which is the
-    # live file rewrite.
-    real_fsync, calls = receipts.os.fsync, []
-
-    def failing_fsync(fd):
-        calls.append(fd)
-        if len(calls) == 2:
-            raise OSError("invented disk error")
-        return real_fsync(fd)
-
-    monkeypatch.setattr(receipts.os, "fsync", failing_fsync)
+    _fail_live_fsync(monkeypatch, home, OSError("invented disk error"))
     assert main(["log", "--archive", "2026-12-11"]) == 1
     _, err = capsys.readouterr()
-    assert "could not rewrite" in err
-    assert vault.load_anchor() == first_anchor
+    assert "could not rewrite" in err and "archive was finished" in err
+    monkeypatch.setattr(receipts.os, "fsync", REAL_FSYNC)
+    assert vault.load_anchor() == receipts.tail(20)[0]["prev"]
+    assert receipts.verify() == (True, 1, "chain intact")
+    assert _listed_routes() == ALL_ROUTES
+
+
+def test_archive_write_failure_then_retry_lists_each_receipt_once(
+        home, receipt_keychain, monkeypatch, capsys):
+    # Disk full halfway through the archive write: the half-written lines are
+    # cut off, so the retry does not put them in the archive twice.
+    from omna_plugin import vault
+
+    _archive_fixture_dates()
+    archive = home / "receipts-2026-12-10.jsonl"
+    real_write = receipts.os.write
+
+    def half_write(fd, data):
+        real_write(fd, data[: len(data) // 2])
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(receipts.os, "write", half_write)
+    assert main(["log", "--archive", "2026-12-10"]) == 1
+    _, err = capsys.readouterr()
+    assert "live receipts file was not changed" in err
+    monkeypatch.setattr(receipts.os, "write", real_write)
+    assert not archive.exists() and vault.load_anchor() is None
+    assert receipts.verify() == (True, 4, "chain intact")
+
+    assert main(["log", "--archive", "2026-12-10"]) == 0
+    capsys.readouterr()
+    assert receipts.verify() == (True, 2, "chain intact")
+    assert _listed_routes() == ALL_ROUTES
+
+
+@pytest.mark.parametrize("stop_at", ["archive fsync", "live fsync"])
+def test_archive_killed_part_way_is_finished_or_undone_next_run(
+        home, receipt_keychain, monkeypatch, capsys, stop_at):
+    # Archive once, then stop the second archive after its new anchor is
+    # saved: before the live file is rewritten ("archive fsync"), or after it
+    # was rewritten but before it was synced ("live fsync"). The recovery note
+    # left on disk lets the next run undo or finish it.
+    _archive_fixture_dates()
+    assert main(["log", "--archive", "2026-12-10"]) == 0
+    capsys.readouterr()
+    archive = home / "receipts-2026-12-11.jsonl"
+    real_fsync = REAL_FSYNC
+    live = home / "receipts.jsonl"
+
+    def fsync(fd):
+        is_live = receipts.os.fstat(fd).st_ino == live.stat().st_ino
+        is_archive = archive.exists() and receipts.os.fstat(fd).st_ino == archive.stat().st_ino
+        if (stop_at == "live fsync" and is_live) or (stop_at == "archive fsync" and is_archive):
+            raise _Killed()
+        return real_fsync(fd)
+
+    monkeypatch.setattr(receipts.os, "fsync", fsync)
+    with pytest.raises(_Killed):
+        receipts.archive(date(2026, 12, 11))
+    monkeypatch.setattr(receipts.os, "fsync", REAL_FSYNC)
+    assert list(home.glob("*.archive-pending.json"))
+
+    # The next run (here --verify) settles it, and later archives still work.
+    assert receipts.verify()[0] is True
+    assert not list(home.glob("*.archive-pending.json"))
+    assert _listed_routes() == ALL_ROUTES
+    assert main(["log", "--archive", "2026-12-12"]) == 0
+    capsys.readouterr()
+    assert receipts.verify() == (True, 0, "chain intact")
+    assert _listed_routes() == ALL_ROUTES
+
+
+def test_archive_killed_between_live_write_and_truncate_is_finished(
+        home, receipt_keychain, monkeypatch, capsys):
+    # A kill after the kept lines were written over the start of the live
+    # file, but before it was cut to length, leaves the old tail behind them.
+    _archive_fixture_dates()
+    live = home / "receipts.jsonl"
+    original = live.read_bytes()
+    _fail_live_fsync(monkeypatch, home, _Killed())
+    with pytest.raises(_Killed):
+        receipts.archive(date(2026, 12, 10))
+    monkeypatch.setattr(receipts.os, "fsync", REAL_FSYNC)
+    kept = live.read_bytes()
+    live.write_bytes(kept + original[len(kept):])
+    receipts._HEAD.clear()
+
+    assert receipts.verify() == (True, 2, "chain intact")
+    assert live.read_bytes() == kept
+    assert _listed_routes() == ALL_ROUTES
 
 
 def test_archive_plaintext_lines_are_preserved_byte_for_byte(home, monkeypatch, capsys):
