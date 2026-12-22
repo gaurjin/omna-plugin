@@ -74,7 +74,6 @@ def build(days: int = 7) -> dict:
             # Issue 18: a "sent" note only feeds `omna status`'s message count
             # (cli._chrome_sends_not_seen); here it would count a request twice.
             recs.append((t, r))
-    by_kind: Counter = Counter()
     by_day: Counter = Counter()
     by_upstream: Counter = Counter()
     by_app: Counter = Counter()
@@ -82,7 +81,6 @@ def build(days: int = 7) -> dict:
     tls_refused: Counter = Counter()
     bypassed_apps: set = set()
     sessions = set()
-    n_secret = n_pii = 0
     ok = refused = failed = bypassed = 0
     failed_why: Counter = Counter()
     ms = []
@@ -106,12 +104,7 @@ def build(days: int = 7) -> dict:
     off_times = len(pauses)
     off_seconds = sum(p["seconds"] for p in pauses)
     for t, r in recs:
-        for k, v in (r.get("masked") or {}).items():
-            by_kind[k] += v
-        n_secret += r.get("secrets", 0)
-        n_pii += r.get("pii", 0)
         n_validated += r.get("validated", 0) or 0
-        by_layer.update(r.get("by_layer") or {})
         by_day[t.strftime("%Y-%m-%d")] += 1
         by_upstream[r.get("upstream", "?")] += 1
         if r.get("app"):
@@ -173,13 +166,11 @@ def build(days: int = 7) -> dict:
             break
     chain_ok, chain_n, chain_msg = receipts.verify()
     plain_numbers = plain([r for r in period_recs if r.get("note") not in CONTROL_NOTES], (chain_ok, chain_n))
-    # If the receipts carry no per-layer totals (older lines), fall back to a name hint.
-    if n_secret == 0 and n_pii == 0 and by_kind:
-        for k, v in by_kind.items():
-            if any(h in k for h in SECRET_KINDS_HINT):
-                n_secret += v
-            else:
-                n_pii += v
+    # The same rule as Fields masked everywhere (open item 50): every copy the
+    # person sent, never the chat's history sent again.
+    by_class = receipts.details_once([r for _, r in recs], by="class")
+    by_kind = receipts.details_once([r for _, r in recs])
+    by_layer = receipts.details_once([r for _, r in recs], by="layer")
     requests_with_catch = sum(1 for _, r in recs if (r.get("masked") or {}))
     # Fixed order (api, system, deep) so the report reads the same every week,
     # e.g. "deep 0" when no deep-capture app has been seen yet; any other
@@ -219,8 +210,8 @@ def build(days: int = 7) -> dict:
         "protection_off_times": off_times,
         "protection_off_seconds": off_seconds,
         "sessions": len(sessions),
-        "secrets_caught": n_secret,
-        "pii_caught": n_pii,
+        "secrets_caught": by_class.get("secret", 0),
+        "pii_caught": by_class.get("personal", 0),
         "distinct_secrets": len(distinct_secret),
         "distinct_pii": len(distinct_pii),
         # Checksum-proven catches. Deliberately NOT an average confidence
@@ -229,16 +220,12 @@ def build(days: int = 7) -> dict:
         # number that looks meaningful and isn't. "Proved by arithmetic" is
         # the honest statistic.
         "validated": n_validated,
-        "by_layer": dict(by_layer.most_common()),
+        "by_layer": by_layer,
         "avg_mask_ms": int(sum(mask_ms) / len(mask_ms)) if mask_ms else 0,
         "p95_mask_ms": _pct(mask_ms, 0.95),
         "p50_ms": _pct(ms, 0.50),
         "p95_ms": _pct(ms, 0.95),
-        "by_kind": dict(by_kind.most_common()),
-        # The same thing the status screen and the daily count show (#19, #14-15):
-        # a detail resent in every turn of a chat is one detail, not one per turn.
-        "by_kind_once": receipts.details_once([r for _, r in recs]),
-        "by_layer_once": receipts.details_once([r for _, r in recs], by="layer"),
+        "by_kind": by_kind,
         "by_day": dict(sorted(by_day.items())),
         "by_upstream": dict(by_upstream.most_common()),
         "by_app": dict(by_app.most_common()),
@@ -435,7 +422,7 @@ def render_text(d: dict) -> str:
         "",
         f"PROTECT   {d['requests']} AI requests enabled, 0 blocked  ·  {d['requests_refused']} refused (unparseable)  ·  {d['requests_failed']} provider errors"
         + (" (" + ", ".join(f"{k} ×{v}" for k, v in (d.get("failed_why") or {}).items()) + ")" if d.get("failed_why") else ""),
-        f"          {d['distinct_secrets']} distinct secrets hidden ({d['secrets_caught']} occurrences)  ·  {d['distinct_pii']} distinct personal values masked ({d['pii_caught']} occurrences)  ·  {d['requests_with_catch']} requests had at least one catch",
+        f"          {_n(d['secrets_caught'], 'secret')} hidden  ·  {_n(d['pii_caught'], 'personal value')} masked  ·  {d['requests_with_catch']} requests had at least one catch",
     ]
     if d["by_kind"]:
         lines.append("          by kind: " + ", ".join(f"{k} ×{v}" for k, v in d["by_kind"].items()))

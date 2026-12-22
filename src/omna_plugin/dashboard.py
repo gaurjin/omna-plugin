@@ -70,9 +70,7 @@ class _Tally:
 
     def __init__(self, days: int, since, tz) -> None:
         self.days, self.since, self.tz = days, since, tz
-        self.requests = self.refused = self.validated = self.n_secret = self.n_pii = 0
-        self.by_kind: Counter = Counter()
-        self.by_layer: Counter = Counter()
+        self.requests = self.refused = self.validated = 0
         self.by_day: Counter = Counter()
         self.by_upstream: Counter = Counter()
         self.by_app: Counter = Counter()
@@ -84,6 +82,7 @@ class _Tally:
         self.distinct_pii: set = set()
         self.kind_once = receipts.DetailsOnce()
         self.layer_once = receipts.DetailsOnce(by="layer")
+        self.class_once = receipts.DetailsOnce(by="class")
         # "By app" falls back to the report's tool rows while no record names
         # an app (render's _apps). Kept only until the first app is seen.
         self.tools: dict | None = {}
@@ -107,12 +106,7 @@ class _Tally:
         if r.get("door") == "chrome" and r.get("kind") == "sent":
             return                               # issue 18: it would count a request twice
         self.requests += 1
-        for k, v in (r.get("masked") or {}).items():
-            self.by_kind[k] += v
-        self.n_secret += r.get("secrets", 0)
-        self.n_pii += r.get("pii", 0)
         self.validated += r.get("validated", 0) or 0
-        self.by_layer.update(r.get("by_layer") or {})
         self.by_day[t.strftime("%Y-%m-%d")] += 1
         self.by_upstream[r.get("upstream", "?")] += 1
         if r.get("app"):
@@ -135,6 +129,7 @@ class _Tally:
                     (self.distinct_secret if f.get("layer") == "L2" else self.distinct_pii).add("fp:" + str(fp))
         self.kind_once.add(r)
         self.layer_once.add(r)
+        self.class_once.add(r)
 
     def _tool_row(self, r: dict, note) -> None:
         """One record's part in report.plain's tool rows: messages, and the
@@ -182,13 +177,7 @@ class _Tally:
         return sorted(rows.values(), key=lambda x: (-x["messages"], -x["fields_masked"], x["tool"]))
 
     def result(self, chain: tuple[bool, int, str], sent_as_is: int = 0) -> dict:
-        n_secret, n_pii = self.n_secret, self.n_pii
-        if n_secret == 0 and n_pii == 0 and self.by_kind:    # older lines: no per-layer totals
-            for k, v in self.by_kind.items():
-                if any(h in k for h in report.SECRET_KINDS_HINT):
-                    n_secret += v
-                else:
-                    n_pii += v
+        by_class = self.class_once.result()
         self.ms.sort()
         self.mask_ms.sort()
         by_door = {name: self.by_door.get(name, 0) for name in ("api", "system", "deep")}
@@ -200,19 +189,17 @@ class _Tally:
             "engine": engine_version(),
             "requests": self.requests,
             "requests_refused": self.refused,
-            "secrets_caught": n_secret,
-            "pii_caught": n_pii,
+            "secrets_caught": by_class.get("secret", 0),
+            "pii_caught": by_class.get("personal", 0),
             "distinct_secrets": len(self.distinct_secret),
             "distinct_pii": len(self.distinct_pii),
             "validated": self.validated,
-            "by_layer": dict(self.by_layer.most_common()),
+            "by_layer": self.layer_once.result(),
             "avg_mask_ms": int(self.mask_ms_sum / len(self.mask_ms)) if self.mask_ms else 0,
             "p95_mask_ms": report._pct(self.mask_ms, 0.95),
             "p50_ms": report._pct(self.ms, 0.50),
             "p95_ms": report._pct(self.ms, 0.95),
-            "by_kind": dict(self.by_kind.most_common()),
-            "by_kind_once": self.kind_once.result(),
-            "by_layer_once": self.layer_once.result(),
+            "by_kind": self.kind_once.result(),
             "by_day": dict(sorted(self.by_day.items())),
             "by_upstream": dict(self.by_upstream.most_common()),
             "by_app": dict(self.by_app.most_common()),
@@ -355,8 +342,8 @@ code{{background:var(--line);padding:1px 5px;border-radius:4px;font-size:11.5px}
 
 <div class="grid">
   <div class="card"><b>{d['requests']}</b><span>AI requests · 0 blocked</span></div>
-  <div class="card"><b class="ok">{d['distinct_secrets']}</b><span>secrets hidden before sending</span></div>
-  <div class="card"><b class="ok">{d['distinct_pii']}</b><span>personal values masked</span></div>
+  <div class="card"><b class="ok">{d['secrets_caught']}</b><span>secrets hidden before sending</span></div>
+  <div class="card"><b class="ok">{d['pii_caught']}</b><span>personal values masked</span></div>
   <div class="card"><b class="{override_cls}">{override}</b><span>sent as-is on purpose</span></div>
 </div>
 <div class="grid">
@@ -371,7 +358,7 @@ code{{background:var(--line);padding:1px 5px;border-radius:4px;font-size:11.5px}
   <div class="row"><span class="row-k">checksum-proven</span>
     <span class="row-bar"><i style="width:{_share(d['validated'], d['secrets_caught'] + d['pii_caught'])}%"></i></span>
     <span class="row-v">{d['validated']}</span></div>
-  {_rows(d.get('by_layer_once') or d['by_layer'])}
+  {_rows(d['by_layer'])}
   <p class="empty">L1 deterministic (pattern + checksum) · L2 secret rules · L3 the contextual model.
   Checksum-proven means arithmetic confirmed it — a validated card number isn't a guess.
   We don't show an average confidence: blending fixed rule weights with model
@@ -382,7 +369,7 @@ code{{background:var(--line);padding:1px 5px;border-radius:4px;font-size:11.5px}
 <div class="panel">{_bars(d['by_day'])}</div>
 
 <div class="two">
-  <div><h2>What was caught <small>(every copy you sent)</small></h2><div class="panel">{_rows(d.get('by_kind_once', d['by_kind']))}</div></div>
+  <div><h2>What was caught <small>(every copy you sent)</small></h2><div class="panel">{_rows(d['by_kind'])}</div></div>
   <div><h2>Where it went</h2><div class="panel">{_rows(d['by_upstream'])}</div></div>
 </div>
 

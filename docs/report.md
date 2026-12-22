@@ -31,10 +31,10 @@ omna report
 ```text
 Omna report  ·  Last 7 days (since 2026-12-04)  ·  generated 2026-12-10 16:11 UTC
 
-Fields masked 4  ·  Uploads protected 0  ·  Sent as-is 1
+Fields masked 6  ·  Uploads protected 0  ·  Sent as-is 1
 
 PROTECT   6 AI requests enabled, 0 blocked  ·  0 refused (unparseable)  ·  1 provider errors (provider rate limit ×1)
-          1 distinct secrets hidden (1 occurrences)  ·  3 distinct personal values masked (5 occurrences)  ·  4 requests had at least one catch
+          1 secret hidden  ·  5 personal values masked  ·  4 requests had at least one catch
           by kind: EMAIL ×2, PERSON ×2, PHONE ×1, SECRET_GENERIC_SECRET ×1
           SENT UNREAD: 1 request carried something Omna could not read — a PDF ×1
           rules: one ruleset in force the whole period (fingerprint demo-rules-1)
@@ -68,10 +68,10 @@ omna report --days 7
 ```text
 Omna report  ·  Last 7 days (since 2026-12-04)  ·  generated 2026-12-10 16:12 UTC
 
-Fields masked 4  ·  Uploads protected 0  ·  Sent as-is 1
+Fields masked 6  ·  Uploads protected 0  ·  Sent as-is 1
 
 PROTECT   6 AI requests enabled, 0 blocked  ·  0 refused (unparseable)  ·  1 provider errors (provider rate limit ×1)
-          1 distinct secrets hidden (1 occurrences)  ·  3 distinct personal values masked (5 occurrences)  ·  4 requests had at least one catch
+          1 secret hidden  ·  5 personal values masked  ·  4 requests had at least one catch
           by kind: EMAIL ×2, PERSON ×2, PHONE ×1, SECRET_GENERIC_SECRET ×1
           SENT UNREAD: 1 request carried something Omna could not read — a PDF ×1
           rules: one ruleset in force the whole period (fingerprint demo-rules-1)
@@ -109,10 +109,10 @@ requests were checked and what was caught**:
 | `0 blocked` | Omna did not block a request. In this version this number is always zero; blocking is not what the proxy does. Look at the numbers after it. |
 | `0 refused (unparseable)` | Requests the report marks as unparseable or mask-failed. Treat a non-zero value as something to investigate; it is not the same as a file Omna could not read. |
 | `1 provider errors (provider rate limit ×1)` | The provider or network failed once. The reason in brackets is a plain-language translation of the status, for example a rate limit, a sign-in refusal or a 5xx. The request is still in the receipts. |
-| `1 distinct secrets ... (1 occurrences)` | One **different** secret value, seen once. "Distinct" is counted by a keyed fingerprint, so the same key in ten requests is one distinct secret; `occurrences` is how many times it was found. |
-| `3 distinct personal values ... (5 occurrences)` | Three different personal values, found five times. A repeated email in the conversation history does not become a new value. |
+| `1 secret hidden` | How many times you sent a secret. The same key in two messages is 2. What an AI tool sends again by itself (the chat's history) is hidden too, but not counted. |
+| `5 personal values masked` | The same count for personal values: an email written twice in one message is 2. |
 | `4 requests had at least one catch` | Four of the six requests carried something Omna masked. The other two matched nothing, or could not be read. |
-| `by kind: ...` | The same catches broken down by kind. This line counts **occurrences**, so `EMAIL ×2` can be one address used twice. The HTML version counts different values once. |
+| `by kind: ...` | The same catches broken down by kind. |
 | `SENT UNREAD: ...` | The honest gap. Something went out exactly as it was because Omna could not read it: a PDF, a picture, an unsupported archive, or a request that is not a prompt. The one-line reason is shown after the dash. `nothing was sent unread` is the clean case. |
 | `rules: ...` | The fingerprint of the masking rules (your allowlist and custom patterns) that was in force. One fingerprint is the calm case. `RULES CHANGED` means more than one ruleset was used in the window, so someone changed what is *not* masked; `omna log --json` shows which request used which. |
 | `masking was never paused or stopped` | The clean case. If protection was off, the report prints `PROTECTION OFF` with the number of pauses and the total time. In that time, traffic went to the AI unmasked; that is why the line exists. |
@@ -184,7 +184,7 @@ a self-contained page (inline CSS, no internet requests) with the sections from
 |---|---|
 | Top counters | AI messages checked, details hidden, uploads protected, sent as-is, record chain. |
 | **AI tools used** | One row per tool, how it was inspected (API, system or deep), messages, catches and status. |
-| **Catches by kind** | Each **different** private detail once, labelled `SECRET` or `PERSONAL`. This is the once-per-value view, not the occurrence view in the text `by kind` line. |
+| **Catches by kind** | Every copy you sent, labelled `SECRET` or `PERSONAL`. The same numbers as the text `by kind` line. |
 | **Sent unread** | What Omna could not read and had to send as-is, with its status. |
 | **One example record** | The record shown in the next step. |
 | Callout notes | The rules, pause, masking, trust, cost and error lines in prose, plus any health or bypass/refusal note. |
@@ -454,7 +454,7 @@ omna: counts-only export written to machine.json
 | Volume | `requests`, `requests_ok`, `requests_refused`, `requests_failed`, `requests_with_catch` | How many requests, how many succeeded or failed, how many had a catch. |
 | Gaps | `requests_not_masked`, `not_masked` | What Omna could not read, by kind (not by file name). |
 | Protection | `protection_off_times`, `protection_off_seconds`, `by_masking` | Pauses/stops and whether smart or fast masking ran. |
-| Catches | `secrets_caught`, `pii_caught`, `distinct_secrets`, `distinct_pii`, `by_kind` | Occurrences and different values. |
+| Catches | `secrets_caught`, `pii_caught`, `distinct_secrets`, `distinct_pii`, `by_kind` | Every copy you sent (`secrets_caught`, `pii_caught`, `by_kind`), and how many different values that was (`distinct_…`). What an AI tool sends again by itself is hidden too, but not counted. |
 | Shape | `by_day`, `by_door`, `sessions`, `bypassed` | Daily counts, door counts, session count, bypass count. |
 | Timing | `avg_mask_ms`, `avg_ms` | The same two averages as `COST`. |
 | Tags | `org`, `dept`, `device_id` | The local tags, and the random device id used to tell two files apart and spot a duplicate. |

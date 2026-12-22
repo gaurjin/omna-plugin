@@ -651,23 +651,30 @@ class DetailsOnce:
     that stays open can add only the new records (#208)."""
 
     def __init__(self, by: str = "entity") -> None:
-        self.by = by
+        self.by = by                             # "entity", "layer", or "class": secret / personal
         self._seen: dict[str, set] = {}
         self._loose: dict[str, int] = {}
+
+    def _key(self, f: dict) -> str:
+        if self.by == "class":
+            from .report import _secret
+            return "secret" if _secret(f.get("entity") or f.get("kind"), f.get("layer")) else "personal"
+        return str(f.get(self.by) or "?")
 
     def add(self, rec: dict) -> None:
         by, seen, loose = self.by, self._seen, self._loose
         sent = sent_in(rec)
         if sent is not None:
             for f in sent:
-                key = str(f.get(by) or "?")
+                key = self._key(f)
                 loose[key] = loose.get(key, 0) + f["n"]
             return
         finds = [f for f in (rec.get("finds") or []) if isinstance(f, dict)]
         if not finds:
-            if by == "entity":
+            if by != "layer":
                 for k, v in (rec.get("masked") or {}).items():
                     if isinstance(v, int) and v > 0:
+                        k = self._key({"entity": k})
                         loose[k] = loose.get(k, 0) + v
             else:
                 for k, v in (rec.get("by_layer") or {}).items():
@@ -675,7 +682,7 @@ class DetailsOnce:
                         loose[k] = loose.get(k, 0) + v
             return
         for f in finds:
-            key = str(f.get(by) or "?")
+            key = self._key(f)
             fps = f.get("fp")
             if isinstance(fps, str):
                 fps = [fps]                      # a fingerprint stored as text, not a list

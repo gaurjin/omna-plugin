@@ -29,7 +29,7 @@ def test_report_aggregates_receipts():
     assert d["sessions"] == 1 and d["requests_with_catch"] == 1
     assert d["chain"]["intact"] is True and d["chain"]["receipts"] == 3
     text = report.render_text(d)
-    assert "3 AI requests enabled" in text and "1 distinct secrets hidden" in text and "INTACT" in text
+    assert "3 AI requests enabled" in text and "1 secret hidden" in text and "INTACT" in text
     page = report.render_html(d)
     assert "<html" in page and "AWS key" in page and "@" not in page   # plain kind words (issue 10)
 

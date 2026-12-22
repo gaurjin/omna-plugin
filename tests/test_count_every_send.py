@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from omna_plugin import cli, dashboard, installping, receipts, report, totals
+from omna_plugin import cli, dashboard, installping, receipts, report, sites, totals
 from omna_plugin.body import mask_body
 from omna_plugin.engine import MaskingSession
 from omna_plugin.pipeline import Pipeline
@@ -183,4 +183,63 @@ def test_records_made_before_1_21_are_counted_as_before(pipe):
 def test_the_live_page_agrees(pipe):
     send(pipe, claude_code(user(f"{EMAIL} {EMAIL}")))
     send(pipe, claude_code(user(f"{EMAIL} {EMAIL}"), said(), user(EMAIL)))
-    assert sum(dashboard.snapshot()["by_kind_once"].values()) == everywhere() == 3
+    assert sum(dashboard.snapshot()["by_kind"].values()) == everywhere() == 3
+
+
+# ---- found by the fresh review, 2026-12-22
+
+def test_a_website_that_carries_the_message_twice_counts_it_once(pipe):
+    """Perplexity: query_str + dsl_query; Poe: query + fullChatInput (recorded 2026-12-05)."""
+    for host, route, body in (
+        ("www.perplexity.ai", "/rest/sse/perplexity_ask", {"params": {"dsl_query": f"to {EMAIL} {EMAIL}"}, "query_str": f"to {EMAIL} {EMAIL}"}),
+        ("poe.com", "/api/gql_POST", {"variables": {"query": f"to {EMAIL} {EMAIL}", "fullChatInput": f"to {EMAIL} {EMAIL}"}}),
+    ):
+        with pipe.session.sending_to(sites.site_of(host)):
+            send(pipe, body, route=route, host=host, door="system")
+    assert everywhere() == 4
+
+
+def test_the_dashboard_cards_and_the_text_report_use_the_same_rule(pipe):
+    card = "4111 1111 " + "1111 1111"
+    chat = []
+    for i in range(5):
+        chat += [user(f"message {i} to {EMAIL}" + (f" card {card}" if i == 0 else "")), said()]
+        send(pipe, claude_code(*chat[:-1]))
+    assert everywhere() == 6
+    d, r = dashboard.snapshot(), report.build()
+    html = dashboard.render(d)
+    assert '<b class="ok">6</b><span>personal values masked' in html
+    assert d["validated"] == r["validated"] == 1, "the card was sent once"
+    assert r["pii_caught"] == 6 and sum(r["by_kind"].values()) == 6 and sum(r["by_layer"].values()) == 6
+    assert "6 personal values masked" in report.render_text(r) and "occurrences" not in report.render_text(r)
+    assert report.merge([report.share(r)])["company"]["pii_caught"] == 6
+
+
+def test_a_program_that_starts_the_ais_answer_still_counts(pipe):
+    send(pipe, {"model": "m", "messages": [{"role": "user", "content": EMAIL}, {"role": "assistant", "content": "{"}]})
+    assert everywhere() == 1
+
+
+def test_an_uploaded_chat_export_counts_every_copy(pipe):
+    data = json.dumps({"model": "m", "messages": [{"role": "user", "content": EMAIL}, {"role": "assistant", "content": OTHER}]}).encode()
+    out, stats = pipe.mask_file(data, "application/json")
+    assert EMAIL.encode() not in out
+    pipe.receipt(door="system", route="/upload", host="chatgpt.com", status=200, stats=stats, nbytes=9, ms=1, stream=False,
+                 app="Safari", note=None, session_id=None)
+    assert everywhere() == 2
+
+
+def test_a_helper_agents_report_adds_nothing(pipe):
+    call = {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "Agent", "input": {"prompt": "look"}}]}
+    chat = [user("look"), call, {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": f"found {EMAIL}"}]}]
+    send(pipe, claude_code(*chat))
+    send(pipe, claude_code(*chat, said(), user(
+        f"<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]\n<task-notification>found {OTHER}</task-notification>\n</system-reminder>",
+        f"write to {OTHER}")))
+    assert everywhere() == 1
+
+
+def test_the_same_message_as_plain_text_is_the_same_message(pipe):
+    send(pipe, claude_code(user(f"to {EMAIL}")))
+    send(pipe, claude_code({"role": "user", "content": f"to {EMAIL}"}))
+    assert everywhere() == 1

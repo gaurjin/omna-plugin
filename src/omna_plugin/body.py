@@ -783,7 +783,9 @@ def _app_parts(obj):
 # 50): still hidden, never counted again under "Fields masked". Recorded from
 # Claude Code 2.1.354.
 _HELPER_AGENT = " cc_is_subagent=true;"
-_COMPACT_SUMMARY = "This session is being continued from a previous conversation"
+_NOT_THE_PERSON = ("This session is being continued from a previous conversation",       # the summary after /compact
+                   "<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]")            # a helper agent's report
+_HELPER_TOOLS = frozenset({"Agent", "Task"})
 
 
 def _claude_code_session(obj) -> str | None:
@@ -821,19 +823,26 @@ def _resent_parts(obj, turns: list, session) -> frozenset[int]:
     everything = frozenset(id(m) for m in turns if isinstance(m, dict))
     if any(_HELPER_AGENT in obj["system"][i]["text"] for i in _billing_blocks(obj)):
         return everything
-    new_from = next((i + 1 for i in range(len(turns) - 1, -1, -1) if _ai_wrote(turns[i])), 0)
+    end = len(turns)
+    while chat is None and end and _ai_wrote(turns[end - 1]):
+        end -= 1                     # a program that starts the AI's answer for it
+    new_from = next((i + 1 for i in range(end - 1, -1, -1) if _ai_wrote(turns[i])), 0)
     if chat is None:
         return frozenset(id(m) for m in turns[:new_from] if isinstance(m, dict))
     if obj.get("tools") == [] and len(turns) == 1 and any("<session>\n" in _text_of(b) for b in _parts_of(turns[0])):
         return everything            # Claude Code names the chat: the typed words once more
     again = {id(m) for m in turns[:new_from] if isinstance(m, dict)}
+    helpers = {b.get("id") for m in turns[:new_from] for b in _parts_of(m)
+               if b.get("type") == "tool_use" and b.get("name") in _HELPER_TOOLS}
     copies: dict[str, int] = {}
     for i, m in enumerate(turns[new_from:], new_from):
         for part in _parts_of(m):
-            if _text_of(part).startswith(_COMPACT_SUMMARY):
+            if _text_of(part).startswith(_NOT_THE_PERSON) or part.get("tool_use_id", "") in helpers:
                 again.add(id(part))
                 continue
-            same = json.dumps({k: v for k, v in part.items() if k != "cache_control"}, sort_keys=True)
+            # The same words come as plain text or as a block.
+            same = (_text_of(part) if part.get("type", "text") == "text" else "") or json.dumps(
+                {k: v for k, v in part.items() if k != "cache_control"}, sort_keys=True)
             copies[same] = copies.get(same, 0) + 1       # two equal paragraphs in one message are two
             mark = hashlib.sha256(f"{chat}\0{i}\0{copies[same]}\0{same}".encode("utf-8", "surrogatepass")).hexdigest()
             if mark in counted:
@@ -877,6 +886,7 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
     labels: list[str] = []
     finds: list[list[dict]] = []
     sent: list[list[dict]] = []          # the finds the person just sent (open item 50)
+    said_in: dict[str, str | None] = {}  # a website's typed text -> the field it was first in
     obj_system = obj.get("system") if isinstance(obj, dict) else None
 
     c = counts
@@ -954,9 +964,11 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
             if r2.masked.startswith(head) and r2.masked[len(head):] != s:
                 r, masked = r2, r2.masked[len(head):]   # never edit r2: the engine caches it
         labels.extend(r.labels)
+        # A website may carry the typed message in two fields (Perplexity, Poe): one message.
+        count = not _resent.get() and (person is None or not _in_person_text.get() or said_in.setdefault(s, key) == key)
         if r.finds:
             finds.append(r.finds)
-            if not _resent.get():
+            if count:
                 sent.append(r.finds)
         for k, n in r.counts.items():
             c[k] = c.get(k, 0) + n
@@ -964,7 +976,7 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
             c["_secrets"] = c.get("_secrets", 0) + r.secrets
         if r.pii:
             c["_pii"] = c.get("_pii", 0) + r.pii
-        if r.validated:
+        if r.validated and count:
             c["_validated"] = c.get("_validated", 0) + r.validated
         if r.left_visible:
             c["_left_visible"] = c.get("_left_visible", 0) + r.left_visible

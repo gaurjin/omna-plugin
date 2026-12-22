@@ -660,6 +660,7 @@ class Pipeline:
         if "json" in ct:
             out = self.mask_bytes(data, ct, style)
             if out.refused is None:
+                out.stats.sent = None        # a file, whatever it holds: every copy in it was sent
                 return out.body, out.stats
         if not data:
             return data, MaskStats()
@@ -890,6 +891,8 @@ class Pipeline:
         # website's own side request (a chat's title) is not something the person sent.
         rec["sent"] = receipts.sent_of(stats.finds if stats.sent is None else stats.sent) \
             if stats.files or _is_message({**rec, "note": note}) else []
+        if not rec["sent"]:
+            rec["validated"] = 0
         if stats.files or stats.files_unread:
             rec["files"] = stats.files               # decision 19: uploads protected
             rec["files_unread"] = stats.files_unread  # decision 19: sent as-is (could not read)
