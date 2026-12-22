@@ -686,8 +686,8 @@ LOGO_SVG = '<svg class=logo xmlns="http://www.w3.org/2000/svg" viewBox="0 -930 2
 # The Proof Report people export from the menu bar (PDF, CSV, JSON) — issue 10,
 # owner 2026-12-08: the design of omna.dev/sample-report, plain words, and ONE
 # set of numbers in all three formats. Every number below comes from one pass
-# over the period's records (``plain``): each different private detail is
-# counted once, under the first kind and the first tool that sent it, so the
+# over the period's records (``plain``): every copy the person
+# sent is counted (receipts.sent_in), under its kind and the tool that sent it, so the
 # kinds table, the tools table and the headline add up to the same number.
 
 KIND_WORDS = {
@@ -825,7 +825,12 @@ def plain(recs: list[dict], chain: tuple) -> dict:
             row["messages"] += 1
         finds = [f for f in (r.get("finds") or []) if isinstance(f, dict)]
         new = Counter()
-        if finds:
+        sent = receipts.sent_in(r)
+        if sent is not None:
+            for f in sent:
+                kind = str(f.get("entity") or "?")
+                new[(kind, _secret(kind, f.get("layer")))] += f["n"]
+        elif finds:
             for f in finds:
                 kind = str(f.get("entity") or f.get("kind") or "?")
                 fps = _fps(f)
@@ -1062,17 +1067,17 @@ def render_html(d: dict) -> str:
 <div class=scope><b>AI Protection Report · This Mac</b><br>{e(period)} · {e(period_range(d))}</div></div>
 <div class=exec>
 <div><div class=k-label>AI messages checked</div><div class=k-big>{p['messages_checked']}</div><div class=k-sub>in this period · {p['blocked']} blocked</div></div>
-<div><div class=k-label>Fields masked</div><div class=k-big>{p['fields_masked']}</div><div class=k-sub>{_n(p['secrets'], 'secret')} · {_n(p['personal_details'], 'personal detail')} · each counted once</div></div>
+<div><div class=k-label>Fields masked</div><div class=k-big>{p['fields_masked']}</div><div class=k-sub>{_n(p['secrets'], 'secret')} · {_n(p['personal_details'], 'personal detail')} · every copy you sent</div></div>
 <div><div class=k-label>Uploads protected</div><div class=k-big>{p['uploads_protected']}</div><div class=k-sub>files and pictures checked</div></div>
 <div><div class=k-label>Sent as-is</div><div class="k-big {'warn' if p['sent_as_is'] else ''}">{p['sent_as_is']}</div><div class=k-sub>you chose to, or Omna could not read it</div></div>
 <div><div class=k-label>Record chain</div><div class="k-big {'ok' if chain_ok else 'bad'}">{'intact' if chain_ok else 'BROKEN'}</div><div class=k-sub>{'all ' if p['records_on_this_mac'] != 1 else ''}{_n(p['records_on_this_mac'], 'record')} on this Mac{', none changed' if chain_ok else ''}{f" · ⚠ {_n(p['records_not_written'], 'record')} could not be written" if p.get('records_not_written') else ''}</div></div>
 </div>
 <div class=unlock>{_n(p['messages_checked'], 'message')} went from this Mac to AI in this period{_blocked_words(p['blocked'])}. Omna hid {_n(p['fields_masked'], 'private detail')} on this Mac before they were sent, and every message has a record.</div>
 <section><span class="sec-tag s1">1 · SCAN — WHAT WE SEE</span><h2>AI app inventory</h2>
-<p class=h-sub>Every AI tool this Mac sent a message to in this period, and what checked it. Each private detail is counted once, for the first tool that sent it.</p>
+<p class=h-sub>Every AI tool this Mac sent a message to in this period, and what checked it. Fields masked counts every copy you sent; what an AI tool sends again by itself is hidden too, but not counted.</p>
 <table class=tools><tr><th>Tool</th><th>Checked by</th><th>Messages</th><th>Fields masked</th><th>Uploads protected</th><th>Sent as-is</th><th>Status</th></tr>{tools}</table></section>
 <section><span class="sec-tag s2">2 · PROTECT — SAVES, NOT CITATIONS</span><h2>Catches</h2>
-<p class=h-sub>Each different detail is counted once. None of them left this Mac, so there is nothing to report as a leak.</p>
+<p class=h-sub>Every copy you sent is counted. None of them left this Mac, so there is nothing to report as a leak.</p>
 <table><tr><th>Kind</th><th>Category</th><th>Fields masked</th><th>Result</th></tr>{catches}</table>
 <h3>Sent as-is</h3><p class=h-sub>When Omna cannot read something, it does not pretend it was checked. Each of these went to the AI as it was, and its record says so.</p>
 <table><tr><th>What</th><th>Times</th><th>Status</th></tr>{unread}</table>

@@ -1003,10 +1003,9 @@ def _system_door_on() -> None:
 
 
 def _private_details_today(todays: list[dict]) -> int:
-    """Each private detail once (#41) — the same count as the dashboard and the
+    """Every copy the person sent (#41, open item 50) — the same count as the dashboard and the
     daily count: receipts.details_once."""
-    # The same count as the menu bar and the exported report (issue 10): each
-    # different detail once, across kinds — report.plain.
+    # The same count as the menu bar and the exported report (issue 10): report.plain.
     from . import report
     return report.plain(todays, (True, 0))["fields_masked"]
 

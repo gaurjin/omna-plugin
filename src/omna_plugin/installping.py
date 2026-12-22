@@ -126,7 +126,7 @@ def daily_usage(days: set[str]) -> dict[str, dict[str, int]]:
         if day in days:
             days_recs.setdefault(day, []).append(rec)
     # The same count as the status screen and the dashboard (#19, #14-15):
-    # each private detail once a day, by its private fingerprint.
+    # every copy the person sent (receipts.sent_in).
     out: dict[str, dict[str, int]] = {d: receipts.details_once(rs) for d, rs in days_recs.items()}
     return out
 

@@ -153,7 +153,10 @@ class _Tally:
                 row["messages"] += 1
         finds = [f for f in (r.get("finds") or []) if isinstance(f, dict)]
         seen = self.tool_fps
-        if finds:
+        sent = receipts.sent_in(r)
+        if sent is not None:
+            row["fields_masked"] += sum(f["n"] for f in sent)
+        elif finds:
             for f in finds:
                 fps = report._fps(f)
                 if fps:
@@ -363,7 +366,7 @@ code{{background:var(--line);padding:1px 5px;border-radius:4px;font-size:11.5px}
   <div class="card"><b>{d['requests_refused']}</b><span>refused, never forwarded</span></div>
 </div>
 
-<h2>How certain each catch was <small>(each detail counted once)</small></h2>
+<h2>How certain each catch was <small>(every copy you sent)</small></h2>
 <div class="panel">
   <div class="row"><span class="row-k">checksum-proven</span>
     <span class="row-bar"><i style="width:{_share(d['validated'], d['secrets_caught'] + d['pii_caught'])}%"></i></span>
@@ -379,7 +382,7 @@ code{{background:var(--line);padding:1px 5px;border-radius:4px;font-size:11.5px}
 <div class="panel">{_bars(d['by_day'])}</div>
 
 <div class="two">
-  <div><h2>What was caught <small>(each detail counted once)</small></h2><div class="panel">{_rows(d.get('by_kind_once', d['by_kind']))}</div></div>
+  <div><h2>What was caught <small>(every copy you sent)</small></h2><div class="panel">{_rows(d.get('by_kind_once', d['by_kind']))}</div></div>
   <div><h2>Where it went</h2><div class="panel">{_rows(d['by_upstream'])}</div></div>
 </div>
 

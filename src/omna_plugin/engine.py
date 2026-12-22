@@ -244,6 +244,7 @@ class MaskingSession:
         self._casefold: dict[str, str] = {}                # "KIND\x00value.casefold()" -> value in the list
         self._casefold_n = -1
         self.files_seen: set[str] = set()                   # files counted under "Uploads protected"
+        self.counted: set[str] = set()                      # what this Claude Code chat already sent (body.resent_ids)
         self.unread_seen: set[str] = set()                  # pictures/files named "Sent as-is" (body.mask_body)
         self.file_cache: OrderedDict[str, tuple] = OrderedDict()   # body._office_file, by file + style
         self._junk_dropped = False

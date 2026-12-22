@@ -88,6 +88,7 @@ def test_openai_request_masked(session):
     # Reserved keys (leading underscore) are popped off by the receipt writer;
     # `_layer_*` records which detection layer found each catch.
     finds = counts.pop("_finds")
+    assert counts.pop("_sent") == finds
     assert counts == {"EMAIL": 2, "_pii": 2, "_layer_L1": 2}
     # The masking engine's L6 events, grouped (#184): the same email twice is
     # one group of two with ONE keyed fingerprint, never the value.

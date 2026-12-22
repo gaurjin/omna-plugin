@@ -55,13 +55,13 @@ def _chat(addon, typed: str):
     addon.response(f)
 
 
-def test_the_same_detail_resent_counts_once_and_files_and_unread_are_counted(tmp_path, monkeypatch):
+def test_every_copy_sent_and_files_and_unread_are_counted(tmp_path, monkeypatch):
     monkeypatch.setenv("OMNA_HOME", str(tmp_path))
     addon = OmnaAddon(Pipeline(MaskingSession()), Policy(), door="system", resolver=lambda peer: (1, "Google Chrome"))
     _chat(addon, f"write to {EMAIL}")
-    _chat(addon, f"write to {EMAIL}\nand again: {EMAIL}")     # a chat resends its history
+    _chat(addon, f"write to {EMAIL}\nand again: {EMAIL}")     # two more copies (open item 50)
     t = totals.read()
-    assert t["fields_masked"] == 1 and t["uploads_protected"] == 0 and t["sent_as_is"] == 0
+    assert t["fields_masked"] == 3 and t["uploads_protected"] == 0 and t["sent_as_is"] == 0
     # An uploaded text file with a different detail in it: one upload, one more detail.
     p = addon.pipeline
     _, st = p.mask_file(b"call 415-555-0188 about the lease\n", "text/plain")
@@ -73,7 +73,7 @@ def test_the_same_detail_resent_counts_once_and_files_and_unread_are_counted(tmp
               stream=False, app="Google Chrome", note="file-not-masked:pdf", session_id=None)
     t = totals.read()
     assert t["uploads_protected"] == 1, t
-    assert t["fields_masked"] == 2, t
+    assert t["fields_masked"] == 4, t
     assert t["sent_as_is"] == 1, t
     assert t["recent"] and t["recent"][0]["what"].startswith("Sent as-is")
 

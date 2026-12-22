@@ -11,7 +11,7 @@ def _fresh_snapshot():
 
 
 
-def test_what_was_caught_counts_each_private_detail_once():
+def test_records_before_1_21_count_each_private_detail_once():
     # #19 (client test 2026-11-21: "it's literally 99.99% wrong"): a chat
     # resends its history every turn, and the dashboard added every mention
     # (PERSON ×87,098 on the owner's Mac). Same rule as the status screen and
@@ -23,7 +23,7 @@ def test_what_was_caught_counts_each_private_detail_once():
     d = dashboard.snapshot(days=7)
     assert d["by_kind_once"] == {"EMAIL": 2}
     html = dashboard.render(d)
-    assert "each detail counted once" in html
+    assert "every copy you sent" in html
 
 
 def test_mixed_receipt_counts_the_same_on_dashboard_and_status():

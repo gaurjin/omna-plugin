@@ -47,6 +47,9 @@ class MaskStats:
     # The masking engine's (omna-pii-mask) L6 events, grouped
     # (receipts.finds_of): the record's totals are worked out from these (#184).
     finds: list[dict] = field(default_factory=list)
+    # The finds the person just sent, not the chat's history (open item 50).
+    # None = all of them.
+    sent: list[dict] | None = None
     # Decision 19 (owner 2026-12-07): files and pictures in this request that
     # Omna checked and masked ("Uploads protected"), and those it could not
     # read at all ("Sent as-is").
@@ -168,6 +171,9 @@ def _merge(total: MaskStats, st: MaskStats) -> None:
         total.by_layer[k] = total.by_layer.get(k, 0) + v
     total.tokens = sorted(set(total.tokens) | set(st.tokens))
     add_not_masked(total, *st.not_masked.split(","))
+    if st.sent is not None or total.sent is not None:
+        total.sent = receipts.merge_finds(total.finds if total.sent is None else total.sent,
+                                          st.finds if st.sent is None else st.sent)
     if st.finds:
         total.finds = receipts.merge_finds(total.finds, st.finds)
     total.files += st.files
@@ -227,6 +233,7 @@ class Pipeline:
             pii=c.pop("_pii", 0),
             validated=c.pop("_validated", 0),
             finds=c.pop("_finds", []),
+            sent=c.pop("_sent", None),
             left_visible=c.pop("_left_visible", 0),
             always_masked=c.pop("_always_masked", 0),
             not_masked=",".join(c.pop("_not_read", [])),
@@ -878,6 +885,11 @@ class Pipeline:
             # this request really got.
             "masking": smart_models.mode(self.session.smart),
         }
+        from .cli import _is_message
+        # The flowchart (open item 50): what counts under "Fields masked". A
+        # website's own side request (a chat's title) is not something the person sent.
+        rec["sent"] = receipts.sent_of(stats.finds if stats.sent is None else stats.sent) \
+            if stats.files or _is_message({**rec, "note": note}) else []
         if stats.files or stats.files_unread:
             rec["files"] = stats.files               # decision 19: uploads protected
             rec["files_unread"] = stats.files_unread  # decision 19: sent as-is (could not read)
