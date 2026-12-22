@@ -176,17 +176,7 @@ def _link_or_device(v: str) -> bool:
     if rest != v and "." not in rest.split("/", 1)[0]:
         return False                                      # "https://docs": a cut-off link
     if "/" in rest:
-        head, path = rest.split("/", 1)
-        if not re.fullmatch(r"(?:[\w-]+\.)+[A-Za-z]{2,24}(?::\d+)?", head):
-            return False                                  # a folder path: src/x.py
-        # A web link is not private (owner 2026-12-05) — a profile link is.
-        from .engine import _HOSTING_SITES, _PERSON_PATHS, _PROFILE_SITES
-        labels = [x.lower() for x in head.split(":")[0].split(".")[:-1]]
-        words = [w for w in path.split("/") if w]
-        if not words or len(words) > 2 or re.search(r"\.[A-Za-z0-9]{1,5}$", words[-1]):
-            return False                                  # a repo, a download, a page: not the profile
-        return (any(x in _PROFILE_SITES or x in _HOSTING_SITES for x in labels)
-                or words[0].lower() in _PERSON_PATHS)
+        return False      # a web link is not private, a person's page included (owner 2026-12-21)
     if re.fullmatch(r"(?:[\w-]+\.)+[A-Za-z]{2,24}(?::\d+)?", rest):
         # A bare site or a file name ("https://www.muse.ai/", "notes.jsonl"):
         # never spread — `curl` and `cat` commands break (G34, 2026-12-07).

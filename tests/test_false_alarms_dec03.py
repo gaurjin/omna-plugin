@@ -78,17 +78,78 @@ def test_17_public_pages_are_not_masked(tmp_path, monkeypatch):
         assert _catches(monkeypatch, text, found) == text, text
 
 
-def test_17_personal_links_stay_masked(tmp_path, monkeypatch):
+# Owner 2026-12-21 (open item 51): a link is never masked, whoever it points at.
+# Site and path are kept apart so Omna on this Mac cannot rewrite them here.
+LINKS = ["https://www." + site + "/" + path for site, path in [
+    ("facebook.com", "share/r/1AbCdEfGhJ/"), ("facebook.com", "share/p/1XyZwVuTsR/?mibextid=wwXIfr"),
+    ("instagram.com", "reel/DAbCdEfGhIj/"), ("instagram.com", "jane_doe/"), ("x.com", "janedoe"),
+    ("x.com", "janedoe/status/812345"), ("tiktok.com", "@janedoe/video/812345"), ("medium.com", "@maria/my-post"),
+    ("linkedin.com", "in/maria-lopez"), ("github.com", "janedoe"), ("calendly.com", "maria"),
+    ("acme.com", "team/maria-lopez"), ("acme.com", "files/1aB2cD3eF4gH5iJ"), ("acme.com", "s/qwErtYuiOpAs/report.pdf"),
+]] + ["https://acme.com/auth/callback", "https://acme.com/tokens/overview", "https://acme.com/équipe/zoé",
+     "//maria-lopez" + ".com/about", "janedoe.wordpress" + ".com/about", "https://jsmith.github" + ".io/blog", "x" + ".com/janedoe"]
+
+
+@pytest.mark.parametrize("smart", [False, True])
+@pytest.mark.parametrize("link", LINKS)
+def test_51_a_link_is_never_masked(tmp_path, monkeypatch, link, smart):
     _home(tmp_path, monkeypatch)
-    for value in ["linkedin.com/in/maria", "github.com/marialopez", "https://x.com/maria",
-                  "calendly.com/maria", "https://jsmith.github.io/blog", "maria.lopez",
-                  "acme.com/team/maria-lopez", "acme.com/u/12345",
-                  "https://acme.com/reset?token=abc", "acme.com/Maria",
-                  "https://maria@acme.com/x", "acme.com/maria_lopez",
-                  "linktr.ee/maria", "t.me/maria", "wa.me/15551234567"]:
-        text = f"see {value} now"
-        for entity in ("PERSONAL_URL", "URL"):
-            assert value not in _catches(monkeypatch, text, [(value, entity)]), (value, entity)
+    text = f"see {link} now"
+    if not smart:
+        assert MaskingSession().mask_text(text).masked == text      # the real rules
+        return
+    name = link.rstrip("/").rsplit("/", 1)[-1]
+    for value, entity in ((link, "PERSONAL_URL"), (link, "URL"), (name, "PERSON"), (name, "DIGITAL_ID")):
+        assert _catches(monkeypatch, text, [(value, entity)]) == text, (value, entity)
+
+
+def test_51_something_private_inside_a_link_stays_masked(tmp_path, monkeypatch):
+    _home(tmp_path, monkeypatch)
+    mail = "maria.lopez" + "@acme-mail.com"
+    for link in ("https://acme.com/reset?token=abc", "https://acme.com/reset/QpZxWvRtYuIo",
+                 "https://acme.com/invite/qzxvkwpmrtyb",
+                 "https://acme.com/page?email=" + mail, "https://acme.com/u/" + mail):
+        text = f"see {link} now"
+        assert link not in _catches(monkeypatch, text, [(link, "PERSONAL_URL")]), link
+    text = f"see https://acme.com/page?email={mail} now"
+    monkeypatch.undo()
+    _home(tmp_path, monkeypatch)
+    assert mail not in MaskingSession().mask_text(text).masked
+
+
+_KEY = "aB3dE5gH7jK9" + "mN2pQ4rS"
+INSIDE = [("https://www.linkedin" + ".com/in/", "ana.ruiz" + "@corp-mail.com"), ("https://github" + ".com/", "ana.ruiz" + "@corp-mail.com"),
+          ("https://github" + ".com/", "gh" + "p_" + "R7kQ2mZx9LpW4vTn" + "8YcB3sHd6JfG1aEu5NoK"),
+          ("https://acme.com/hooks/", _KEY), ("https://acme.com/x%3Ftoken%3D", "k7f3q9x2m8w4"),
+          ("https://acme.com/magic-link/", _KEY), ("https://acme.com/api-key/", _KEY), ("https://acme.com/secret/", _KEY)]
+
+
+@pytest.mark.parametrize("site,value", INSIDE, ids=[str(i) for i in range(len(INSIDE))])
+def test_51_a_private_value_in_any_link_stays_masked(tmp_path, monkeypatch, site, value):
+    """Re-review 2026-12-21: engine 1.20's profile-link find swallowed the email in it."""
+    _home(tmp_path, monkeypatch)
+    text = f"see {site}{value} now"
+    if "@" in value or "github" in site:
+        assert value not in MaskingSession().mask_text(text).masked
+    for entity in ("PERSONAL_URL", "PERSON", "DIGITAL_ID"):
+        assert value not in _catches(monkeypatch, text, [(site + value, entity)]), entity
+
+
+def test_51_a_link_hidden_before_the_update_is_not_spread():
+    from omna_plugin import shape
+    assert not shape._link_or_device("https://www.x" + ".com/janedoe")
+
+
+@pytest.mark.parametrize("name", ["Maria.Lopez/HR", "Kim.Hansen/Maria.Lopez", "//john.smith"])
+def test_51_names_joined_by_a_dot_are_not_a_link(tmp_path, monkeypatch, name):
+    _home(tmp_path, monkeypatch)
+    assert name not in _catches(monkeypatch, f"ask {name} today", [(name, "PERSON")])
+
+
+def test_17_a_bare_name_with_a_dot_stays_masked(tmp_path, monkeypatch):
+    _home(tmp_path, monkeypatch)
+    for entity in ("PERSONAL_URL", "URL", "PERSON"):
+        assert "maria.lopez" not in _catches(monkeypatch, "see maria.lopez now", [("maria.lopez", entity)]), entity
 
 
 def test_17_only_model_catches_are_judged(tmp_path, monkeypatch):
@@ -184,7 +245,7 @@ def test_14_twins_stay_masked(tmp_path, monkeypatch):
         assert value not in _catches(monkeypatch, text, [(value, "PERSON")], layer="L1"), text
 
 
-def test_17_reviewer_personal_links_stay_masked(tmp_path, monkeypatch):
+def test_51_reviewer_personal_links_are_left_alone(tmp_path, monkeypatch):
     _home(tmp_path, monkeypatch)
     for value in ["meetings.hubspot.com/janedoe", "sites.google.com/view/janedoe", "acme.com/team/janedoe",
                   "pypi.org/user/janedoe", "huggingface.co/janedoe", "kaggle.com/janedoe", "fiverr.com/janedoe",
@@ -193,7 +254,7 @@ def test_17_reviewer_personal_links_stay_masked(tmp_path, monkeypatch):
                   "acme.com/author/jane", "acme.com/profile/jane", "janedoe.vercel.app/blog",
                   "janedoe.netlify.app/cv", "janedoe.blogspot.com/about", "janedoe.github.io/blog"]:
         text = f"see {value} now"
-        assert value not in _catches(monkeypatch, text, [(value, "PERSONAL_URL")]), value
+        assert _catches(monkeypatch, text, [(value, "PERSONAL_URL")]) == text, value
 
 
 # --- 2026-12-08: a path on a line that merely mentions "Code" or "backup" -----
@@ -252,10 +313,10 @@ def test_owner_1213_a_catch_over_several_public_links_is_dropped():
         assert ext_l3.model_spans(text, lambda t, model=False, ruleset=None: found) == [], text
 
 
-def test_owner_1213_a_run_with_a_profile_link_stays_masked():
+def test_owner_1213_a_run_with_a_secret_stays_masked():
     text = "Look at these:\n- https://github.com/dataiku/kiji-proxy\n- https://linkedin.com/in/priya-raman\n- done"
     found = [_model_catch(text, "//github.com/dataiku", "priya-raman")]
-    assert len(ext_l3.model_spans(text, lambda t, model=False, ruleset=None: found)) == 1
+    assert len(ext_l3.model_spans(text, lambda t, model=False, ruleset=None: found)) == 0
     text2 = "see https://github.com/dataiku/kiji-proxy - https://acme.com/reset?token=Zk29fQpL3x now"
     found2 = [_model_catch(text2, "//github.com/dataiku", "Zk29fQpL3x")]
     assert len(ext_l3.model_spans(text2, lambda t, model=False, ruleset=None: found2)) == 1
