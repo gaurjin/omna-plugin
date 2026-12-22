@@ -137,7 +137,7 @@ def test_51_a_private_value_in_any_link_stays_masked(tmp_path, monkeypatch, site
 
 
 CODE = "Qx7Zk2Wv9" + "RtYuIoP4s"
-CODED = [f"https://acme.com/{p}/{CODE}" for p in ("key", "keys", "reset_password", "verify-email", "magic_link", "accept-invite")] + [
+CODED = [f"https://acme.com/{p}/{CODE}" for p in ("key", "keys", "reset_password", "resetPassword", "verify-email", "magic_link", "accept-invite")] + [
     "https://acme.com/password-reset/1b922a93-fabc-4d80-b50c-4acdf5333d7d", "https://join.slack.com/t/acme/shared_invite/zt-1a2b3c4d5-" + CODE]
 
 

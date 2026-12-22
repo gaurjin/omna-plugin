@@ -1910,7 +1910,8 @@ def _public_page(text: str, a: int, b: int, entity) -> bool:
     after = next((path[i + 1:] for i, seg in enumerate(path) if seg.lower() in _SECRET_PATHS), [])
     if any(seg.lower() not in _ROUTE_WORDS for seg in after):        # a code, not a page ("/auth/callback")
         return False
-    if any(_SECRET_WORDS & set(re.split("[-_]", x.lower())) and any(map(_code_in, path[i + 1:])) for i, x in enumerate(path)):
+    first = next((i for i, x in enumerate(path) if _SECRET_WORDS & set(re.split("[-_]", re.sub("(?<=[a-z])(?=[A-Z])", "-", x).lower()))), len(path))
+    if any(map(_code_in, path[first + 1:])):
         return False
     if _SECRET_QUERY.search(unquote(text[wa:wb][m.end("host"):])):          # also "%3Ftoken%3D"
         return False
