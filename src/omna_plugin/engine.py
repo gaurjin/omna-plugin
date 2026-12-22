@@ -1858,7 +1858,7 @@ _SECRET_PATHS = frozenset("reset token tokens invite invites invitation verify c
                           "password unsubscribe secret secrets api-key apikey".split())
 # The same as a word in a longer path part ("reset_password", "accept-invite"):
 # such a part is often just a page, so what follows must look like a code.
-_SECRET_WORDS = frozenset("login signin signup join otp recover recovery session sessions resetpassword hooks webhook webhooks key keys token tokens invite invites invitation reset verify "
+_SECRET_WORDS = frozenset("hooks webhook webhooks key keys token tokens invite invites invitation reset verify "
                           "verification confirm activate magic password secret secrets".split())
 _ROUTE_WORDS = frozenset("callback login logout signin signup new overview docs help settings success error "
                          "password email index".split())
@@ -1885,16 +1885,23 @@ def _key_shaped(seg: str) -> bool:
 
 
 def _code_in(part: str) -> bool:
-    """A path part that holds a code: a key-shaped piece, a long hex id, 10+
-    letters and digits of one case, 6+ digits, or short pieces with a digit in
-    each ("ab12-cd34"). A date or a page name ("2026-12-20-update") is none."""
-    pieces = re.split(r"[-_.~]", part)
-    if any(map(_key_shaped, pieces)) or re.fullmatch(r"[0-9a-fA-F-]{20,}|\d{6,}", part):
-        return True
-    if any(len(p) >= 10 and p.isalnum() and not p.isalpha() and not p.isdigit() for p in pieces):
-        return True
-    return (len(pieces) > 1 and all(any(c.isdigit() for c in p) for p in pieces)
-            and any(c.isalpha() for c in part))
+    """A path part that holds a code: a key-shaped piece, or a long hex id."""
+    return any(map(_key_shaped, re.split(r"[-_.~]", part))) or bool(re.fullmatch(r"[0-9a-fA-F-]{20,}", part))
+
+
+# Right after one of these, on its own, plainer codes count too ("/login/a1b2c3d4e5").
+_CODE_PATHS = frozenset("login log-in signin sign-in signup sign-up join otp recover recovery session sessions "
+                        "resetpassword reset-password verify-email accept-invite".split())
+
+
+def _plain_code(part: str) -> bool:
+    """10+ letters and digits of any case, 6+ digits, or three short pieces with
+    a digit in each. Not a version ("v1.21.0"), a date or a page name."""
+    pieces = part.split("-")
+    return (_code_in(part) or bool(re.fullmatch(r"\d{6,}", part))
+            or (len(part) >= 10 and part.isalnum() and not part.isalpha())
+            or (len(pieces) > 2 and any(c.isalpha() for c in part)
+                and all(p.isalnum() and any(c.isdigit() for c in p) for p in pieces)))
 
 
 def _public_page(text: str, a: int, b: int, entity) -> bool:
@@ -1920,6 +1927,8 @@ def _public_page(text: str, a: int, b: int, entity) -> bool:
         return False
     first = next((i for i, x in enumerate(path) if _SECRET_WORDS & set(re.split("[-_]", re.sub("(?<=[a-z])(?=[A-Z])", "-", x).lower()))), len(path))
     if any(map(_code_in, path[first + 1:])):
+        return False
+    if any(re.sub("(?<=[a-z])(?=[A-Z])|_", "-", x).lower() in _CODE_PATHS and _plain_code(y) for x, y in zip(path, path[1:])):
         return False
     if _SECRET_QUERY.search(unquote(text[wa:wb][m.end("host"):])):          # also "%3Ftoken%3D"
         return False

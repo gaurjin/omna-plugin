@@ -207,7 +207,7 @@ def _office_file(raw: bytes, visit, detect, cache=None, style: str = ""):
     key = style + "\x00" + ruleset_file.fingerprint() + "\x00" + hashlib.sha256(raw).hexdigest()
     if cache is not None and key in cache:
         done, texts = cache[key]
-        for t in texts:
+        for t in () if _resent.get() else texts:      # the chat's history is not read again (4 s a turn for a big file)
             visit(t)            # sent again = counted again (open item 50); the engine remembers the answers
         return done
     texts: list[str] = []

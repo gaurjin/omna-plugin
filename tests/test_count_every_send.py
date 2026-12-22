@@ -281,3 +281,21 @@ def test_a_send_through_the_mac_wide_door_counts(pipe, host, route):
     send(pipe, {"model": "m", "messages": [{"role": "user", "content": f"write to {EMAIL}"}]},
          host=host, route=route, door="system")
     assert receipts.tail(0)[-1]["sent"], route
+
+
+def test_a_word_file_in_the_chats_history_is_not_read_again(pipe, monkeypatch):
+    """Fresh review of 1.21: a big file made every later turn seconds slower."""
+    import base64
+
+    import test_office
+
+    file = {"role": "user", "content": [{"type": "document", "source": {
+        "type": "base64", "media_type": "application/octet-stream", "data": base64.b64encode(test_office.docx()).decode()}}]}
+    first = pipe.mask_json(claude_code(file))[1]
+    assert first.sent
+    seen = []
+    real = pipe.session.mask_text
+    monkeypatch.setattr(pipe.session, "mask_text", lambda t, **k: (seen.append(t), real(t, **k))[1])
+    later = pipe.mask_json(claude_code(file, said(), user("thanks")))[1]
+    assert not later.sent and "thanks" in seen
+    assert not [t for t in seen if t not in ("thanks", "ok")], seen

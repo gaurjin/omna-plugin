@@ -150,6 +150,16 @@ def test_51_every_shape_of_code_stays_masked(tmp_path, monkeypatch, word, code):
     assert code not in _catches(monkeypatch, f"open {link} now", [(link, "PERSONAL_URL")])
 
 
+@pytest.mark.parametrize("link", [
+    "https://github.com/acme/key-vault/releases/tag/v1.21.0", "https://docs.acme.com/session/v1.2",
+    "https://docs.acme.com/login/v2.1/guide", "https://acme.com/sessions/day1-track2",
+    "https://jobs.acme.com/join-us/openings/4417230", "https://acme.com/login/2026-12-20-update",
+    "https://github.com/acme/login-service/commit/" + "0123456789abcdef0123" * 2])
+def test_51_a_version_or_page_after_these_words_stays_visible(tmp_path, monkeypatch, link):
+    _home(tmp_path, monkeypatch)
+    assert link in _catches(monkeypatch, f"open {link} now", [(link, "PERSONAL_URL")])
+
+
 @pytest.mark.parametrize("site", ["linkedin.com/in/", "github.com/"])
 def test_51_an_always_mask_word_in_a_link_stays_masked(tmp_path, monkeypatch, site):
     _home(tmp_path, monkeypatch)
