@@ -706,7 +706,7 @@ def test_report_export_contains_counts_only(tmp_path, monkeypatch):
 
     # The shared format permits aggregate counts and the documented metadata.
     assert set(payload) == {
-        "period_days", "since", "engine", "generated", "format", "org", "dept", "device_id",
+        "period_days", "since", "engine", "generated", "generated_at", "format", "org", "dept", "device_id",
         "requests", "requests_ok", "requests_refused", "requests_failed", "requests_with_catch",
         "requests_not_masked", "not_masked", "protection_off_times", "protection_off_seconds",
         "by_masking", "sessions", "secrets_caught", "pii_caught", "distinct_secrets", "distinct_pii",
