@@ -23,7 +23,7 @@ from mitmproxy.certs import CertStore
 from mitmproxy.options import Options
 from mitmproxy.tools.dump import DumpMaster
 
-from . import clippy, config, hands_off, onemasker, pause, protobuf, sites, while_typing
+from . import clippy, config, hands_off, onemasker, pause, protobuf, sites, turns, while_typing
 from .adapters import for_host
 from .adapters.base import RequestView
 from .engine import from_extension
@@ -487,6 +487,9 @@ class OmnaAddon:
         send it compressed, as it would without Omna."""
         if flow.metadata.get("omna_on_line"):
             return                    # may be read later in its life: kept readable
+        stats = flow.metadata.get("omna_stats")
+        if stats and stats.turn:
+            return                    # an agent's: the tools it calls are read (turns.py)
         if flow.metadata.get("omna_hands_off") or self._skip_restore(flow):
             original = flow.metadata.get("omna_accept_encoding")
             if original is None:
@@ -601,7 +604,7 @@ class OmnaAddon:
         style, site, ext = self._style_for(flow), self._site(flow), bool(flow.metadata.get("omna_ext"))
 
         def mask():
-            with self.pipeline.session.sending_to(site), from_extension(ext):
+            with self.pipeline.session.sending_to(site), from_extension(ext), turns.headers(req.headers):
                 return adapter.mask(self.pipeline, req, style)
 
         # Off the door's one shared loop: masking a big upload takes seconds,
@@ -650,6 +653,22 @@ class OmnaAddon:
                 flow.request.headers[k] = v
 
     def responseheaders(self, flow: http.HTTPFlow) -> None:
+        self._stream_reply(flow)
+        stats = flow.metadata.get("omna_stats")
+        watch = self.pipeline.reply_watcher(stats) if stats and flow.response is not None else None
+        if watch is None or not flow.response.stream:
+            return
+        # An agent's reply: the names of the tools it calls are read as it goes
+        # by, restored or not (turns.py). Every byte is handed on as it came.
+        onward = flow.response.stream if callable(flow.response.stream) else (lambda chunk: chunk)
+
+        def cb_watch(chunk: bytes) -> bytes | list[bytes]:
+            watch(chunk)
+            return onward(chunk)
+
+        flow.response.stream = cb_watch
+
+    def _stream_reply(self, flow: http.HTTPFlow) -> None:
         if flow.response is None or flow.metadata.get("omna_refused"):
             return
         if flow.metadata.get("omna_hands_off"):
@@ -884,6 +903,8 @@ class OmnaAddon:
             if await self._mask_clippy(flow, msg):
                 return
         text = msg.text if msg.is_text else _binary_text(msg.content)
+        if not msg.from_client and text and flow.metadata.get("omna_watch"):
+            flow.metadata["omna_watch"](text.encode("utf-8", "surrogatepass"))
         if text is None:
             # Audio, a picture, a site's own packed format: nothing readable to
             # mask, and dropping it would break voice chat. It passes — and
@@ -901,7 +922,7 @@ class OmnaAddon:
                 site, style = self._site(flow), self._style_for(flow)   # on the loop, like `_request`
 
                 def mask():
-                    with self.pipeline.session.sending_to(site):
+                    with self.pipeline.session.sending_to(site), turns.headers(flow.request.headers):
                         return self._mask_ws_message(flow, text, style)
 
                 # Off the shared loop, like `_request`: a big pasted message
@@ -915,6 +936,12 @@ class OmnaAddon:
             if ext_site and (masked != text or _found(stats)) and await self._word_arrives(flow, arrived):
                 return
             msg.content = masked.encode("utf-8")
+            if stats.turn:
+                # One request of an agent (Codex keeps one line open for the whole
+                # chat): its own receipt now, so the message's line goes up live.
+                flow.metadata["omna_watch"] = self.pipeline.reply_watcher(stats)
+                self._ws_receipt(flow, stats, "websocket")
+                return
             st: MaskStats = flow.metadata.setdefault("omna_stats", MaskStats())
             # The one merge every door uses (pipeline._merge): the record is
             # built from the L6 finds it carries (#184); a hand-made copy here
@@ -958,9 +985,12 @@ class OmnaAddon:
         note = flow.metadata.get("omna_note")
         if not (st and (st.counts or st.secrets or st.pii)) and note != "websocket-binary-not-masked":
             return
+        self._ws_receipt(flow, st or MaskStats(), note)
+
+    def _ws_receipt(self, flow: http.HTTPFlow, stats: MaskStats, note: str | None) -> None:
         self.pipeline.receipt(
             door=self._door_for(flow), route="websocket", host=flow.request.pretty_host,
-            status=101, stats=st or MaskStats(), nbytes=0, ms=0, stream=True,
+            status=101, stats=stats, nbytes=0, ms=0, stream=True,
             app=flow.metadata.get("omna_app"), note=note, session_id=None,
             style=flow.metadata.get("omna_style", TOKENS), checked=True)
 

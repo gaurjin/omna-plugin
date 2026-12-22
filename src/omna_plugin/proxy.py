@@ -34,7 +34,7 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from . import pdf, picture, shared, totals, onemasker, config, crashlog, pause, ext_l3, extension_auth, mappings, ocr, receipts
+from . import pdf, picture, shared, totals, onemasker, config, crashlog, pause, ext_l3, extension_auth, mappings, ocr, receipts, turns
 from .engine import MaskingSession, engine_version
 from .pipeline import MaskStats, Pipeline
 from .pipeline import _merge as _merge_ws_stats
@@ -514,7 +514,7 @@ def create_app(
             "v": receipts.FORMAT, "product": "chrome", "engine": engine, "kind": kind,
             "door": "chrome", "route": kind, "host": site, "upstream": site, "status": 200,
             "finds": finds, **receipts.totals_of(finds),
-            "sent": receipts.sent_of(finds),     # Omna for Chrome records a message when it is sent (open item 50)
+            "sent": receipts.sent_of(finds, "file" if kind in ("file", "picture") else "typed"),     # Omna for Chrome records a message when it is sent (open item 50)
         }
         if unlisted:
             # Found by the Mac app, which reports a count but no L6 list.
@@ -790,6 +790,8 @@ def create_app(
             return
         await websocket.accept(subprotocol=up.subprotocol)
         stats["requests"] += 1
+        watch: list = [None]              # reads the tool names in the replies (turns.py)
+        recorded = [False]
 
         async def outbound() -> None:
             while True:
@@ -803,9 +805,17 @@ def create_app(
                     except UnicodeDecodeError:
                         return        # not readable, so not maskable: never sent on
                 # Masking that fails ends the socket here; nothing goes unmasked.
-                masked, st = await run_in_threadpool(pipeline.mask_ws_message, text, api_style.style, True)
-                _merge_ws_stats(mstats, st)
+                with turns.headers(websocket.headers):
+                    masked, st = await run_in_threadpool(pipeline.mask_ws_message, text, api_style.style, True)
                 await up.send(masked)
+                if st.turn:
+                    # One request of an agent (Codex keeps one line open for the whole
+                    # chat): its own receipt now, so the message's line goes up live.
+                    watch[0] = pipeline.reply_watcher(st)
+                    _receipt(websocket, path, upstream_host, 101, st, 0, time.time(), stream=True, note="websocket")
+                    recorded[0] = True
+                else:
+                    _merge_ws_stats(mstats, st)
 
         async def inbound() -> None:
             while True:
@@ -815,6 +825,8 @@ def create_app(
                 if isinstance(m, bytes):
                     await websocket.send_bytes(m)
                 else:
+                    if watch[0]:
+                        watch[0](m.encode("utf-8", "surrogatepass"))
                     await websocket.send_text(pipeline.restore_text(m, json_escape=_is_json(m), tools_only=True)
                                               if restore_on() else m)
 
@@ -829,7 +841,8 @@ def create_app(
                     log.error("omna: a WebSocket to %s ended on an error (%s)", upstream_host, type(t.exception()).__name__)
         finally:
             # The receipt first: closing can be cut short when the tool hangs up.
-            _receipt(websocket, path, upstream_host, 101, mstats, 0, t0, stream=True, note="websocket")
+            if not recorded[0] or mstats.finds:
+                _receipt(websocket, path, upstream_host, 101, mstats, 0, t0, stream=True, note="websocket")
             for t in tasks:
                 t.cancel()
             await up.close()
@@ -886,7 +899,8 @@ def create_app(
             passthrough = "paused"    # paused from the menu bar (issue 16): sent as it is, nothing written (Constitution 9)
         elif body:
             if "json" in ctype and (opened or not request.headers.get("content-encoding")):
-                out = await run_in_threadpool(pipeline.mask_bytes, body, ctype, api_style.style)
+                with turns.headers(request.headers):         # which message, which helper (turns.py)
+                    out = await run_in_threadpool(pipeline.mask_bytes, body, ctype, api_style.style)
                 if out.refused is None:
                     body = out.body
                     mstats = out.stats
@@ -994,8 +1008,11 @@ def create_app(
         if is_sse:
             async def gen():
                 restorer = pipeline.sse_restorer(minted=mstats.tokens) if restoring else None
+                watch = pipeline.reply_watcher(mstats)
                 try:
                     async for chunk in resp.aiter_bytes():
+                        if watch:
+                            watch(chunk)
                         out = restorer.feed(chunk) if restorer else chunk
                         if out:
                             yield out
@@ -1010,6 +1027,8 @@ def create_app(
 
         data = await resp.aread()
         await resp.aclose()
+        if (watch := pipeline.reply_watcher(mstats)):
+            watch(data)
         if restoring and resp.status_code < 400 and "json" in resp.headers.get("content-type", ""):
             try:
                 data = json.dumps(pipeline.restore_json(json.loads(data), minted=mstats.tokens), ensure_ascii=False).encode("utf-8")

@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass, field
 from urllib.parse import parse_qsl, quote, unquote, urlencode
 
-from . import batchexecute, office, pdf, picture, protobuf, receipts, sites, webchannel
+from . import batchexecute, office, pdf, picture, protobuf, receipts, sites, turns, webchannel
 from . import ruleset as ruleset_file
 from . import smart as smart_models
 from .body import ONLY_IN_IDS, ROBOT_CHECK_KEYS, _looks_like_text, is_api_request, is_id_key, mask_body, restore_body
@@ -50,6 +50,10 @@ class MaskStats:
     # The finds the person just sent, not the chat's history (open item 50).
     # None = all of them.
     sent: list[dict] | None = None
+    # The old chat sent again: "duplicates hidden again" (open item 53), and the
+    # message this request belongs to: (turns.Ids, its receipt line).
+    again: list[dict] = field(default_factory=list)
+    turn: tuple | None = None
     # Decision 19 (owner 2026-12-07): files and pictures in this request that
     # Omna checked and masked ("Uploads protected"), and those it could not
     # read at all ("Sent as-is").
@@ -176,6 +180,9 @@ def _merge(total: MaskStats, st: MaskStats) -> None:
                                           st.finds if st.sent is None else st.sent)
     if st.finds:
         total.finds = receipts.merge_finds(total.finds, st.finds)
+    if st.again:
+        total.again = receipts.merge_finds(total.again, st.again)
+    total.turn = st.turn or total.turn
     total.files += st.files
     total.files_unread += st.files_unread
     total.left_visible += st.left_visible
@@ -234,6 +241,8 @@ class Pipeline:
             validated=c.pop("_validated", 0),
             finds=c.pop("_finds", []),
             sent=c.pop("_sent", None),
+            again=c.pop("_again", []),
+            turn=c.pop("_turn", None),
             left_visible=c.pop("_left_visible", 0),
             always_masked=c.pop("_always_masked", 0),
             not_masked=",".join(c.pop("_not_read", [])),
@@ -660,7 +669,7 @@ class Pipeline:
         if "json" in ct:
             out = self.mask_bytes(data, ct, style)
             if out.refused is None:
-                out.stats.sent = None        # a file, whatever it holds: every copy in it was sent
+                out.stats.sent, out.stats.again, out.stats.turn = None, [], None   # a file, whatever it holds: every copy in it was sent
                 return out.body, out.stats
         if not data:
             return data, MaskStats()
@@ -823,6 +832,11 @@ class Pipeline:
         r = self._restorer(None, site)
         return TextRestorer(self._tools(r) if tools_only else r, json_escape=json_escape)
 
+    def reply_watcher(self, stats: MaskStats):
+        """``feed(bytes)`` for the reply to a request that ``stats`` came from: it
+        learns which tool each call names (turns.py). None: not an agent's."""
+        return turns.reply_watcher(self.session.turns, *stats.turn) if stats.turn else None
+
     # ------------------------------------------------------------ receipts
     def safe_route(self, route: str) -> str:
         """The address path as it may be written to a receipt. A path can
@@ -889,10 +903,14 @@ class Pipeline:
         from .cli import _is_message
         # The flowchart (open item 50): what counts under "Fields masked". A
         # website's own side request (a chat's title) is not something the person sent.
-        rec["sent"] = receipts.sent_of(stats.finds if stats.sent is None else stats.sent) \
+        rec["sent"] = receipts.sent_of(stats.finds if stats.sent is None else stats.sent, "file" if stats.files else "typed") \
             if stats.files or _is_message({**rec, "note": note}) else []
         if not rec["sent"]:
             rec["validated"] = 0
+        if stats.turn and stats.turn[1]:
+            rec["msg"] = stats.turn[1]               # the message this was sent for: one line on the Receipts page
+        if stats.again:
+            rec["again"] = receipts.totals_of(stats.again)["masked"]     # duplicates hidden again: never in "sent"
         if stats.files or stats.files_unread:
             rec["files"] = stats.files               # decision 19: uploads protected
             rec["files_unread"] = stats.files_unread  # decision 19: sent as-is (could not read)

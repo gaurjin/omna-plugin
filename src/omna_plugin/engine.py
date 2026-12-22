@@ -53,7 +53,7 @@ try:
 except ImportError:  # Windows: no shared lock; one program at a time, as before
     fcntl = None  # type: ignore[assignment]
 
-from . import config, disguise, fakes, protobuf, receipts, shape, vault
+from . import config, disguise, fakes, protobuf, receipts, shape, turns, vault
 from . import ruleset as ruleset_file
 from . import smart as smart_models
 from .style import REALISTIC, TOKENS
@@ -244,7 +244,10 @@ class MaskingSession:
         self._casefold: dict[str, str] = {}                # "KIND\x00value.casefold()" -> value in the list
         self._casefold_n = -1
         self.files_seen: set[str] = set()                   # files counted under "Uploads protected"
-        self.counted: set[str] = set()                      # what this Claude Code chat already sent (body.resent_ids)
+        self.counted: set[str] = set()                      # what each agent's chat already sent (body._origins)
+        self.turns = turns.Turns()                          # which message each request belongs to
+        self.web_only: set[str] = set()                     # fingerprints seen only on pages an agent opened
+        self.not_web: set[str] = set()                      # fingerprints that counted
         self.unread_seen: set[str] = set()                  # pictures/files named "Sent as-is" (body.mask_body)
         self.file_cache: OrderedDict[str, tuple] = OrderedDict()   # body._office_file, by file + style
         self._junk_dropped = False

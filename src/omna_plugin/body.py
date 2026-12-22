@@ -18,9 +18,10 @@ import contextvars
 import difflib
 import hashlib
 import json
+import os
 import re
 
-from . import office, receipts, sites
+from . import office, receipts, sites, turns
 from .policy import live_policy
 from . import ruleset as ruleset_file
 from . import smart as smart_models
@@ -207,7 +208,7 @@ def _office_file(raw: bytes, visit, detect, cache=None, style: str = ""):
     key = style + "\x00" + ruleset_file.fingerprint() + "\x00" + hashlib.sha256(raw).hexdigest()
     if cache is not None and key in cache:
         done, texts = cache[key]
-        for t in () if _resent.get() else texts:      # the chat's history is not read again (4 s a turn for a big file)
+        for t in () if _origin.get()[0] == "again" else texts:      # the chat's history is not read again (4 s a turn for a big file)
             visit(t)            # sent again = counted again (open item 50); the engine remembers the answers
         return done
     texts: list[str] = []
@@ -421,9 +422,9 @@ _in_tool_result: contextvars.ContextVar[bool] = contextvars.ContextVar("omna_in_
 # True inside the AI's own earlier reply that the app sends back (Claude Code
 # resends the whole chat): where Restore on reply put real values (row 35).
 _in_reply: contextvars.ContextVar[bool] = contextvars.ContextVar("omna_in_reply", default=False)
-# A part of the chat that was sent before (open item 50): hidden, not counted again.
-_resent: contextvars.ContextVar[bool] = contextvars.ContextVar("omna_resent", default=False)
-_resent_ids: contextvars.ContextVar[frozenset[int]] = contextvars.ContextVar("omna_resent_ids", default=frozenset())
+# Where the part being walked came from, and its message's line (``_origins``).
+_origin: contextvars.ContextVar[tuple[str, str]] = contextvars.ContextVar("omna_origin", default=("typed", ""))
+_origin_ids: contextvars.ContextVar[dict[int, tuple[str, str]]] = contextvars.ContextVar("omna_origin_ids", default={})
 # Claude Code's Read tool: "     1\tline" (older builds "     1\u2192line").
 _READ_LINE = re.compile(r" *(\d+)(?:\t|\u2192)")
 
@@ -505,15 +506,15 @@ def _walk(obj, visit, mode: str = _MSG, key: str | None = None, depth: int = 0, 
     if isinstance(obj, list):
         return [_walk(item, visit, mode, key, depth + 1, in_tool, media, person) for item in obj]
     if isinstance(obj, dict):
-        again = _resent_ids.get()
-        if again and id(obj) in again:
-            tok = _resent.set(True)
-            ids_tok = _resent_ids.set(frozenset())
+        origins = _origin_ids.get()
+        if origins and id(obj) in origins:
+            tok = _origin.set(origins[id(obj)])
+            ids_tok = _origin_ids.set({})
             try:
                 return _walk(obj, visit, mode, key, depth, in_tool, media, person)
             finally:
-                _resent_ids.reset(ids_tok)
-                _resent.reset(tok)
+                _origin_ids.reset(ids_tok)
+                _origin.reset(tok)
         here = in_tool or is_tool_call(obj)
         if obj.get("type") in _CALLS_WITH_RESULTS:
             res = _in_call_results.set(True)
@@ -788,21 +789,12 @@ def _app_parts(obj):
     return view, put_back, unsure
 
 
-# What the person did NOT just send (the flowchart, owner 2026-12-21, open item
-# 50): still hidden, never counted again under "Fields masked". Recorded from
-# Claude Code 2.1.354.
-_HELPER_AGENT = " cc_is_subagent=true;"
+# Where each part of an agent's request came from (owner 2026-12-22, open items
+# 50 and 53): what counts under "Fields masked", and for which message. All of it
+# is hidden, counted or not. Recorded from Claude Code 2.1.355 and Codex 0.179.
 _NOT_THE_PERSON = ("This session is being continued from a previous conversation",       # the summary after /compact
                    "<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]")            # a helper agent's report
-_HELPER_TOOLS = ("Agent", "Task")
-
-
-def _claude_code_session(obj) -> str | None:
-    meta = obj.get("metadata")
-    try:
-        return str(json.loads(meta["user_id"])["session_id"])
-    except (KeyError, TypeError, ValueError):
-        return None
+_FILE_PARTS = ("document", "image", "file", "input_file", "input_image")
 
 
 def _ai_wrote(m) -> bool:
@@ -813,8 +805,9 @@ def _ai_wrote(m) -> bool:
 
 def _parts_of(m) -> list[dict]:
     """A turn's blocks, or the turn itself when its text is not in blocks."""
-    c = m.get("content") if isinstance(m, dict) else None
-    return [b for b in c if isinstance(b, dict)] if isinstance(c, list) else [m] if isinstance(m, dict) else []
+    c = (m.get("content") or m.get("parts")) if isinstance(m, dict) else None
+    whole = not isinstance(c, list) or m.get("role") == "tool"
+    return ([m] if isinstance(m, dict) else []) if whole else [b for b in c if isinstance(b, dict)]
 
 
 def _text_of(part: dict) -> str:
@@ -822,42 +815,92 @@ def _text_of(part: dict) -> str:
     return t if isinstance(t, str) else ""
 
 
-def _resent_parts(obj, turns: list, session) -> frozenset[int]:
-    """The ids of the turns and blocks in ``turns`` (the request's
-    conversation) that carry something already sent, or not sent by the person:
-    the chat's history, a retry, a helper agent, Claude Code's own title
-    request and the summary after a compact."""
-    chat = _claude_code_session(obj)
-    counted = getattr(session, "counted", set())
-    everything = frozenset(id(m) for m in turns if isinstance(m, dict))
-    if any(_HELPER_AGENT in obj["system"][i]["text"] for i in _billing_blocks(obj)):
-        return everything
-    end = len(turns)
-    while chat is None and end and _ai_wrote(turns[end - 1]):
+def _result(part: dict) -> tuple[str, str] | None:
+    """(call id, tool name) when this part is what a tool handed back."""
+    if isinstance(part.get("functionResponse"), dict):
+        return "", str(part["functionResponse"].get("name") or "")
+    kind = str(part.get("type") or "")
+    if kind == "tool_result" or kind.endswith("_output") or part.get("role") == "tool":
+        return str(part.get("tool_use_id") or part.get("call_id") or part.get("tool_call_id") or ""), ""
+    return None
+
+
+def _origins(obj, msgs: list, session) -> tuple[dict[int, tuple[str, str]], "turns.Ids", str]:
+    """({id of a turn or block: (where it came from, its message's line)}, whose
+    request this is, the line of the request). Where: "again" (sent before, or
+    the AI's own words: +0), "web" (a page the agent opened: +0), "typed",
+    "file", "helper" (a file a helper read) or a connected app's name."""
+    billing = next((obj["system"][i]["text"] for i in _billing_blocks(obj)), "")
+    ids = turns.ids_of(obj, billing)
+    chats: turns.Turns = session.turns
+    for m in filter(_ai_wrote, msgs):                # the tools a chat sent whole names itself
+        openai = m.get("tool_calls")
+        for call in [*_parts_of(m), *(openai if isinstance(openai, list) else [])]:
+            fn = call.get("function") if isinstance(call, dict) else None
+            name = (fn if isinstance(fn, dict) else call).get("name") if isinstance(call, dict) else None
+            if name:
+                chats.tool_called(str(call.get("call_id") or call.get("id")), str(name))
+    end = len(msgs)
+    while not ids.tool and end and _ai_wrote(msgs[end - 1]):
         end -= 1                     # a program that starts the AI's answer for it
-    new_from = next((i + 1 for i in range(end - 1, -1, -1) if _ai_wrote(turns[i])), 0)
-    if chat is None:
-        return frozenset(id(m) for m in turns[:new_from] if isinstance(m, dict))
-    if obj.get("tools") == [] and len(turns) == 1 and any("<session>\n" in _text_of(b) for b in _parts_of(turns[0])):
-        return everything            # Claude Code names the chat: the typed words once more
-    again = {id(m) for m in turns[:new_from] if isinstance(m, dict)}
-    helpers = {b.get("id") for m in turns[:new_from] for b in _parts_of(m)
-               if b.get("type") == "tool_use" and b.get("name") in _HELPER_TOOLS}
+    new_from = next((i + 1 for i in range(end - 1, -1, -1) if _ai_wrote(msgs[i])), 0)
+    title = (ids.tool == "claude-code" and obj.get("tools") == [] and len(msgs) == 1
+             and any("<session>\n" in _text_of(b) for b in _parts_of(msgs[0])))
+    if title:                        # Claude Code names the chat: the typed words once more
+        return {id(msgs[0]): ("again", "")}, ids, ""
+    if not ids.tool:
+        first = next((m for m in msgs if isinstance(m, dict) and m.get("role") == "user"), None)
+        ids.chat = "any " + hashlib.sha256(json.dumps(first, sort_keys=True).encode("utf-8", "surrogatepass")).hexdigest()
+    helper = bool(ids.agent)
+    out: dict[int, tuple[str, str]] = {}
+    fresh: list[tuple[int, str, bool]] = []          # (block, where, does it go with the message before)
     copies: dict[str, int] = {}
-    for i, m in enumerate(turns[new_from:], new_from):
-        for part in _parts_of(m):
-            if _text_of(part).startswith(_NOT_THE_PERSON) or part.get("tool_use_id", "") in helpers:
-                again.add(id(part))
+    typed = ""
+    for i, m in enumerate(msgs):
+        parts = _parts_of(m)
+        beside_results = any(_result(p) for p in parts)
+        for part in parts:
+            text, got = _text_of(part), _result(part)
+            where = chats.came_from(*got) if got else "typed"
+            if got and part.get("is_error") is True and where == "report":
+                chats.tool_failed(ids, got[0])
+            if ids.tool == "claude-code" and text.lstrip().startswith("Web page content:"):
+                where = "web"                                    # WebFetch hands the page to a small model
+            if where == "web":
+                out[id(part)] = ("web", "")
                 continue
-            # The same words come as plain text or as a block.
-            same = (_text_of(part) if part.get("type", "text") == "text" else "") or json.dumps(
-                {k: v for k, v in part.items() if k != "cache_control"}, sort_keys=True)
-            copies[same] = copies.get(same, 0) + 1       # two equal paragraphs in one message are two
-            mark = hashlib.sha256(f"{chat}\0{i}\0{copies[same]}\0{same}".encode("utf-8", "surrogatepass")).hexdigest()
-            if mark in counted:
-                again.add(id(part))
-            counted.add(mark)
-    return frozenset(again)
+            if i < new_from or where == "report" or text.startswith(_NOT_THE_PERSON) or m.get("type") == "agent_message":
+                out[id(part)] = ("again", "")
+                continue
+            if ids.tool:
+                # The same words come as plain text or as a block. A chat sent whole
+                # knows a part by its place; one sent in new parts only (every message
+                # stands first) by the reply it follows; both by its message's own id.
+                same = (text if part.get("type", "text") == "text" else "") or json.dumps(
+                    {k: v for k, v in part.items() if k != "cache_control"}, sort_keys=True)
+                copies[same] = copies.get(same, 0) + 1           # two equal paragraphs in one message are two
+                spots = [f"at {ids.after} {i}"] + ([f"in {ids.prompt}"] if ids.prompt else [])
+                marks = {hashlib.sha256(f"{ids.chat}\0{ids.agent}\0{s}\0{copies[same]}\0{same}".encode(
+                    "utf-8", "surrogatepass")).hexdigest() for s in spots}
+                known = bool(marks & session.counted)
+                session.counted |= marks
+                if known:
+                    out[id(part)] = ("again", "")
+                    continue
+            if helper:
+                fresh.append((id(part), "helper" if got else "again", False))
+                continue
+            if not got and (part.get("type") in _FILE_PARTS or m.get("role") == "system" or text.startswith("<system-reminder>")):
+                where = "file"
+            said = where == "typed" and (
+                text.startswith(turns.MID_TURN) or not beside_results
+                and not (ids.tool == "claude-code" and ids.prompt) and not text.startswith("<"))
+            if said:
+                typed = os.urandom(8).hex()
+            fresh.append((id(part), where, bool(got)))
+    line, before = chats.lines(ids, typed)
+    out.update({k: (where, before if old else line) for k, where, old in fresh})
+    return out, ids, line
 
 
 # Robot-check answers a page puts into its own requests (hCaptcha, reCAPTCHA,
@@ -895,6 +938,8 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
     labels: list[str] = []
     finds: list[list[dict]] = []
     sent: list[list[dict]] = []          # the finds the person just sent (open item 50)
+    again: list[list[dict]] = []         # the old chat sent again: "duplicates hidden again" (open item 53)
+    line, ids = "", None                 # the message this request belongs to (turns.py)
     said_in: dict[str, str | None] = {}  # a website's typed text -> the field it was first in
     obj_system = obj.get("system") if isinstance(obj, dict) else None
 
@@ -974,11 +1019,20 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
                 r, masked = r2, r2.masked[len(head):]   # never edit r2: the engine caches it
         labels.extend(r.labels)
         # A website may carry the typed message in two fields (Perplexity, Poe): one message.
-        count = not _resent.get() and (person is None or not _in_person_text.get() or said_in.setdefault(s, key) == key)
+        where, its_line = _origin.get()
+        count = where not in ("again", "web") and (
+            person is None or not _in_person_text.get() or said_in.setdefault(s, key) == key)
         if r.finds:
             finds.append(r.finds)
+            fps = {x for f in r.finds for x in f.get("fp") or ()}
             if count:
-                sent.append(r.finds)
+                sent.append([{**f, "from": where, **({"msg": its_line} if its_line and its_line != line else {})} for f in r.finds])
+                session.web_only -= fps
+                session.not_web |= fps
+            elif where == "web":
+                session.web_only |= fps - session.not_web
+            elif where == "again":       # a page's own details, repeated by the AI, are no duplicates of yours
+                again.append([f for f in r.finds if not f.get("fp") or set(f["fp"]) - session.web_only])
         for k, n in r.counts.items():
             c[k] = c.get(k, 0) + n
         if r.secrets:
@@ -1035,17 +1089,17 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
         obj = {**obj, "metadata": {**obj["metadata"], "user_id": None}}
     # How much text the request holds decides which smart model reads it
     # (smart.request: a long agent request gets the compact model alone).
-    again: frozenset[int] = frozenset()
+    origins: dict[int, tuple[str, str]] = {}
     if _is_api_request(whole):
         inner = obj["request"] if _code_assist(whole) else obj
-        turns = next((inner[k] for k in ("messages", "input", "contents") if isinstance(inner.get(k), list)), [])
+        msgs = next((inner[k] for k in ("messages", "input", "contents") if isinstance(inner.get(k), list)), [])
         try:
-            again = _resent_parts(whole, [unsure.get(i, m) for i, m in enumerate(turns)], session)
+            origins, ids, line = _origins(whole, [unsure.get(i, m) for i, m in enumerate(msgs)], session)
         except Exception:            # an odd request: count all of it; the count never stops the masking
             pass
     size = [0]
     _walk(obj, lambda t, _k, _i: size.__setitem__(0, size[0] + len(t)) or t)
-    ids_tok = _resent_ids.set(again)
+    ids_tok = _origin_ids.set(origins)
     try:
         with smart_models.request(size[0]):
             masked = _walk(obj, fn, media=media, person=person)
@@ -1056,7 +1110,7 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
         with smart_models.rules_only():
             unsure_masked = {i: _walk(m, fn, media=media) for i, m in unsure.items()}
     finally:
-        _resent_ids.reset(ids_tok)
+        _origin_ids.reset(ids_tok)
     if site_tools is not None:
         masked["tools"] = site_tools
     for i in spared:
@@ -1076,6 +1130,9 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
     if finds:
         counts["_finds"] = receipts.merge_finds(*finds)  # type: ignore[assignment]
         counts["_sent"] = receipts.merge_finds(*sent)  # type: ignore[assignment]
+        counts["_again"] = receipts.merge_finds(*again)  # type: ignore[assignment]
+    if ids is not None:
+        counts["_turn"] = (ids, line)  # type: ignore[assignment]
     return masked, counts, sorted(set(labels))
 
 

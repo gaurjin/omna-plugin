@@ -2,6 +2,7 @@ import copy
 
 import pytest
 
+from omna_plugin import receipts
 from omna_plugin.body import mask_body, restore_body
 from omna_plugin.engine import MaskingSession, TOKEN_RE
 
@@ -88,7 +89,8 @@ def test_openai_request_masked(session):
     # Reserved keys (leading underscore) are popped off by the receipt writer;
     # `_layer_*` records which detection layer found each catch.
     finds = counts.pop("_finds")
-    assert counts.pop("_sent") == finds
+    assert receipts.merge_finds([{k: v for k, v in f.items() if k != "from"} for f in counts.pop("_sent")]) == finds
+    assert counts.pop("_again") == [] and counts.pop("_turn")     # nothing sent before; which message it is for
     assert counts == {"EMAIL": 2, "_pii": 2, "_layer_L1": 2}
     # The masking engine's L6 events, grouped (#184): the same email twice is
     # one group of two with ONE keyed fingerprint, never the value.

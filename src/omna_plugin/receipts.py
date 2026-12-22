@@ -159,20 +159,27 @@ def merge_finds(*lists: list[dict]) -> list[dict]:
     groups: dict[tuple, dict] = {}
     for items in lists:
         for f in items:
-            k = tuple(f[x] for x in _FIND_KEYS)
+            k = (*(f[x] for x in _FIND_KEYS), f.get("from", ""), f.get("msg", ""))
             g = groups.setdefault(k, {"n": 0, "fp": set()})
             g["n"] += int(f["n"])
             g["fp"].update(f.get("fp") or ())
-    return [dict(zip(_FIND_KEYS, k), n=g["n"], fp=sorted(g["fp"])) for k, g in sorted(groups.items())]
+    return [{**dict(zip(_FIND_KEYS, k), n=g["n"], fp=sorted(g["fp"])), **_where(*k[-2:])} for k, g in sorted(groups.items())]
 
 
-def sent_of(finds: list[dict]) -> list[dict]:
-    """A record's ``sent``: how many copies the person sent, per kind and layer."""
+def _where(source: str, msg: str) -> dict:
+    return {**({"from": source} if source else {}), **({"msg": msg} if msg else {})}
+
+
+def sent_of(finds: list[dict], source: str = "typed") -> list[dict]:
+    """A record's ``sent``: how many copies the person sent, per kind and layer,
+    and where they came from ("typed", "file", "helper", "Gmail" …; ``source``
+    when the find does not say). ``msg``: the message it belongs to, when that
+    is not the record's own (a message typed while the agent works)."""
     n: dict[tuple, int] = {}
     for f in finds:
-        k = (f["entity"], f["layer"])
+        k = (f["entity"], f["layer"], f.get("from") or source, f.get("msg", ""))
         n[k] = n.get(k, 0) + int(f["n"])
-    return [{"entity": e, "layer": layer, "n": v} for (e, layer), v in sorted(n.items())]
+    return [{"entity": e, "layer": layer, "n": v, **_where(src, msg)} for (e, layer, src, msg), v in sorted(n.items())]
 
 
 def sent_in(rec: dict) -> list[dict] | None:
