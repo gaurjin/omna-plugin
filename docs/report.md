@@ -441,6 +441,7 @@ omna: counts-only export written to machine.json
   "dept": "Support",
   "device_id": "03c70e12268e7d7f",
   "generated": "2026-12-10 16:14 UTC",
+  "generated_at": "2026-12-10T16:14:08.123456Z",
   "format": "omna-share-1"
 }
 ```
@@ -449,7 +450,7 @@ omna: counts-only export written to machine.json
 
 | Group | Keys | Meaning |
 |---|---|---|
-| Window | `period_days`, `since`, `generated`, `engine`, `format` | Which days, which engine and which export format. |
+| Window | `period_days`, `since`, `generated`, `generated_at`, `engine`, `format` | Which days, exact UTC export instant, which engine and which export format. |
 | Volume | `requests`, `requests_ok`, `requests_refused`, `requests_failed`, `requests_with_catch` | How many requests, how many succeeded or failed, how many had a catch. |
 | Gaps | `requests_not_masked`, `not_masked` | What Omna could not read, by kind (not by file name). |
 | Protection | `protection_off_times`, `protection_off_seconds`, `by_masking` | Pauses/stops and whether smart or fast masking ran. |
@@ -474,9 +475,11 @@ The export deliberately omits everything that is not in that allowlist. It has:
 
 Suppose Support sends an updated file after you already collected the first one. Which
 total should you use? For each nonempty `device_id`, Omna keeps the export with the latest
-`generated` timestamp. The newer file replaces the older one in full. If the timestamps
-match, the last file listed for that device wins. Use the same reporting period and time
-zone across machines so the totals and timestamps are comparable.
+generation instant (`generated_at`, falling back to `generated` for older exports). The newer
+file replaces the older one in full. Identical duplicate exports are dropped automatically; if
+two differing exports for the same device share an identical timestamp, `--merge` fails with an
+ambiguity error instead of guessing from file order. Use the same reporting period across
+machines so the totals are comparable.
 
 Try these shortened, invented exports in an empty directory. For a real collection, use
 `omna report --export FILE` on each machine. A local `omna report --json` report can include
