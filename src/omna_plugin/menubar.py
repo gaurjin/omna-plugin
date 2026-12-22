@@ -597,6 +597,11 @@ def run(port: int = config.DEFAULT_PORT) -> int:
     from . import menuview
 
     stop_other_menu_bars()          # #35: the newest menu bar wins
+    st = pause.state()
+    if st and st["by"] != "menubar":
+        # Item 49: opening Omna undoes Quit / `omna stop`, as the Quit box says. In the background: the icon shows at once.
+        subprocess.Popen(config.self_command() + ["start", "-d", "--port", str(port)],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if sys.platform == "darwin" and os.environ.get("OMNA_OLD_MENU") != "1":
         # The new menu bar: a native popover (owner decision 22, 2026-12-07).
         from . import menubar_mac
