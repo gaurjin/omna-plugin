@@ -479,7 +479,8 @@ generation instant (`generated_at`, falling back to `generated` for older export
 file replaces the older one in full. Identical duplicate exports are dropped automatically; if
 two differing exports for the same device share an identical timestamp, `--merge` fails with an
 ambiguity error instead of guessing from file order. Use the same reporting period across
-machines so the totals are comparable.
+machines so the totals are comparable. Exports made before Omna 1.21 also counted what an AI
+tool sent again by itself, so make new exports on every machine after updating.
 
 Try these shortened, invented exports in an empty directory. For a real collection, use
 `omna report --export FILE` on each machine. A local `omna report --json` report can include

@@ -243,3 +243,16 @@ def test_the_same_message_as_plain_text_is_the_same_message(pipe):
     send(pipe, claude_code(user(f"to {EMAIL}")))
     send(pipe, claude_code({"role": "user", "content": f"to {EMAIL}"}))
     assert everywhere() == 1
+
+
+@pytest.mark.parametrize("odd", [["x"], {"a": 1}, 7, None])
+@pytest.mark.parametrize("field", ["id", "name", "tool_use_id", "type", "role"])
+def test_counting_never_stops_the_hiding(pipe, field, odd):
+    """A malformed tool id made the count crash, and the request went out
+    unhidden (fresh review 2026-12-22)."""
+    call = {"type": "tool_use", "id": "t1", "name": "Agent", "input": {}}
+    result = {"type": "tool_result", "tool_use_id": "t1", "content": f"mail {EMAIL}"}
+    turns = [user("go"), {"role": "assistant", "content": [call]}, {"role": "user", "content": [result]}]
+    (call if field in ("id", "name") else turns[2] if field == "role" else result)[field] = odd
+    out = pipe.mask_bytes(json.dumps(claude_code(*turns)).encode(), "application/json")
+    assert out.refused is None and EMAIL.encode() not in out.body

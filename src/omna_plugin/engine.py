@@ -1643,8 +1643,8 @@ _ID_KINDS = frozenset("SSN NATIONAL_ID PASSPORT DRIVER_LICENSE TAX_ID GOV_ID BAN
 
 
 def _email_without_at(text: str, a: int, b: int, entity) -> bool:
-    """An email always has an @ — whichever layer caught it ("exam", L1, owner's Mappings page 2026-12-15)."""
-    return entity == "EMAIL" and "@" not in text[a:b] and "＠" not in text[a:b]
+    """An email always has an @ ("%40" in a link) — whichever layer caught it ("exam", L1, owner's Mappings page 2026-12-15)."""
+    return entity == "EMAIL" and not any(at in text[a:b] for at in ("@", "＠", "%40"))
 
 
 def _union(a: dict, b: dict) -> dict:
@@ -1856,6 +1856,10 @@ _HOSTING_SITES = frozenset("wordpress wixsite wix blogspot vercel netlify pages 
 # A path word after which the link opens something private ("acme.com/reset/<code>").
 _SECRET_PATHS = frozenset("reset token tokens invite invites invitation verify confirm activate magic magic-link auth "
                           "password unsubscribe secret secrets api-key apikey".split())
+# The same as a word in a longer path part ("reset_password", "accept-invite"):
+# such a part is often just a page, so what follows must look like a code.
+_SECRET_WORDS = frozenset("hooks webhook webhooks key keys token tokens invite invites invitation reset verify "
+                          "verification confirm activate magic password secret secrets".split())
 _ROUTE_WORDS = frozenset("callback login logout signin signup new overview docs help settings success error "
                          "password email index".split())
 _SECRET_QUERY = re.compile(r"(?i)[?&#;](?:[a-z_-]*(?:token|key|secret|pass|pwd|auth|code|sig|session|email|mail)[a-z_-]*)=")
@@ -1880,6 +1884,11 @@ def _key_shaped(seg: str) -> bool:
     return flips >= 4 and up * 3 >= up + low
 
 
+def _code_in(part: str) -> bool:
+    """A path part that holds a code: a key-shaped piece, or a long hex id."""
+    return any(map(_key_shaped, re.split(r"[-_.~]", part))) or bool(re.fullmatch(r"[0-9a-fA-F-]{20,}", part))
+
+
 def _public_page(text: str, a: int, b: int, entity) -> bool:
     if entity not in _PATH_KINDS:
         return False
@@ -1893,7 +1902,7 @@ def _public_page(text: str, a: int, b: int, entity) -> bool:
     labels = [label.lower() for label in m.group("host").split(".")]
     # "https://x.com/*" (a match pattern, overnight QA 2026-12-13): a path part
     # with no letter or digit names no one.
-    path = [seg for seg in m.group("path").split("/") if any(c.isalnum() for c in seg)]
+    path = [seg for seg in unquote(m.group("path")).split("/") if any(c.isalnum() for c in seg)]
     clear = (m.group("scheme") or "").lower().startswith("http") or m.group("www") or labels[-1] in _COMMON_ENDINGS
     # A name needs a clear link: "Maria.Lopez/HR" and "//john.smith" are people.
     if not clear and (not path or entity not in ("PERSONAL_URL", "URL")):
@@ -1901,7 +1910,7 @@ def _public_page(text: str, a: int, b: int, entity) -> bool:
     after = next((path[i + 1:] for i, seg in enumerate(path) if seg.lower() in _SECRET_PATHS), [])
     if any(seg.lower() not in _ROUTE_WORDS for seg in after):        # a code, not a page ("/auth/callback")
         return False
-    if any(x.lower() in ("hooks", "webhook", "webhooks") and any(map(_key_shaped, path[i + 1:])) for i, x in enumerate(path)):
+    if any(_SECRET_WORDS & set(re.split("[-_]", x.lower())) and any(map(_code_in, path[i + 1:])) for i, x in enumerate(path)):
         return False
     if _SECRET_QUERY.search(unquote(text[wa:wb][m.end("host"):])):          # also "%3Ftoken%3D"
         return False

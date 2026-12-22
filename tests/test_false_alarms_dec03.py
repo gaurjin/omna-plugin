@@ -7,6 +7,7 @@ false alarm has a twin that must STAY masked, so the filters stay narrow.
 
 from __future__ import annotations
 
+import omna_pii_mask
 import pytest
 
 from omna_plugin import ext_l3
@@ -133,6 +134,45 @@ def test_51_a_private_value_in_any_link_stays_masked(tmp_path, monkeypatch, site
         assert value not in MaskingSession().mask_text(text).masked
     for entity in ("PERSONAL_URL", "PERSON", "DIGITAL_ID"):
         assert value not in _catches(monkeypatch, text, [(site + value, entity)]), entity
+
+
+CODE = "Qx7Zk2Wv9" + "RtYuIoP4s"
+CODED = [f"https://acme.com/{p}/{CODE}" for p in ("key", "keys", "reset_password", "verify-email", "magic_link", "accept-invite")] + [
+    "https://acme.com/password-reset/1b922a93-fabc-4d80-b50c-4acdf5333d7d", "https://join.slack.com/t/acme/shared_invite/zt-1a2b3c4d5-" + CODE]
+
+
+@pytest.mark.parametrize("link", CODED)
+def test_51_a_code_after_a_secret_word_stays_masked(tmp_path, monkeypatch, link):
+    """Security review 2026-12-22: 1.20 hid these with smart masking."""
+    _home(tmp_path, monkeypatch)
+    assert link.rsplit("/", 1)[1] not in _catches(monkeypatch, f"open {link} now", [(link, "PERSONAL_URL")])
+
+
+@pytest.mark.parametrize("link", [
+    "https://acme.com/blog/reset-password/faq", "https://acme.com/invite-friends/how-to-do-it-in-2024", "https://docs.acme.com/api-keys-guide/getting-started",
+    "https://acme.com/key-features/overview-2026", "https://acme.com/docs/verify-email/step-2",
+    "https://docs.google.com/document/d/" + CODE + "/edit"])
+def test_51_a_page_about_passwords_is_still_only_a_link(tmp_path, monkeypatch, link):
+    _home(tmp_path, monkeypatch)
+    text = f"see {link} now"
+    assert _catches(monkeypatch, text, [(link, "PERSONAL_URL")]) == text
+
+
+needs_percent_40 = pytest.mark.skipif(not omna_pii_mask.detect("ana.ruiz" + "%40" + "corp-mail.com", model=False),
+                                      reason="needs the masking engine 1.21")
+
+
+@needs_percent_40
+@pytest.mark.parametrize("site", ["github" + ".com/", "x" + ".com/", "linkedin" + ".com/in/", "acme.com/u/", "acme.com/unsub?email="])
+def test_51_an_email_written_with_percent_40_in_a_link_is_hidden(tmp_path, monkeypatch, site):
+    """Security review 2026-12-22: 1.20 hid its name part on profile sites."""
+    _home(tmp_path, monkeypatch)
+    mail = "maria.lopez" + "%40" + "acme-mail.com"
+    text = f"see https://{site}{mail} now"
+    s = MaskingSession()
+    out = s.mask_text(text).masked
+    assert "maria.lopez" not in out and "acme-mail" not in out and s.restore_text(out) == text
+    assert "maria.lopez" not in _catches(monkeypatch, text, [(f"https://{site}{mail}", "PERSONAL_URL")])
 
 
 def test_51_a_link_hidden_before_the_update_is_not_spread():

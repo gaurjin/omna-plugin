@@ -397,7 +397,7 @@ def _child_mode(parent: dict, key: str, mode: str, depth: int = 1) -> str:
 # Issue 16: OpenAI Responses tool calls that carry their own RESULT (what a
 # connector, the code runner or a file search sent back: the person's data).
 # Inside these, everything keeps full masking — not only what the agent wrote.
-_CALLS_WITH_RESULTS = frozenset({"mcp_call", "code_interpreter_call", "file_search_call", "image_generation_call"})
+_CALLS_WITH_RESULTS = ("mcp_call", "code_interpreter_call", "file_search_call", "image_generation_call")   # a tuple: a malformed type (a list) must not crash the masking
 _in_call_results: contextvars.ContextVar[bool] = contextvars.ContextVar("omna_in_call_results", default=False)
 
 
@@ -601,7 +601,7 @@ def _billing_blocks(obj) -> list[int]:
 # outside it (system prompt, tools, connectors, schemas, settings, ids) is
 # the app's and goes as it is.
 _CONVERSATION_KEYS = frozenset({"messages", "input", "contents", "prompt"})
-_APP_ROLES = frozenset({"system", "developer"})
+_APP_ROLES = ("system", "developer")
 _APP_NOTES = (
     "<system-reminder>\nCodebase and user instructions are shown below",
     "<system-reminder>\nAs you answer the user's questions, you can use the following context",
@@ -652,7 +652,7 @@ def _is_app_note(text) -> bool:
 # data. Those turns are checked (fast masking, see mask_body); only a pure
 # tool definition is skipped.
 # A tool definition handed over mid-chat is the app's, like the tool list.
-_APP_BLOCK_TYPES = frozenset({"tool_addition"})
+_APP_BLOCK_TYPES = ("tool_addition",)
 
 
 def _is_api_request(obj) -> bool:
@@ -785,7 +785,7 @@ def _app_parts(obj):
 _HELPER_AGENT = " cc_is_subagent=true;"
 _NOT_THE_PERSON = ("This session is being continued from a previous conversation",       # the summary after /compact
                    "<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]")            # a helper agent's report
-_HELPER_TOOLS = frozenset({"Agent", "Task"})
+_HELPER_TOOLS = ("Agent", "Task")
 
 
 def _claude_code_session(obj) -> str | None:
@@ -1030,7 +1030,10 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
     if _is_api_request(whole):
         inner = obj["request"] if _code_assist(whole) else obj
         turns = next((inner[k] for k in ("messages", "input", "contents") if isinstance(inner.get(k), list)), [])
-        again = _resent_parts(whole, [unsure.get(i, m) for i, m in enumerate(turns)], session)
+        try:
+            again = _resent_parts(whole, [unsure.get(i, m) for i, m in enumerate(turns)], session)
+        except Exception:            # an odd request: count all of it; the count never stops the masking
+            pass
     size = [0]
     _walk(obj, lambda t, _k, _i: size.__setitem__(0, size[0] + len(t)) or t)
     ids_tok = _resent_ids.set(again)
@@ -1071,7 +1074,7 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
 # (finding 2). Anthropic content blocks; OpenAI Responses output items (every
 # "*_call": function_call, custom_tool_call, local_shell_call, mcp_call, …);
 # OpenAI chat's ``tool_calls`` / legacy ``function_call``.
-_TOOL_BLOCK_TYPES = frozenset({"tool_use", "server_tool_use", "mcp_tool_use"})
+_TOOL_BLOCK_TYPES = ("tool_use", "server_tool_use", "mcp_tool_use")
 # Gemini writes a tool call as a part ``{"functionCall": {"name", "args"}}``.
 _TOOL_KEYS = frozenset({"tool_calls", "function_call", "functionCall"})
 
