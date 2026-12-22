@@ -117,6 +117,24 @@ def test_51_something_private_inside_a_link_stays_masked(tmp_path, monkeypatch):
     assert mail not in MaskingSession().mask_text(text).masked
 
 
+_KEY = "aB3dE5gH7jK9" + "mN2pQ4rS"
+INSIDE = [("https://www.linkedin" + ".com/in/", "ana.ruiz" + "@corp-mail.com"), ("https://github" + ".com/", "ana.ruiz" + "@corp-mail.com"),
+          ("https://github" + ".com/", "gh" + "p_" + "R7kQ2mZx9LpW4vTn" + "8YcB3sHd6JfG1aEu5NoK"),
+          ("https://acme.com/hooks/", _KEY), ("https://acme.com/x%3Ftoken%3D", "k7f3q9x2m8w4"),
+          ("https://acme.com/magic-link/", _KEY), ("https://acme.com/api-key/", _KEY), ("https://acme.com/secret/", _KEY)]
+
+
+@pytest.mark.parametrize("site,value", INSIDE, ids=[str(i) for i in range(len(INSIDE))])
+def test_51_a_private_value_in_any_link_stays_masked(tmp_path, monkeypatch, site, value):
+    """Re-review 2026-12-21: engine 1.20's profile-link find swallowed the email in it."""
+    _home(tmp_path, monkeypatch)
+    text = f"see {site}{value} now"
+    if "@" in value or "github" in site:
+        assert value not in MaskingSession().mask_text(text).masked
+    for entity in ("PERSONAL_URL", "PERSON", "DIGITAL_ID"):
+        assert value not in _catches(monkeypatch, text, [(site + value, entity)]), entity
+
+
 def test_51_a_link_hidden_before_the_update_is_not_spread():
     from omna_plugin import shape
     assert not shape._link_or_device("https://www.x" + ".com/janedoe")

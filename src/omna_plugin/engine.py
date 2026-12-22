@@ -44,6 +44,7 @@ import time
 from pathlib import Path
 from collections import OrderedDict
 from dataclasses import dataclass, field
+from urllib.parse import unquote
 
 import omna_pii_mask
 
@@ -1852,8 +1853,8 @@ hubspot huggingface kaggle fiverr upwork dev bit ly tinyurl lnkd rb gl goo
 _HOSTING_SITES = frozenset("wordpress wixsite wix blogspot vercel netlify pages squarespace "
                            "weebly webflow carrd framer substack tumblr glitch replit herokuapp".split())
 # A path word after which the link opens something private ("acme.com/reset/<code>").
-_SECRET_PATHS = frozenset("reset token tokens invite invites invitation verify confirm activate magic auth "
-                          "password unsubscribe".split())
+_SECRET_PATHS = frozenset("reset token tokens invite invites invitation verify confirm activate magic magic-link auth "
+                          "password unsubscribe secret secrets api-key apikey".split())
 _ROUTE_WORDS = frozenset("callback login logout signin signup new overview docs help settings success error "
                          "password email index".split())
 _SECRET_QUERY = re.compile(r"(?i)[?&#;](?:[a-z_-]*(?:token|key|secret|pass|pwd|auth|code|sig|session|email|mail)[a-z_-]*)=")
@@ -1899,10 +1900,15 @@ def _public_page(text: str, a: int, b: int, entity) -> bool:
     after = next((path[i + 1:] for i, seg in enumerate(path) if seg.lower() in _SECRET_PATHS), [])
     if any(seg.lower() not in _ROUTE_WORDS for seg in after):        # a code, not a page ("/auth/callback")
         return False
-    if _SECRET_QUERY.search(text[wa:wb][m.end("path"):]):
+    if any(x.lower() in ("hooks", "webhook", "webhooks") and any(map(_key_shaped, path[i + 1:])) for i, x in enumerate(path)):
         return False
-    # An email or key inside the link. Engines before 1.21 still call a profile link a find of its own.
-    return all(sp["entity"] in ("PERSONAL_URL", "URL") for sp in omna_pii_mask.detect(text[wa:wb], model=False))
+    if _SECRET_QUERY.search(unquote(text[wa:wb][m.end("host"):])):          # also "%3Ftoken%3D"
+        return False
+    # An email or key inside the link. Engines before 1.21 also find the profile link itself, and that
+    # find swallows an email or key in it: so read the link once more behind a plain site name.
+    return not any(sp["entity"] not in ("PERSONAL_URL", "URL")
+                   for link in (text[wa:wb], "https://example.com" + text[wa + m.end("host"):wb])
+                   for sp in omna_pii_mask.detect(link, model=False))
 
 
 # Owner 2026-12-13 (Chrome): the compact model gave ONE link catch that starts
