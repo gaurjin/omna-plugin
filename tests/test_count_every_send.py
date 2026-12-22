@@ -256,3 +256,28 @@ def test_counting_never_stops_the_hiding(pipe, field, odd):
     (call if field in ("id", "name") else turns[2] if field == "role" else result)[field] = odd
     out = pipe.mask_bytes(json.dumps(claude_code(*turns)).encode(), "application/json")
     assert out.refused is None and EMAIL.encode() not in out.body
+
+
+def test_the_same_word_file_sent_three_times_counts_three_times(pipe):
+    """Code review of 1.21: from the second time the file came from a memory that held no finds."""
+    import base64
+
+    import test_office
+
+    data = base64.b64encode(test_office.docx()).decode()
+    got = []
+    for _ in range(3):
+        _, stats = pipe.mask_json({"model": "m", "messages": [{"role": "user", "content": [
+            {"type": "file", "file": {"filename": "a.docx", "file_data": "data:application/octet-stream;base64," + data}}]}]})
+        got.append(len(receipts.sent_of(stats.finds if stats.sent is None else stats.sent)))
+    assert got[0] > 0 and got == [got[0]] * 3
+
+
+@pytest.mark.parametrize("host,route", [
+    ("chatgpt.com", "/backend-api/codex/responses"), ("api.anthropic.com", "/v1/complete"),
+    ("api.anthropic.com", "/v1/chat/completions"), ("api.anthropic.com", "/v1/sessions/s_1/events")])
+def test_a_send_through_the_mac_wide_door_counts(pipe, host, route):
+    """Code review of 1.21: hidden, but Fields masked stayed 0."""
+    send(pipe, {"model": "m", "messages": [{"role": "user", "content": f"write to {EMAIL}"}]},
+         host=host, route=route, door="system")
+    assert receipts.tail(0)[-1]["sent"], route

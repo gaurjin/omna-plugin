@@ -141,6 +141,25 @@ CODED = [f"https://acme.com/{p}/{CODE}" for p in ("key", "keys", "reset_password
     "https://acme.com/password-reset/1b922a93-fabc-4d80-b50c-4acdf5333d7d", "https://join.slack.com/t/acme/shared_invite/zt-1a2b3c4d5-" + CODE]
 
 
+@pytest.mark.parametrize("word", ["login", "otp", "recover", "session", "signup", "join", "resetPassword", "resetpassword"])
+@pytest.mark.parametrize("code", [CODE, "a1b2c3" + "d4e5f6", "A1B2C3" + "D4E5F6", "ab12-" + "cd34-ef56", "839" + "2017"])
+def test_51_every_shape_of_code_stays_masked(tmp_path, monkeypatch, word, code):
+    """Code review of 1.21: shown after these words, hidden in 1.20."""
+    _home(tmp_path, monkeypatch)
+    link = f"https://acme.com/{word}/{code}"
+    assert code not in _catches(monkeypatch, f"open {link} now", [(link, "PERSONAL_URL")])
+
+
+@pytest.mark.parametrize("site", ["linkedin.com/in/", "github.com/"])
+def test_51_an_always_mask_word_in_a_link_stays_masked(tmp_path, monkeypatch, site):
+    _home(tmp_path, monkeypatch)
+    session = MaskingSession()
+    session.mask_always("zorbanix", "CLIENT")
+    text = f"see https://{site}zorbanix now"
+    assert "zorbanix" not in session.mask_text(text).masked
+    assert "zorbanix" not in _catches(monkeypatch, text, [(f"https://{site}zorbanix", "PERSONAL_URL")])
+
+
 @pytest.mark.parametrize("link", CODED)
 def test_51_a_code_after_a_secret_word_stays_masked(tmp_path, monkeypatch, link):
     """Security review 2026-12-22: 1.20 hid these with smart masking."""

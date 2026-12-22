@@ -1143,12 +1143,15 @@ def _is_message(r: dict) -> bool:
     # WebSocket (one receipt when it closes, route "websocket"): those are sends.
     # A route of exactly 80 characters was cut by an older door, its end lost
     # (a claude.ai send with real ids): counted as before.
+    if sites.on(host, "chatgpt.com") and route.endswith("/codex/responses"):
+        return True             # Codex signed in with ChatGPT, through the Mac-wide door
     if (s is not None and not s.api and s.sends and r.get("door") != "api" and r.get("status") != 101
             and len(route) != 80):
         return sites.sends(host, route) or sites.form_field(host, route) is not None
     # The Claude app's own calls on the API host (/api/…, privacy checks) are
     # not messages; the conversation goes to /v1/messages.
-    if route and sites.on(host, "api.anthropic.com") and not route.startswith("/v1/messages"):
+    if route and sites.on(host, "api.anthropic.com") and not re.match(
+            r"/v1/(?:messages|complete|chat/completions|sessions/[^/]+/events)", route):
         return False
     return not _BACKGROUND.search(route)
 

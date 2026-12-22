@@ -206,11 +206,20 @@ def _office_file(raw: bytes, visit, detect, cache=None, style: str = ""):
     # again (security review 2026-12-13), the same as plain text.
     key = style + "\x00" + ruleset_file.fingerprint() + "\x00" + hashlib.sha256(raw).hexdigest()
     if cache is not None and key in cache:
-        return cache[key]
-    out = office.mask_office(raw, visit)
+        done, texts = cache[key]
+        for t in texts:
+            visit(t)            # sent again = counted again (open item 50); the engine remembers the answers
+        return done
+    texts: list[str] = []
+
+    def noted(t: str) -> str:
+        texts.append(t)
+        return visit(t)
+
+    out = office.mask_office(raw, noted)
     done = (raw, [doc]) if out is None else (out, office.not_read(out, detect))
     if cache is not None:
-        cache[key] = done
+        cache[key] = (done, texts)
         if len(cache) > 32:
             cache.popitem(last=False)
     return done
