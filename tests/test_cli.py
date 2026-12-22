@@ -669,6 +669,58 @@ def test_report_export_then_merge_roundtrip(tmp_path, capsys):
     assert "engineering" in out and "sales" in out and "2 machines" in out
 
 
+def test_report_export_contains_counts_only(tmp_path, monkeypatch):
+    """#21: the file shared with an admin must contain only safe report fields."""
+    import json
+    from omna_plugin import receipts, report
+
+    private_home = tmp_path / "fictional-user" / ".omna"
+    monkeypatch.setenv("OMNA_HOME", str(private_home))
+    email = "demo@example.invalid"
+    secret = "fake-secret-for-export-test"
+    private_fields = {
+        "app": "Example Editor",
+        "upstream": "ai.example.invalid",
+        "username": "fictional-user",
+        "file_path": "/Users/fictional-user/private-demo.txt",
+        "prompt": f"Summarize the fictional memo for {email} with key {secret}",
+    }
+    tokens = ["EMAIL_1", "SECRET_AWS_KEY_1"]
+    # Include invented private fields in a synthetic receipt to guard against
+    # accidentally exporting raw receipts or additional report data in future.
+    receipts.append({
+        "route": "/v1/messages", "status": 200, "door": "api",
+        "masked": {"EMAIL": 1, "AWS_KEY": 1}, "pii": 1, "secrets": 1,
+        "tokens": tokens, **private_fields,
+    })
+    assert receipts.tail(1)[0]["prompt"] == private_fields["prompt"]
+    local_report = report.build()
+    assert local_report["home"] == str(private_home)
+    assert local_report["by_app"] == {private_fields["app"]: 1}
+
+    assert main(["enroll", "--org", "Example Org", "--dept", "engineering"]) == 0
+    export = tmp_path / "share.json"
+    assert main(["report", "--export", str(export)]) == 0
+    exported_text = export.read_text(encoding="utf-8")
+    payload = json.loads(exported_text)
+
+    # The shared format permits aggregate counts and the documented metadata.
+    assert set(payload) == {
+        "period_days", "since", "engine", "generated", "format", "org", "dept", "device_id",
+        "requests", "requests_ok", "requests_refused", "requests_failed", "requests_with_catch",
+        "requests_not_masked", "not_masked", "protection_off_times", "protection_off_seconds",
+        "by_masking", "sessions", "secrets_caught", "pii_caught", "distinct_secrets", "distinct_pii",
+        "avg_mask_ms", "avg_ms", "by_kind", "by_day", "by_door", "bypassed",
+    }
+    assert payload["format"] == "omna-share-1"
+    assert payload["org"] == "Example Org" and payload["dept"] == "engineering"
+    assert payload["requests"] == payload["requests_ok"] == payload["requests_with_catch"] == 1
+    assert payload["secrets_caught"] == payload["pii_caught"] == 1
+    assert payload["by_kind"] == {"EMAIL": 1, "AWS_KEY": 1}
+    for value in (*private_fields.values(), str(private_home), email, secret, *tokens):
+        assert value not in exported_text, f"Private fixture value leaked into the export: {value!r}"
+
+
 def test_report_export_warns_when_the_machine_is_not_enrolled(tmp_path, capsys):
     main(["report", "--export", str(tmp_path / "x.json")])
     _, err = capsys.readouterr()
