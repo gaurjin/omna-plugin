@@ -230,6 +230,17 @@ def test_merge_still_reads_older_exports_from_every_time_zone():
         assert report.merge([later, earlier])["company"]["requests"] == 6, zone
 
 
+def test_merge_an_export_made_after_the_update_beats_the_one_made_before_it():
+    """The older export only names the Mac's zone (AEDT, or CST in China), the newer one has the exact instant."""
+    for zone, exact in (("AEDT", "05:00"), ("CST", "08:00"), ("EST", "21:00")):
+        before = _share(device="d1", generated=f"2026-12-10 15:00 {zone}", requests=3)
+        after = _share(device="d1", generated=f"2026-12-10 16:00 {zone}", generated_at=f"2026-12-10T{exact}:00.000000Z", requests=6)
+        for files in ([before, after], [after, before]):
+            assert report.merge(files)["company"]["requests"] == 6, zone
+        same_minute = _share(device="d1", generated=f"2026-12-10 16:00 {zone}", requests=5)
+        assert report.merge([same_minute, after])["company"]["requests"] == 6, zone
+
+
 def test_merge_deduplicates_identical_legacy_exports_and_rejects_ambiguous_ones():
     copy_a = _share(device="d1", generated="2026-12-18 10:10 UTC", requests=5)
     copy_b = _share(device="d1", generated="2026-12-18 10:10 UTC", requests=5)

@@ -639,7 +639,8 @@ def _parse_share_ts(share: dict) -> datetime:
     if tz_part[0] in "+-":
         tz = datetime.strptime(tz_part.replace(":", ""), "%z").tzinfo
         return base.replace(tzinfo=tz).astimezone(timezone.utc)
-    # A zone not in the list reads as UTC: only exports of one device are compared, and they share its zone.
+    # A zone not in the list reads as UTC: only exports of one device are compared, and they share its zone
+    # (merge() compares an old and a new export by the Mac's own clock).
     offset = _LEGACY_TZ_OFFSETS.get(tz_part.upper(), timedelta(0))
     return base.replace(tzinfo=timezone(offset)).astimezone(timezone.utc)
 
@@ -684,13 +685,18 @@ def merge(shares: list[dict]) -> dict:
 
     latest: list[dict] = []
     for did, entries in by_device.items():
+        if len({bool(s.get("generated_at")) for _, s in entries}) == 2:
+            # Made before and after an update to 1.21: an older export's zone may be misread, so
+            # compare the Mac's own clock (both have it), then the exact instant.
+            no_instant = datetime.min.replace(tzinfo=timezone.utc)
+            entries = [((str(s.get("generated") or "")[:16], ts if s.get("generated_at") else no_instant), s) for ts, s in entries]
         max_ts = max(ts for ts, _ in entries)
         at_max = [s for ts, s in entries if ts == max_ts]
         unique: dict[str, dict] = {}
         for s in at_max:
             unique.setdefault(_canonical_share(s), s)
         if len(unique) > 1:
-            label = at_max[0].get("generated_at") or at_max[0].get("generated") or max_ts.isoformat()
+            label = at_max[0].get("generated_at") or at_max[0].get("generated") or "an unknown time"
             raise ValueError(
                 f"ambiguous exports for device {did!r} at {label!r}: "
                 "multiple differing reports share the same generation timestamp"
