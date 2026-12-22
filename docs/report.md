@@ -95,7 +95,8 @@ and showing up to N whole days in `by day`. A request older than that is not in 
 If you need older proof, ask for a longer window. The receipts themselves stay on this computer
 until you remove them. To shrink the live file on macOS, `omna log --archive YYYY-MM-DD` moves receipts older
 than that local date into `receipts-<date>.jsonl` beside the live file and saves the chain anchor, so
-the live chain still verifies; you can keep the archive or delete it. Archiving is macOS only, because
+the live chain still verifies; you can keep the archive or delete it.
+The report counts only the live file, so archived receipts are no longer in it. Archiving is macOS only, because
 the anchor is kept in the Keychain.
 
 ## Step 3 — Read each section

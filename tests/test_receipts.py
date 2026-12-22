@@ -593,6 +593,7 @@ def test_archive_moves_old_receipts_and_keeps_live_chain(home, receipt_keychain,
     assert main(["log", "--archive", "2026-12-10"]) == 0
     out, _ = capsys.readouterr()
     assert "2 receipts" in out and str(archive) in out
+    assert "`omna report` no longer counts them" in out
 
     # The moved lines are byte-for-byte what was on disk (sealed lines are
     # never decrypted and resealed), and permissions stay owner-only.

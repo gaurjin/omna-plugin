@@ -1406,6 +1406,7 @@ def cmd_log(a) -> int:
             print(f"no receipts older than {archive.isoformat()}")
         else:
             print(f"archived {count} {'receipt' if count == 1 else 'receipts'} to {where}")
+            print("`omna report` no longer counts them; `omna log --since` still finds them")
         return 0
     if since is not None and until is not None and since > until:
         print(f"omna: --since {since.isoformat()} is after --until {until.isoformat()}; "
