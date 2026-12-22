@@ -74,6 +74,7 @@ class StreamRestorer:
         self._buf = b""
         self._text: dict[str, TextRestorer] = {}  # key -> holdback (per content block / choice)
         self._gemini_wrap = False   # Code Assist's events carry Gemini's under "response"
+        self._o_meta: dict = {}     # cached OpenAI Chat envelope metadata (id, object, created, model)
 
     def _hb(self, key: str, json_escape: bool, tool: bool = False) -> TextRestorer:
         hb = self._text.get(key)
@@ -98,6 +99,9 @@ class StreamRestorer:
     def flush(self) -> bytes:
         """End of stream: release anything held back and any partial frame."""
         out = []
+        o_tail = self._flush_openai_pending()
+        if o_tail:
+            out.append(o_tail)
         for key, hb in self._text.items():
             rest = hb.flush()
             if rest:
@@ -106,6 +110,34 @@ class StreamRestorer:
         if self._buf:
             out.append(self._buf)
             self._buf = b""
+        return b"".join(out)
+
+    @staticmethod
+    def _parse_idx(raw: str) -> int | str:
+        return int(raw) if raw.isdigit() else raw
+
+    @classmethod
+    def _idx_sort_key(cls, raw: str) -> tuple[int, int | str]:
+        idx = cls._parse_idx(raw)
+        return (0, idx) if isinstance(idx, int) else (1, idx)
+
+    def _flush_openai_pending(self) -> bytes:
+        """Release held-back OpenAI Chat text and tool-call buffers deterministically."""
+        keys = [k for k in self._text if k.startswith(("o:text:", "o:args:"))]
+        if not keys:
+            return b""
+
+        def _order(k: str):
+            if k.startswith("o:text:"):
+                return (self._idx_sort_key(k[len("o:text:"):]), 0, (0, 0))
+            _, _, ci_raw, tc_raw = k.split(":", 3)
+            return (self._idx_sort_key(ci_raw), 1, self._idx_sort_key(tc_raw))
+
+        out = []
+        for key in sorted(keys, key=_order):
+            rest = self._text.pop(key).flush()
+            if rest:
+                out.append(self._synth(key, rest))
         return b"".join(out)
 
     # ------------------------------------------------------------------ frames
@@ -117,6 +149,8 @@ class StreamRestorer:
         if not data_idx:
             return frame
         raw = b"\n".join(lines[i][5:].strip() for i in data_idx)
+        if raw == b"[DONE]":
+            return self._flush_openai_pending() + frame
         try:
             evt = json.loads(raw)
         except ValueError:
@@ -165,28 +199,62 @@ class StreamRestorer:
             return self._restore_gemini(g)
         # ---- OpenAI chat completions
         if "choices" in evt and isinstance(evt["choices"], list):
+            for mk in ("id", "object", "created", "model"):
+                if evt.get(mk) is not None:
+                    self._o_meta[mk] = evt[mk]
             changed = False
             for ch in evt["choices"]:
-                d = ch.get("delta") if isinstance(ch, dict) else None
-                if not isinstance(d, dict):
+                if not isinstance(ch, dict):
                     continue
+                d = ch.get("delta")
                 ci = str(ch.get("index", 0))
-                if isinstance(d.get("content"), str):
-                    d["content"] = self._hb("o:text:" + ci, False).feed(d["content"])
-                    changed = True
-                for tc in d.get("tool_calls") or []:
-                    fn = tc.get("function") if isinstance(tc, dict) else None
-                    if isinstance(fn, dict) and isinstance(fn.get("arguments"), str):
-                        fn["arguments"] = self._hb(f"o:args:{ci}:{tc.get('index', 0)}", True, tool=True).feed(fn["arguments"])
+                if isinstance(d, dict):
+                    if isinstance(d.get("content"), str):
+                        d["content"] = self._hb("o:text:" + ci, False).feed(d["content"])
                         changed = True
+                    for tc in d.get("tool_calls") or []:
+                        fn = tc.get("function") if isinstance(tc, dict) else None
+                        if isinstance(fn, dict) and isinstance(fn.get("arguments"), str):
+                            fn["arguments"] = self._hb(f"o:args:{ci}:{tc.get('index', 0)}", True, tool=True).feed(fn["arguments"])
+                            changed = True
                 if ch.get("finish_reason"):
-                    for key in list(self._text):
-                        if key.startswith(f"o:text:{ci}") or key.startswith(f"o:args:{ci}:"):
-                            rest = self._text.pop(key).flush()
-                            if rest:
-                                if key.startswith("o:text"):
-                                    d["content"] = (d.get("content") or "") + rest
-                                changed = True
+                    text_key = f"o:text:{ci}"
+                    hb = self._text.pop(text_key, None)
+                    if hb:
+                        rest = hb.flush()
+                        if rest:
+                            if not isinstance(d, dict):
+                                d = ch["delta"] = {}
+                            d["content"] = (d.get("content") or "") + rest
+                            changed = True
+                    arg_prefix = f"o:args:{ci}:"
+                    arg_keys = sorted(
+                        (k for k in self._text if k.startswith(arg_prefix)),
+                        key=lambda k: self._idx_sort_key(k[len(arg_prefix):]),
+                    )
+                    for key in arg_keys:
+                        rest = self._text.pop(key).flush()
+                        if not rest:
+                            continue
+                        tc_idx_raw = key[len(arg_prefix):]
+                        tc_idx = self._parse_idx(tc_idx_raw)
+                        if not isinstance(d, dict):
+                            d = ch["delta"] = {}
+                        tcs = d.get("tool_calls")
+                        if not isinstance(tcs, list):
+                            tcs = d["tool_calls"] = []
+                        target = next(
+                            (tc for tc in tcs if isinstance(tc, dict) and str(tc.get("index", 0)) == tc_idx_raw),
+                            None,
+                        )
+                        if target is None:
+                            tcs.append({"index": tc_idx, "function": {"arguments": rest}})
+                        else:
+                            fn = target.get("function")
+                            if not isinstance(fn, dict):
+                                fn = target["function"] = {}
+                            fn["arguments"] = (fn.get("arguments") or "") + rest
+                        changed = True
             return changed
         # ---- OpenAI Responses API
         if isinstance(t, str) and t.endswith(".delta") and isinstance(evt.get("delta"), str):
@@ -283,7 +351,19 @@ class StreamRestorer:
             evt = {"type": "content_block_delta", "index": int(key.rsplit(":", 1)[1]), "delta": {"type": "input_json_delta", "partial_json": text}}
             return b"event: content_block_delta\ndata: " + json.dumps(evt, ensure_ascii=False).encode() + b"\n\n"
         if key.startswith("o:text:"):
-            evt = {"choices": [{"index": int(key.rsplit(":", 1)[1]), "delta": {"content": text}}]}
+            ci = self._parse_idx(key[len("o:text:"):])
+            evt = {**self._o_meta, "choices": [{"index": ci, "delta": {"content": text}, "finish_reason": None}]}
+            return b"data: " + json.dumps(evt, ensure_ascii=False).encode() + b"\n\n"
+        if key.startswith("o:args:"):
+            _, _, ci_raw, tc_raw = key.split(":", 3)
+            evt = {
+                **self._o_meta,
+                "choices": [{
+                    "index": self._parse_idx(ci_raw),
+                    "delta": {"tool_calls": [{"index": self._parse_idx(tc_raw), "function": {"arguments": text}}]},
+                    "finish_reason": None,
+                }],
+            }
             return b"data: " + json.dumps(evt, ensure_ascii=False).encode() + b"\n\n"
         if key.startswith("g:"):
             part = {"text": text, **({"thought": True} if key.startswith("g:thought:") else {})}

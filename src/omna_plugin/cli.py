@@ -791,7 +791,7 @@ CATEGORIES = {
     "PERSON": "names", "EMAIL": "email addresses", "PHONE": "phone numbers",
     "ADDRESS": "home and street addresses, PIN/ZIP codes", "GOV_ID": "government IDs (SSN, Aadhaar, PAN, passport, licence, plates)",
     "FINANCIAL": "card, bank account, IBAN and UPI numbers", "HEALTH": "health IDs and codes",
-    "EMPLOYMENT": "employee IDs, salaries", "DIGITAL": "IP and MAC addresses, device IDs, profile links",
+    "EMPLOYMENT": "employee IDs, salaries", "DIGITAL": "IP and MAC addresses, device IDs",
     "BIRTH": "dates of birth",
 }
 ALIASES = {"NAME": "PERSON", "NAMES": "PERSON", "PEOPLE": "PERSON", "EMAILS": "EMAIL", "PHONES": "PHONE",
@@ -1004,10 +1004,9 @@ def _system_door_on() -> None:
 
 
 def _private_details_today(todays: list[dict]) -> int:
-    """Each private detail once (#41) — the same count as the dashboard and the
+    """Every copy the person sent (#41, open item 50) — the same count as the dashboard and the
     daily count: receipts.details_once."""
-    # The same count as the menu bar and the exported report (issue 10): each
-    # different detail once, across kinds — report.plain.
+    # The same count as the menu bar and the exported report (issue 10): report.plain.
     from . import report
     return report.plain(todays, (True, 0))["fields_masked"]
 

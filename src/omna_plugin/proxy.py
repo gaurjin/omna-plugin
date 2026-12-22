@@ -514,6 +514,7 @@ def create_app(
             "v": receipts.FORMAT, "product": "chrome", "engine": engine, "kind": kind,
             "door": "chrome", "route": kind, "host": site, "upstream": site, "status": 200,
             "finds": finds, **receipts.totals_of(finds),
+            "sent": receipts.sent_of(finds),     # Omna for Chrome records a message when it is sent (open item 50)
         }
         if unlisted:
             # Found by the Mac app, which reports a count but no L6 list.

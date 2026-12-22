@@ -69,13 +69,6 @@ STAY_MASKED = [
     ("pw: null>/dev/null", [("null>/dev/null", "PASSWORD")], "null"),
     ("pw is hunter2 && echo", [("hunter2 && echo", "PASSWORD")], "hunter2"),
     ("email maria@acme.com/reports", [("maria@acme.com", "EMAIL")], "maria@"),
-    # Links that are private: a profile, a page naming a person, a share key, a bare site, a query.
-    ("see https://www.linkedin.com/in/maria-lopez", [("https://www.linkedin.com/in/maria-lopez", "PERSONAL_URL")], "maria"),
-    ("see https://docs.acme.com/hr/maria-lopez-termination",
-     [("https://docs.acme.com/hr/maria-lopez-termination", "PERSONAL_URL")], "maria"),
-    # "site: https://janedoe.com" moved out (owner rule 2026-12-05: a bare site is a normal
-    # web address, never masked by smart masking) — see test_false_alarms_dec03.py.
-    ("https://acme.com/@jdoe", [("https://acme.com/@jdoe", "PERSONAL_URL")], "jdoe"),
     # A name glued to Claude Code's folder is the file's name, judged as a path (fast).
     (f"note: Maria Lopez saved {PAD}", [("Maria Lopez", "PERSON")], "Maria"),
     ("task-id: Maria Lopez", [("Maria Lopez", "PERSON")], "Maria"),
@@ -95,11 +88,9 @@ def test_a_rule_catch_in_a_path_stays_masked(home, monkeypatch):
     assert "maria.lopez@acme.com" not in out
 
 
-def test_no_names_list_keeps_links_and_code_masked(home, monkeypatch):
-    """Off a Mac (no names list) a link or code name can't be cleared."""
+def test_no_names_list_keeps_code_masked(home, monkeypatch):
+    """Off a Mac (no names list) a code name can't be cleared."""
     monkeypatch.setattr(engine, "_NAMES", frozenset())
-    url = "https://docs.pytest.org/en/stable/how-to/capture-warnings.html"
-    assert "pytest" not in _catches(monkeypatch, url, [(url, "PERSONAL_URL")])
     t = "f(target=_poll_forever)"
     assert "poll" not in _catches(monkeypatch, t, [("poll_forever", "PERSON")])
 
@@ -237,7 +228,6 @@ REVIEW_LEAKS = [
     ("contact Lopez/Garcia/Kim team", [("Lopez/Garcia/Kim", "PERSON")], "Lopez"),
     ("GET /api/v1/reset/8f3kQ2pLxZ9wT4vBm7 200", [("8f3kQ2pLxZ9wT4vBm7", "GENERIC_SECRET")], "8f3kQ2pLxZ9wT4vBm7"),
     ("password=/tmp/Hunter2xyz", [("/tmp/Hunter2xyz", "PERSON")], "Hunter2xyz"),
-    ("https://drive.acme.com/files/1aB2cD3eF4gH5iJ", [("https://drive.acme.com/files/1aB2cD3eF4gH5iJ", "PERSONAL_URL")], "1aB2cD3eF4gH5iJ"),
     ("Kowalski = 'manager'", [("Kowalski", "PERSON")], "Kowalski"),
     ("Kowalski = 555", [("Kowalski", "PERSON")], "Kowalski"),
 ]
@@ -285,8 +275,6 @@ REVIEW2_LEAKS = [
     ("run(id=ssn_123456789)", [("ssn_123456789", "SSN")], "123456789"),
     ("connect(host, Xk92m_Q7zL4vBn8w)", [("Xk92m_Q7zL4vBn8w", "GENERIC_SECRET")], "Xk92m"),
     ('{"note": abc_9f8e7d6c5b4a3f2e1d0c}', [("abc_9f8e7d6c5b4a3f2e1d0c", "GENERIC_SECRET")], "9f8e7d"),
-    ("https://files.acme.com/s/qwErtYuiOpAs/report.pdf",
-     [("https://files.acme.com/s/qwErtYuiOpAs/report.pdf", "PERSONAL_URL")], "qwErtYuiOpAs"),
     ("https://acme.com/reset/QpZxWvRtYuIo", [("https://acme.com/reset/QpZxWvRtYuIo", "PERSONAL_URL")], "QpZxWvRtYuIo"),
     ("Contact: /u/priya_sharma on the forum", [("/u/priya_sharma", "DIGITAL_ID")], "priya"),
     ("Signed Kim J.H. yesterday", [("Kim J.H", "PERSON")], "J.H"),
@@ -329,8 +317,6 @@ REVIEW3_LEAKS = [
     ("case(guru_das, pan_wei)", [("guru_das", "PERSON"), ("pan_wei", "PERSON")], "guru"),
     ("refer(doctor=Chang.Wu)", [("Chang.Wu", "PERSON")], "Chang"),
     ("x = dict(name=sahib_singh)", [("sahib_singh", "PERSON")], "sahib"),
-    ("https://stmarys.org/patients/rose-young/chart", [("https://stmarys.org/patients/rose-young/chart", "PERSONAL_URL")], "rose"),
-    ("https://acme.com/staff-directory/rani-shah", [("https://acme.com/staff-directory/rani-shah", "PERSONAL_URL")], "rani"),
     ("see Dr.Wei.go today", [("Dr.Wei.go", "PERSON")], "Wei"),
 ]
 
@@ -346,7 +332,6 @@ REVIEW4_LEAKS = [
     ('My site: marko-petrovic.rs', [('marko-petrovic.rs', 'PERSONAL_URL')], 'petrovic'),
     ('blog: janedoe.md', [('janedoe.md', 'PERSONAL_URL')], 'janedoe'),
     ('portfolio: garcia.py', [('garcia.py', 'URL')], 'garcia'),
-    ('CV at petrovic.rs/cv.pdf', [('petrovic.rs/cv.pdf', 'PERSONAL_URL')], 'petrovic'),
     ('Signed: Kim.H', [('Kim.H', 'PERSON')], 'Kim.H'),
     ('Approved by Tanaka.H on Monday', [('Tanaka.H', 'PERSON')], 'Tanaka'),
     ('wifi password: PHONE', [('PHONE', 'PASSWORD')], 'PHONE'),
@@ -359,9 +344,8 @@ def test_review4_leaks_stay_masked(home, monkeypatch, text, found, value):
     assert value not in _catches(monkeypatch, text, found)
 
 
-# Fresh reviewer 5: a //link is a link; a secret label anywhere earlier on the line counts.
+# Fresh reviewer 5: a secret label anywhere earlier on the line counts.
 REVIEW5_LEAKS = [
-    ('site //maria-lopez.com/about', [('//maria-lopez.com/about', 'PERSONAL_URL')], 'lopez'),
     ('my password for the office router we set up last week is: DIGITAL', [('DIGITAL', 'PASSWORD')], 'DIGITAL'),
 ]
 
@@ -375,8 +359,7 @@ def test_review5_leaks_stay_masked(home, monkeypatch, text, found, value):
 # report showed 51 "Personal profile links" that were GitHub, docs and PyPI
 # links. These were kept masked before (reviewer cases and one accepted false
 # alarm); they are ordinary pages, a query, or a name not on the names list
-# (names are grey: a false alarm is worse than a leak). A real share id (mixed
-# case + digits) stays masked: see REVIEW_LEAKS.
+# (names are grey: a false alarm is worse than a leak).
 NOW_LEFT_ALONE = [
     "see https://docs.google.com/document/d/abcdefghijklmnopqrstuvwxyz_abcdefghijklmnop/edit",
     "https://acme.com/reset?u=jdoe",

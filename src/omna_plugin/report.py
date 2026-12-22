@@ -13,7 +13,7 @@ import json
 import math
 import re
 from collections import Counter
-from datetime import datetime, time, timedelta
+from datetime import datetime, time, timedelta, timezone
 
 from . import config, pause, receipts, ruleset, shared
 from .engine import engine_version
@@ -74,7 +74,6 @@ def build(days: int = 7) -> dict:
             # Issue 18: a "sent" note only feeds `omna status`'s message count
             # (cli._chrome_sends_not_seen); here it would count a request twice.
             recs.append((t, r))
-    by_kind: Counter = Counter()
     by_day: Counter = Counter()
     by_upstream: Counter = Counter()
     by_app: Counter = Counter()
@@ -82,7 +81,6 @@ def build(days: int = 7) -> dict:
     tls_refused: Counter = Counter()
     bypassed_apps: set = set()
     sessions = set()
-    n_secret = n_pii = 0
     ok = refused = failed = bypassed = 0
     failed_why: Counter = Counter()
     ms = []
@@ -106,12 +104,7 @@ def build(days: int = 7) -> dict:
     off_times = len(pauses)
     off_seconds = sum(p["seconds"] for p in pauses)
     for t, r in recs:
-        for k, v in (r.get("masked") or {}).items():
-            by_kind[k] += v
-        n_secret += r.get("secrets", 0)
-        n_pii += r.get("pii", 0)
         n_validated += r.get("validated", 0) or 0
-        by_layer.update(r.get("by_layer") or {})
         by_day[t.strftime("%Y-%m-%d")] += 1
         by_upstream[r.get("upstream", "?")] += 1
         if r.get("app"):
@@ -173,13 +166,11 @@ def build(days: int = 7) -> dict:
             break
     chain_ok, chain_n, chain_msg = receipts.verify()
     plain_numbers = plain([r for r in period_recs if r.get("note") not in CONTROL_NOTES], (chain_ok, chain_n))
-    # If the receipts carry no per-layer totals (older lines), fall back to a name hint.
-    if n_secret == 0 and n_pii == 0 and by_kind:
-        for k, v in by_kind.items():
-            if any(h in k for h in SECRET_KINDS_HINT):
-                n_secret += v
-            else:
-                n_pii += v
+    # The same rule as Fields masked everywhere (open item 50): every copy the
+    # person sent, never the chat's history sent again.
+    by_class = receipts.details_once([r for _, r in recs], by="class")
+    by_kind = receipts.details_once([r for _, r in recs])
+    by_layer = receipts.details_once([r for _, r in recs], by="layer")
     requests_with_catch = sum(1 for _, r in recs if (r.get("masked") or {}))
     # Fixed order (api, system, deep) so the report reads the same every week,
     # e.g. "deep 0" when no deep-capture app has been seen yet; any other
@@ -196,6 +187,7 @@ def build(days: int = 7) -> dict:
     refused_struct = {"count": sum(tls_refused.values()), "by_app_host": refused_breakdown}
     return {
         "generated": now.strftime("%Y-%m-%d %H:%M %Z"),
+        "generated_at": now.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z"),
         "period_days": days,
         "since": since.strftime("%Y-%m-%d"),
         "engine": engine_version(),
@@ -218,8 +210,8 @@ def build(days: int = 7) -> dict:
         "protection_off_times": off_times,
         "protection_off_seconds": off_seconds,
         "sessions": len(sessions),
-        "secrets_caught": n_secret,
-        "pii_caught": n_pii,
+        "secrets_caught": by_class.get("secret", 0),
+        "pii_caught": by_class.get("personal", 0),
         "distinct_secrets": len(distinct_secret),
         "distinct_pii": len(distinct_pii),
         # Checksum-proven catches. Deliberately NOT an average confidence
@@ -228,16 +220,12 @@ def build(days: int = 7) -> dict:
         # number that looks meaningful and isn't. "Proved by arithmetic" is
         # the honest statistic.
         "validated": n_validated,
-        "by_layer": dict(by_layer.most_common()),
+        "by_layer": by_layer,
         "avg_mask_ms": int(sum(mask_ms) / len(mask_ms)) if mask_ms else 0,
         "p95_mask_ms": _pct(mask_ms, 0.95),
         "p50_ms": _pct(ms, 0.50),
         "p95_ms": _pct(ms, 0.95),
-        "by_kind": dict(by_kind.most_common()),
-        # The same thing the status screen and the daily count show (#19, #14-15):
-        # a detail resent in every turn of a chat is one detail, not one per turn.
-        "by_kind_once": receipts.details_once([r for _, r in recs]),
-        "by_layer_once": receipts.details_once([r for _, r in recs], by="layer"),
+        "by_kind": by_kind,
         "by_day": dict(sorted(by_day.items())),
         "by_upstream": dict(by_upstream.most_common()),
         "by_app": dict(by_app.most_common()),
@@ -434,7 +422,7 @@ def render_text(d: dict) -> str:
         "",
         f"PROTECT   {d['requests']} AI requests enabled, 0 blocked  ·  {d['requests_refused']} refused (unparseable)  ·  {d['requests_failed']} provider errors"
         + (" (" + ", ".join(f"{k} ×{v}" for k, v in (d.get("failed_why") or {}).items()) + ")" if d.get("failed_why") else ""),
-        f"          {d['distinct_secrets']} distinct secrets hidden ({d['secrets_caught']} occurrences)  ·  {d['distinct_pii']} distinct personal values masked ({d['pii_caught']} occurrences)  ·  {d['requests_with_catch']} requests had at least one catch",
+        f"          {_n(d['secrets_caught'], 'secret')} hidden  ·  {_n(d['pii_caught'], 'personal value')} masked  ·  {d['requests_with_catch']} requests had at least one catch",
     ]
     if d["by_kind"]:
         lines.append("          by kind: " + ", ".join(f"{k} ×{v}" for k, v in d["by_kind"].items()))
@@ -573,8 +561,82 @@ def share(d: dict, pol=None) -> dict:
     out["dept"] = pol.dept
     out["device_id"] = pol.device_id
     out["generated"] = d.get("generated", "")
+    if d.get("generated_at"):
+        out["generated_at"] = d["generated_at"]
     out["format"] = "omna-share-1"
     return out
+
+
+_LEGACY_TZ_OFFSETS = {
+    "UTC": timedelta(0),
+    "GMT": timedelta(0),
+    "Z": timedelta(0),
+    "EST": timedelta(hours=-5),
+    "EDT": timedelta(hours=-4),
+    "CST": timedelta(hours=-6),
+    "CDT": timedelta(hours=-5),
+    "MST": timedelta(hours=-7),
+    "MDT": timedelta(hours=-6),
+    "PST": timedelta(hours=-8),
+    "PDT": timedelta(hours=-7),
+    "IST": timedelta(hours=5, minutes=30),
+    "BST": timedelta(hours=1),
+    "CET": timedelta(hours=1),
+    "CEST": timedelta(hours=2),
+    "JST": timedelta(hours=9),
+}
+_LEGACY_TS_RE = re.compile(
+    r"(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)\s+([A-Za-z]+|[+-]\d{2}:?\d{2})"
+)
+
+
+def _parse_share_ts(share: dict) -> datetime:
+    """Parse an export's generation instant into a UTC-aware datetime."""
+    raw_precise = share.get("generated_at")
+    if raw_precise not in (None, ""):
+        if not isinstance(raw_precise, str):
+            raise ValueError(f"invalid generated_at timestamp: {raw_precise!r}")
+        try:
+            dt = datetime.fromisoformat(raw_precise.strip())
+        except ValueError as exc:
+            raise ValueError(f"invalid generated_at timestamp: {raw_precise!r}") from exc
+        if dt.tzinfo is None:
+            raise ValueError(f"generated_at timestamp must include a timezone: {raw_precise!r}")
+        return dt.astimezone(timezone.utc)
+
+    raw_legacy = share.get("generated")
+    if raw_legacy in (None, ""):
+        return datetime.min.replace(tzinfo=timezone.utc)
+    if not isinstance(raw_legacy, str):
+        raise ValueError(f"invalid generation timestamp: {raw_legacy!r}")
+    text = raw_legacy.strip()
+    try:
+        dt = datetime.fromisoformat(text)
+        return (dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+    except ValueError:
+        pass
+    m = _LEGACY_TS_RE.fullmatch(text)
+    if not m:
+        raise ValueError(f"invalid generation timestamp: {raw_legacy!r}")
+    day, clock, tz_part = m.groups()
+    try:
+        base = datetime.fromisoformat(f"{day}T{clock}")
+    except ValueError as exc:
+        raise ValueError(f"invalid generation timestamp: {raw_legacy!r}") from exc
+    if tz_part[0] in "+-":
+        tz = datetime.strptime(tz_part.replace(":", ""), "%z").tzinfo
+        return base.replace(tzinfo=tz).astimezone(timezone.utc)
+    # A zone not in the list reads as UTC: only exports of one device are compared, and they share its zone
+    # (merge() compares an old and a new export by the Mac's own clock).
+    offset = _LEGACY_TZ_OFFSETS.get(tz_part.upper(), timedelta(0))
+    return base.replace(tzinfo=timezone(offset)).astimezone(timezone.utc)
+
+
+def _canonical_share(share: dict) -> str:
+    normalized = dict(share)
+    if share.get("generated_at"):
+        normalized["generated_at"] = _parse_share_ts(share).isoformat()
+    return json.dumps(normalized, sort_keys=True, separators=(",", ":"))
 
 
 def _is_share(d: dict) -> bool:
@@ -585,8 +647,8 @@ def merge(shares: list[dict]) -> dict:
     """Add up exported reports into a company view plus a per-department view.
 
     A device that appears twice (the same file collected from two places, or
-    an admin re-running a collection) is counted ONCE — the later `generated`
-    timestamp wins. Without that, a rollup silently double-counts, which is
+    an admin re-running a collection) is counted ONCE — the latest generation
+    instant wins. Without that, a rollup silently double-counts, which is
     the sort of error nobody catches because the number still looks plausible.
     """
     bad = [s for s in shares if not _is_share(s)]
@@ -596,19 +658,38 @@ def merge(shares: list[dict]) -> dict:
             "(expected \"format\": \"omna-share-1\" — did you pass a plain `--json` report?)"
         )
 
-    latest: dict[str, dict] = {}
+    by_device: dict[str, list[tuple[datetime, dict]]] = {}
     anonymous: list[dict] = []
     for s in shares:
+        ts = _parse_share_ts(s)
         did = str(s.get("device_id") or "")
         if not did:
             # A machine that was never enrolled still has numbers worth adding;
             # it just cannot be de-duplicated, so keep every one of them.
             anonymous.append(s)
             continue
-        prev = latest.get(did)
-        if prev is None or str(s.get("generated", "")) >= str(prev.get("generated", "")):
-            latest[did] = s
-    used = list(latest.values()) + anonymous
+        by_device.setdefault(did, []).append((ts, s))
+
+    latest: list[dict] = []
+    for did, entries in by_device.items():
+        if len({bool(s.get("generated_at")) for _, s in entries}) == 2:
+            # Made before and after an update to 1.21: an older export's zone may be misread, so
+            # compare the Mac's own clock (both have it), then the exact instant.
+            no_instant = datetime.min.replace(tzinfo=timezone.utc)
+            entries = [((str(s.get("generated") or "")[:16], ts if s.get("generated_at") else no_instant), s) for ts, s in entries]
+        max_ts = max(ts for ts, _ in entries)
+        at_max = [s for ts, s in entries if ts == max_ts]
+        unique: dict[str, dict] = {}
+        for s in at_max:
+            unique.setdefault(_canonical_share(s), s)
+        if len(unique) > 1:
+            label = at_max[0].get("generated_at") or at_max[0].get("generated") or "an unknown time"
+            raise ValueError(
+                f"ambiguous exports for device {did!r} at {label!r}: "
+                "multiple differing reports share the same generation timestamp"
+            )
+        latest.append(next(iter(unique.values())))
+    used = latest + anonymous
 
     def totals(group: list[dict]) -> dict:
         by_kind: Counter = Counter()
@@ -686,8 +767,8 @@ LOGO_SVG = '<svg class=logo xmlns="http://www.w3.org/2000/svg" viewBox="0 -930 2
 # The Proof Report people export from the menu bar (PDF, CSV, JSON) — issue 10,
 # owner 2026-12-08: the design of omna.dev/sample-report, plain words, and ONE
 # set of numbers in all three formats. Every number below comes from one pass
-# over the period's records (``plain``): each different private detail is
-# counted once, under the first kind and the first tool that sent it, so the
+# over the period's records (``plain``): every copy the person
+# sent is counted (receipts.sent_in), under its kind and the tool that sent it, so the
 # kinds table, the tools table and the headline add up to the same number.
 
 KIND_WORDS = {
@@ -825,7 +906,12 @@ def plain(recs: list[dict], chain: tuple) -> dict:
             row["messages"] += 1
         finds = [f for f in (r.get("finds") or []) if isinstance(f, dict)]
         new = Counter()
-        if finds:
+        sent = receipts.sent_in(r)
+        if sent is not None:
+            for f in sent:
+                kind = str(f.get("entity") or "?")
+                new[(kind, _secret(kind, f.get("layer")))] += f["n"]
+        elif finds:
             for f in finds:
                 kind = str(f.get("entity") or f.get("kind") or "?")
                 fps = _fps(f)
@@ -1062,17 +1148,17 @@ def render_html(d: dict) -> str:
 <div class=scope><b>AI Protection Report · This Mac</b><br>{e(period)} · {e(period_range(d))}</div></div>
 <div class=exec>
 <div><div class=k-label>AI messages checked</div><div class=k-big>{p['messages_checked']}</div><div class=k-sub>in this period · {p['blocked']} blocked</div></div>
-<div><div class=k-label>Fields masked</div><div class=k-big>{p['fields_masked']}</div><div class=k-sub>{_n(p['secrets'], 'secret')} · {_n(p['personal_details'], 'personal detail')} · each counted once</div></div>
+<div><div class=k-label>Fields masked</div><div class=k-big>{p['fields_masked']}</div><div class=k-sub>{_n(p['secrets'], 'secret')} · {_n(p['personal_details'], 'personal detail')} · every copy you sent</div></div>
 <div><div class=k-label>Uploads protected</div><div class=k-big>{p['uploads_protected']}</div><div class=k-sub>files and pictures checked</div></div>
 <div><div class=k-label>Sent as-is</div><div class="k-big {'warn' if p['sent_as_is'] else ''}">{p['sent_as_is']}</div><div class=k-sub>you chose to, or Omna could not read it</div></div>
 <div><div class=k-label>Record chain</div><div class="k-big {'ok' if chain_ok else 'bad'}">{'intact' if chain_ok else 'BROKEN'}</div><div class=k-sub>{'all ' if p['records_on_this_mac'] != 1 else ''}{_n(p['records_on_this_mac'], 'record')} on this Mac{', none changed' if chain_ok else ''}{f" · ⚠ {_n(p['records_not_written'], 'record')} could not be written" if p.get('records_not_written') else ''}</div></div>
 </div>
 <div class=unlock>{_n(p['messages_checked'], 'message')} went from this Mac to AI in this period{_blocked_words(p['blocked'])}. Omna hid {_n(p['fields_masked'], 'private detail')} on this Mac before they were sent, and every message has a record.</div>
 <section><span class="sec-tag s1">1 · SCAN — WHAT WE SEE</span><h2>AI app inventory</h2>
-<p class=h-sub>Every AI tool this Mac sent a message to in this period, and what checked it. Each private detail is counted once, for the first tool that sent it.</p>
+<p class=h-sub>Every AI tool this Mac sent a message to in this period, and what checked it. Fields masked counts every copy you sent; what an AI tool sends again by itself is hidden too, but not counted.</p>
 <table class=tools><tr><th>Tool</th><th>Checked by</th><th>Messages</th><th>Fields masked</th><th>Uploads protected</th><th>Sent as-is</th><th>Status</th></tr>{tools}</table></section>
 <section><span class="sec-tag s2">2 · PROTECT — SAVES, NOT CITATIONS</span><h2>Catches</h2>
-<p class=h-sub>Each different detail is counted once. None of them left this Mac, so there is nothing to report as a leak.</p>
+<p class=h-sub>Every copy you sent is counted. None of them left this Mac, so there is nothing to report as a leak.</p>
 <table><tr><th>Kind</th><th>Category</th><th>Fields masked</th><th>Result</th></tr>{catches}</table>
 <h3>Sent as-is</h3><p class=h-sub>When Omna cannot read something, it does not pretend it was checked. Each of these went to the AI as it was, and its record says so.</p>
 <table><tr><th>What</th><th>Times</th><th>Status</th></tr>{unread}</table>

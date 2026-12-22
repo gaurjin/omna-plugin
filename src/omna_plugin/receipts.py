@@ -172,6 +172,26 @@ def merge_finds(*lists: list[dict]) -> list[dict]:
     return [dict(zip(_FIND_KEYS, k), n=g["n"], fp=sorted(g["fp"])) for k, g in sorted(groups.items())]
 
 
+def sent_of(finds: list[dict]) -> list[dict]:
+    """A record's ``sent``: how many copies the person sent, per kind and layer."""
+    n: dict[tuple, int] = {}
+    for f in finds:
+        k = (f["entity"], f["layer"])
+        n[k] = n.get(k, 0) + int(f["n"])
+    return [{"entity": e, "layer": layer, "n": v} for (e, layer), v in sorted(n.items())]
+
+
+def sent_in(rec: dict) -> list[dict] | None:
+    """The ONE rule behind "Fields masked" on every screen (the flowchart, owner
+    2026-12-21, open item 50): every copy the person sent. None = a record made
+    before 1.21, which does not say; each screen counts those as it always did,
+    each detail once."""
+    sent = rec.get("sent")
+    if not isinstance(sent, list):
+        return None
+    return [f for f in sent if isinstance(f, dict) and isinstance(f.get("n"), int) and f["n"] > 0]
+
+
 def totals_of(finds: list[dict]) -> dict:
     """The totals a record shows, worked out from its finds. A secret is what
     the secrets layer (L2) caught — the rule the curl command always used."""
@@ -951,17 +971,30 @@ class DetailsOnce:
     that stays open can add only the new records (#208)."""
 
     def __init__(self, by: str = "entity") -> None:
-        self.by = by
+        self.by = by                             # "entity", "layer", or "class": secret / personal
         self._seen: dict[str, set] = {}
         self._loose: dict[str, int] = {}
 
+    def _key(self, f: dict) -> str:
+        if self.by == "class":
+            from .report import _secret
+            return "secret" if _secret(f.get("entity") or f.get("kind"), f.get("layer")) else "personal"
+        return str(f.get(self.by) or "?")
+
     def add(self, rec: dict) -> None:
         by, seen, loose = self.by, self._seen, self._loose
+        sent = sent_in(rec)
+        if sent is not None:
+            for f in sent:
+                key = self._key(f)
+                loose[key] = loose.get(key, 0) + f["n"]
+            return
         finds = [f for f in (rec.get("finds") or []) if isinstance(f, dict)]
         if not finds:
-            if by == "entity":
+            if by != "layer":
                 for k, v in (rec.get("masked") or {}).items():
                     if isinstance(v, int) and v > 0:
+                        k = self._key({"entity": k})
                         loose[k] = loose.get(k, 0) + v
             else:
                 for k, v in (rec.get("by_layer") or {}).items():
@@ -969,7 +1002,7 @@ class DetailsOnce:
                         loose[k] = loose.get(k, 0) + v
             return
         for f in finds:
-            key = str(f.get(by) or "?")
+            key = self._key(f)
             fps = f.get("fp")
             if isinstance(fps, str):
                 fps = [fps]                      # a fingerprint stored as text, not a list
@@ -986,11 +1019,11 @@ class DetailsOnce:
 
 
 def details_once(records, by: str = "entity") -> dict[str, int]:
-    """How many DIFFERENT private details, per kind (``by="entity"``) or per
-    layer (``by="layer"``) — the one count every screen uses (#19, #14-15,
-    #41; lesson 95: every count that reaches the person counts the same thing).
-    A chat resends its history every turn, so a detail is counted once by its
-    private fingerprint. A finding with no fingerprint adds its own number; a
+    """Fields masked, per kind (``by="entity"``) or per layer (``by="layer"``)
+    — the one count every screen uses (#19, #14-15, #41; lesson 95: every count
+    that reaches the person counts the same thing): every copy the person sent
+    (``sent_in``). In a record made before 1.21, a detail is counted once by its
+    private fingerprint; a finding with no fingerprint adds its own number; a
     record with no findings at all adds its masked counts (older format)."""
     once = DetailsOnce(by)
     for rec in records:

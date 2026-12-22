@@ -583,3 +583,35 @@ def test_the_tray_without_a_screen_says_so_in_plain_words_instead_of_a_stack_tra
     assert menubar.run(7788) == 1
     err = capsys.readouterr().err
     assert "needs a desktop screen" in err and "omna status" in err and "Traceback" not in err
+
+
+def test_opening_omna_after_quit_turns_it_back_on(tmp_path, monkeypatch):
+    """Item 49: the Quit box says "Open Omna again to turn it back on", but the
+    icon came back and Omna stayed off. Only a stop is undone: a Pause stays."""
+    import sys
+    import types
+
+    import omna_plugin
+    from omna_plugin import pause
+
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    ran = []
+    monkeypatch.setattr(menubar, "stop_other_menu_bars", lambda: [])
+    monkeypatch.setattr(menubar.subprocess, "Popen", lambda cmd, **k: ran.append(cmd))
+    monkeypatch.setattr(omna_plugin, "menubar_mac", types.SimpleNamespace(run=lambda port: 0), raising=False)
+
+    def open_the_app():
+        ran.clear()
+        with monkeypatch.context() as m:
+            m.setattr(sys, "platform", "darwin")
+            m.delenv("OMNA_OLD_MENU", raising=False)
+            assert menubar.run(7788) == 0
+        return ran
+
+    assert open_the_app() == []                                  # never stopped: nothing to undo
+    pause.begin("stop")                                          # what Quit writes
+    assert open_the_app() == [SELF + ["start", "-d", "--port", "7788"]]
+    pause.end("test")
+    monkeypatch.setattr(pause, "_mac_wide", lambda step: None)
+    pause.begin("menubar")
+    assert open_the_app() == []                                  # a Pause is not a Quit

@@ -11,7 +11,7 @@ def _fresh_snapshot():
 
 
 
-def test_what_was_caught_counts_each_private_detail_once():
+def test_records_before_1_21_count_each_private_detail_once():
     # #19 (client test 2026-11-21: "it's literally 99.99% wrong"): a chat
     # resends its history every turn, and the dashboard added every mention
     # (PERSON ×87,098 on the owner's Mac). Same rule as the status screen and
@@ -21,9 +21,9 @@ def test_what_was_caught_counts_each_private_detail_once():
     for _ in range(3):
         receipts.append({"masked": {"EMAIL": 2}, "finds": f(["a1", "b2"]), "app": "claude"})
     d = dashboard.snapshot(days=7)
-    assert d["by_kind_once"] == {"EMAIL": 2}
+    assert d["by_kind"] == {"EMAIL": 2}
     html = dashboard.render(d)
-    assert "each detail counted once" in html
+    assert "every copy you sent" in html
 
 
 def test_mixed_receipt_counts_the_same_on_dashboard_and_status():
@@ -36,7 +36,7 @@ def test_mixed_receipt_counts_the_same_on_dashboard_and_status():
     receipts.append({"masked": {"EMAIL": 1}, "app": "claude",
                      "finds": [{"entity": "EMAIL", "layer": "L1", "n": 1, "fp": "e1"}]})   # a fingerprint stored as text
     d = dashboard.snapshot(days=7)
-    assert d["by_kind_once"] == {"EMAIL": 1, "PHONE": 3}, d["by_kind_once"]
+    assert d["by_kind"] == {"EMAIL": 1, "PHONE": 3}, d["by_kind"]
     assert cli._private_details_today(receipts.tail(0)) == 4
 
 
@@ -46,7 +46,7 @@ def test_how_certain_panel_counts_details_not_mentions():
         receipts.append({"masked": {"PERSON": 1}, "by_layer": {"L3": 1}, "app": "claude",
                          "finds": [{"entity": "PERSON", "layer": "L3", "n": 1, "fp": ["p1"]}]})
     d = dashboard.snapshot(days=7)
-    assert d["by_layer_once"] == {"L3": 1}, d.get("by_layer_once")
+    assert d["by_layer"] == {"L3": 1}, d.get("by_layer")
 
 
 def test_by_app_names_the_coding_tool_when_no_desktop_app_is_named():

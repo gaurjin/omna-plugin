@@ -16,8 +16,8 @@ Thank you to everyone who has contributed to Omna. Every merged pull request bel
 | @mir-ashiq | #53 |
 | @rohit-h11 | #87 |
 | @TheNinoDev | #125 |
-| @uk-2149 | #139 |
-| @debkrm | #140, #202 |
+| @uk-2149 | #139, #213 |
+| @debkrm | #140, #202, #215 |
 | @LuckyAnsari22 | #142, #144 |
 | @harshitsin3566-gif | #148 |
 | @SarangAhlawat | #149 |
@@ -27,10 +27,13 @@ Thank you to everyone who has contributed to Omna. Every merged pull request bel
 | @kartech-dev | #162 |
 | @Jaswanth-Kumar-2007 | #163 |
 | @28vishnu | #164, #165 |
-| @ayushkumarbiswal | #166, #176, #180, #187, #189  
+| @ayushkumarbiswal | #166, #176, #180, #187, #189 |
 | @yashbiyani-34 | #168 |
 | @RuhaaBhalerao | #183 |
-| @NaveenGP2005 | #201 |
-| @AbsoluteKarthik | #205 |
+| @NaveenGP2005 | #201, #210, #221 |
+| @AbsoluteKarthik | #205, #211 |
+| @shaguftahhh | #218 |
+| @aamithkishoretj | #224 |
+| @Ved-221 | #225, #226, #227 |
 
 Mission Weekend ran Dec 11-13, 2026. Want your name here? Pick an open issue: https://github.com/gaurjin/omna-plugin/issues/46

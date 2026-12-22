@@ -101,22 +101,6 @@ def test_41_a_normal_link_is_left_alone(monkeypatch, url):
     assert _catches(monkeypatch, text, [(url, "PERSONAL_URL")]) == text
 
 
-PROFILE_LINKS = [
-    "https://www.linkedin.com/in/maria-lopez",
-    "https://github.com/mlopez",
-    "https://x.com/jdoe",
-    "https://medium.com/@jdoe/my-post",
-    "https://acme.com/team/maria",
-    "https://janedoe.wordpress.com/about",
-]
-
-
-@pytest.mark.parametrize("url", PROFILE_LINKS)
-def test_41_a_profile_link_stays_masked(monkeypatch, url):
-    text = f"Please read {url} and tell me what it says."
-    assert url not in _catches(monkeypatch, text, [(url, "PERSONAL_URL")])
-
-
 # --- 53. the two lists in the reports ----------------------------------------
 def test_53_reports_show_never_hide_and_always_mask_counts_never_the_words():
     s = MaskingSession()

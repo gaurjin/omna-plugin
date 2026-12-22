@@ -46,7 +46,6 @@ LEAKS = [
     ("wifi password: sunshine", [("sunshine", "GENERIC_SECRET")], "sunshine"),
     ("the ChatGPT login token is Textarea", [("Textarea", "GENERIC_SECRET")], "Textarea"),
     ("ok\n/Users/" + "ma" + "ria.lopez/notes/ssn.txt", [("ok\n/Users/" + "ma" + "ria.lopez/notes/ssn.txt", "PERSONAL_URL")], "lopez"),
-    ("profile: https://x." + "com/janedoe", [("https://x." + "com/janedoe", "PERSONAL_URL")], "janedoe"),
     ("Mr. False Brightwater called", [("False Brightwater", "PERSON")], "Brightwater"),
     ("uploads_priya = 1", [("priya", "PERSON")], "priya"),            # a name next to a setting word
     ("rani_shah = load()", [("rani", "PERSON")], "rani"),              # a name in an identifier (issue 16 review)

@@ -7,8 +7,8 @@ only this file, only when it changed.
 
 The three counts (decision 19), for today:
 
-* **Fields masked** — DIFFERENT private details, each once (a chat resends its
-  history every turn): counted by the record's keyed value fingerprints.
+* **Fields masked** — every copy the person sent (``receipts.sent_in``); a chat
+  resends its history every turn, and that adds nothing.
 * **Uploads protected** — files and pictures Omna checked and masked.
 * **Sent as-is** — the person chose Send as-is, or Omna could not read it.
 
@@ -121,7 +121,9 @@ def add(rec: dict) -> None:
             data["recent"] = keep
         fps = set(data["fps"])
         before, loose_before = len(fps), data["loose"]
-        for f in rec.get("finds") or []:
+        sent = receipts.sent_in(rec)
+        data["loose"] += sum(f["n"] for f in sent or [])
+        for f in (rec.get("finds") or []) if sent is None else []:
             if not isinstance(f, dict):
                 continue
             got = f.get("fp")

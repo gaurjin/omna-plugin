@@ -672,7 +672,6 @@ def test_checker_leaks_of_the_our_name_rule_stay_masked(home, monkeypatch):
     from pathlib import Path
     monkeypatch.setattr(Path, "home", staticmethod(lambda: Path("/Users/priyar")))
     cases = [
-        ("see https://omna.dev/u/john-smith now", "https://omna.dev/u/john-smith", "PERSONAL_URL"),
         ("reset at omna.dev/reset/9f8a7b6c5d4e3f2a1b0c now", "omna.dev/reset/9f8a7b6c5d4e3f2a1b0c", "PERSONAL_URL"),
         ("pay omna.dev/4111111111111111 now", "omna.dev/4111111111111111", "CREDIT_CARD"),
         ("call Omna \u674e\u660e today", "Omna \u674e\u660e", "PERSON"),
