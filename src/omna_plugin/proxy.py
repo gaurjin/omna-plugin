@@ -504,8 +504,6 @@ def create_app(
         if kind in onemasker.VOUCH_KINDS:
             from . import sites
             onemasker.vouch(sites.site_of(site))
-        if kind == "sent" and body.get("again") is True:     # the site refused the first try: the same message
-            return JSONResponse({"ok": True, "kept": False})
         # Golden chart: while the curl command is paused, Chrome's record stays
         # in the extension only; the menu bar and the report do not go up.
         if not Policy.load().reports_enabled or pause.masking_off():
