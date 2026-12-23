@@ -5,6 +5,7 @@ the person types their password once, and the batch is printed before it runs.""
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -16,8 +17,33 @@ from ..system_door import ensure_ca, remove_deep_redirector_app
 from . import app_bundle, certs, launchd, netproxy, vscode
 
 
+# Row 54: an open Terminal window never learns about ~/.local/bin, where uv puts
+# the command, but every window already looks in this folder (macOS /etc/paths).
+COMMAND_LINK = Path("/usr/local/bin/omna")
+
+
+def _own_command() -> Path:
+    return Path.home() / ".local" / "bin" / "omna"
+
+
+def command_link_lines() -> list[str]:
+    """Put `omna` where an open Terminal finds it. Never over another command
+    of that name, and a failure here never stops the setup (``set -e``)."""
+    if not _own_command().exists():
+        return []                       # Homebrew: already on the PATH
+    link, folder, mine = (shlex.quote(str(p)) for p in (COMMAND_LINK, COMMAND_LINK.parent, _own_command()))
+    return [f"[ -e {link} ] || {{ mkdir -p {folder} && ln -sf {mine} {link}; }} || true"]
+
+
+def command_unlink_lines() -> list[str]:
+    """Take away only the link Omna made."""
+    if not COMMAND_LINK.is_symlink() or COMMAND_LINK.readlink() != _own_command():
+        return []
+    return [f"rm -f {shlex.quote(str(COMMAND_LINK))}"]
+
+
 def plan(*, services: list[str], cert: Path, pac_url: str) -> list[str]:
-    return [certs.trust_command(cert), *netproxy.pac_on_commands(services, pac_url)]
+    return [certs.trust_command(cert), *netproxy.pac_on_commands(services, pac_url), *command_link_lines()]
 
 
 def _run_batch(lines: list[str], why: str, stop_on_error: bool = True) -> int:
@@ -155,6 +181,7 @@ def revert() -> dict:
         lines.append(certs.untrust_command(cert))
     if certs.in_system_keychain():
         lines.append(certs.delete_command())
+    lines += command_unlink_lines()
     rc = _run_batch(lines, "remove certificate + system proxy", stop_on_error=False) if lines else 0
     # Read back what is still there, so the person is told the truth (#49).
     proxy_left = [s for s in services if _points_at_omna(s)]

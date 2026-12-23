@@ -72,6 +72,9 @@ def _never_touch_the_real_menu_bar_app(monkeypatch, tmp_path_factory):
     from omna_plugin.mac import app_bundle
 
     monkeypatch.setattr(app_bundle, "APP_PATH", tmp_path_factory.mktemp("apps") / "Omna Plugin.app")
+    from omna_plugin.mac import setup
+
+    monkeypatch.setattr(setup, "COMMAND_LINK", tmp_path_factory.mktemp("usr-local-bin") / "omna")
 
 
 @pytest.fixture(autouse=True)
