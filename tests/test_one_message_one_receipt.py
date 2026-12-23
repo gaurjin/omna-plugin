@@ -302,3 +302,23 @@ async def test_codex_on_one_open_line_gets_a_receipt_per_request(pipe):
     await client("r2", says("two"))
     addon.websocket_end(flow)
     assert lines() == [{"typed": 1}, {}] and len(receipts.tail(0)) == 2 and everywhere() == 1
+
+
+# ---- found by the fresh reviewer, 2026-12-22
+
+@pytest.mark.parametrize("tool", ["fetch", "mcp__fetch__fetch", "web_run", "read_url_content", "fetch_url", "mcp__firecrawl__scrape"])
+def test_row_5_other_agents_web_tools(tool):
+    assert turns.Turns().came_from("t1", tool) == "web"
+
+
+@pytest.mark.parametrize("tool", ["Read", "Bash", "read_file", "curl_notes", "mcp__crm__fetch_customer"])
+def test_tools_that_read_your_own_things_still_count(tool):
+    assert turns.Turns().came_from("t1", tool) in ("file", "app")
+
+
+def test_an_odd_reply_never_breaks_the_reply():
+    feed = turns.reply_watcher(turns.Turns(), turns.Ids(), "")
+    deep = b'{"type":"tool_use","content":' + b"[" * 200_000 + b"]" * 200_000 + b"}"
+    feed(b"data: " + deep + b"\n")
+    feed(b'data: {"item":{"type":"function_call","name":[1],"call_id":{}}}\n')
+    assert turns._dict("[" * 200_000) == {}

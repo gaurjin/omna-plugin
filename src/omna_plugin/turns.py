@@ -30,7 +30,8 @@ HELPER_TOOLS = ("Agent", "Task", "spawn_agent")
 MID_TURN = "The user sent a new message while you were working:"
 # shortcut: a page opened with a shell command (curl) cannot be told from a
 # file and counts; read the command's own text if a client asks.
-_WEB_TOOL = re.compile(r"(?i)web.?(?:fetch|search)|browser|chrome|playwright|puppeteer")
+_WEB_TOOL = re.compile(r"(?i)web.?(?:fetch|search|run)|browser|chrome|playwright|puppeteer|crawl|scrape"
+                       r"|(?:^|_)url(?:_|$)|(?:^|__)fetch$")
 _CLAUDE_APP = re.compile(r"mcp__claude_ai_([A-Za-z_]{1,40}?)__")
 _KEEP = 4096                     # how many chats, helpers and tool calls are remembered
 
@@ -67,7 +68,7 @@ def _dict(v) -> dict:
     if isinstance(v, str):
         try:
             v = json.loads(v)
-        except ValueError:
+        except (ValueError, RecursionError):      # RecursionError: nested thousands deep
             return {}
     return v if isinstance(v, dict) else {}
 
@@ -184,7 +185,7 @@ def reply_watcher(turns: Turns, ids: Ids, line: str):
                 continue
             try:
                 calls = _calls_in(json.loads(ln[5:] if ln.startswith(b"data:") else ln))
-            except ValueError:
+            except (ValueError, RecursionError):      # RecursionError: nested thousands deep
                 continue
             for call, name in calls:
                 if call not in seen:
