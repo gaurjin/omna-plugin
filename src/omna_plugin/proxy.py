@@ -153,7 +153,7 @@ def _has_secret(pipeline, body: bytes) -> bool:
 
 def _checked(is_inference: bool, mstats: MaskStats, ctype: str, paused: bool = False) -> bool:
     """Decision 15: a record only for a message to the AI or a file Omna checked.
-    Paused (Constitution 9): nothing was checked, so nothing is written — the
+    Paused (the numbers flowchart): nothing was checked, so nothing is written — the
     pause's own start and end lines say protection was off."""
     return not paused and bool(is_inference or mstats.counts or mstats.not_masked or "multipart/form-data" in (ctype or "").lower())
 
@@ -913,7 +913,7 @@ def create_app(
         # Any method: a GET or DELETE can carry a body too, and it used to go
         # out unread with nothing in the receipt (security review, finding 7).
         if body and pause.masking_off():
-            passthrough = "paused"    # paused from the menu bar (issue 16): sent as it is, nothing written (Constitution 9)
+            passthrough = "paused"    # paused from the menu bar (issue 16): sent as it is, nothing written (the numbers flowchart)
         elif body:
             if "json" in ctype and (opened or not request.headers.get("content-encoding")):
                 with turns.headers(request.headers):         # which message, which helper (turns.py)

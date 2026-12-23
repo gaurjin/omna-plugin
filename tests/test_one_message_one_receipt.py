@@ -61,7 +61,7 @@ def again():
     return sum(n for r in receipts.tail(0) for n in (r.get("again") or {}).values())
 
 
-# ---- the owner's table, constitution section 9
+# ---- the owner's table, in the numbers flowchart
 
 def test_row_1_typed_5_times_is_one_receipt_with_5(pipe):
     cc(pipe, user(" ".join([EMAIL] * 5)))
@@ -325,7 +325,7 @@ def test_an_odd_reply_never_breaks_the_reply():
 
 
 def test_ai_messages_checked_counts_the_messages_you_send(pipe):
-    """Constitution section 9: 1 message you send = 1, on every screen, however
+    """The numbers flowchart: 1 message you send = 1, on every screen, however
     often the agent and its helpers go to the AI for it."""
     from omna_plugin import cli, dashboard, report
 

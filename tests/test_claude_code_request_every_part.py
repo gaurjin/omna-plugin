@@ -1,7 +1,7 @@
 """Owner item 7 (status 2026-12-09): a real Claude Code request, through the real
 API door, with planted values in EVERY part. It fails if a value the person or the
 agent added reaches the AI, or if ANY of the AI's or the app's own fields change
-(Constitution 1 and 4: the app's parts go as they are). Real engine, real formats;
+(the Constitution's golden rule: the app's parts go as they are). Real engine, real formats;
 the request has the shape Claude Code sends (system array with cache_control, the
 CLAUDE.md note, thinking + signature, tool_use, tool_result, an image, tools,
 metadata, settings)."""

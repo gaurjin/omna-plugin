@@ -138,7 +138,7 @@ def test_a_new_claude_code_chat_ends_a_pause_that_ran_out(monkeypatch):
 
 @pytest.mark.anyio
 async def test_a_message_sent_while_paused_gets_no_record_at_all(env):  # noqa: F811
-    """Constitution 9 (owner 2026-12-08): paused = nothing is checked, so no
+    """The numbers flowchart (owner 2026-12-08): paused = nothing is checked, so no
     record of the message is written. Only the pause's own start and end lines
     are (reviewer F01: a record said "not a prompt Omna can read")."""
     _up, _session, client = env

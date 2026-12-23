@@ -237,7 +237,7 @@ def _packed(prefix: str, payload: str, media: str, visit, detect=None, read: lis
 
     ``read``: a file Omna opened and checked is added to it (its fingerprint), so
     the report counts it under "Uploads protected" like a file uploaded the
-    usual way (Constitution 9)."""
+    usual way (the numbers flowchart)."""
     raw = _b64_bytes(payload)
     if raw is None:
         return prefix + visit(payload), None

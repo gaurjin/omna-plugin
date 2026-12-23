@@ -232,7 +232,7 @@ def test_b23_a_site_that_checks_the_size_still_gets_text_of_exactly_that_size(pi
 def test_a_file_inside_an_api_request_counts_as_an_upload_protected(pipe, kind):
     # Found in the real-build check of these fixes: a Word file sent inside a Claude
     # Code request was masked, but the report said "Uploads protected 0"
-    # (Constitution 9: files checked count there, as they do for a normal upload).
+    # (the numbers flowchart: files checked count there, as they do for a normal upload).
     data = docx()
     data = zip_of({**parts(data), "word/document.xml": parts(data)["word/document.xml"].replace(
         b"<w:sectPr/>", "".join(f"<w:p><w:r><w:t>{l}</w:t></w:r></w:p>" for l in LINES).encode() + b"<w:sectPr/>")})

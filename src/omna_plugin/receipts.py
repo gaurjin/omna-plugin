@@ -197,7 +197,7 @@ def sent_in(rec: dict) -> list[dict] | None:
 
 def new_message(rec: dict, seen: set[str]) -> bool:
     """Is this the first record of a message the person sent? One message is
-    many requests of an agent and its helpers (constitution section 9). A record
+    many requests of an agent and its helpers (the numbers flowchart). A record
     that names no message (before 1.21, a website) is one of its own."""
     msg = rec.get("msg")
     if not isinstance(msg, str) or not msg:

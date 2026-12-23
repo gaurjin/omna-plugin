@@ -76,7 +76,7 @@ async def test_while_paused_a_request_reaches_the_ai_as_it_was_sent(env):
     assert KEY in up.bodies[0] and EMAIL in up.bodies[0], "nothing is hidden during a pause"
     assert "[SECRET_" not in up.bodies[0] and "[EMAIL_" not in up.bodies[0]
     # Only the pause is written down: a request Omna did not check gets no
-    # receipt of its own (proxy.py, Constitution 9).
+    # receipt of its own (proxy.py, the numbers flowchart).
     assert _notes() == [pause.NOTE_PAUSED]
 
 

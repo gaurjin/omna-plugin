@@ -1795,7 +1795,7 @@ def test_omna_alone_shows_the_short_help_not_an_error(capsys):
 
 
 def test_the_help_says_nothing_about_an_uninstall_button():
-    """F14: the Mac panel has no Uninstall button (Constitution 9b)."""
+    """F14: the Mac panel has no Uninstall button (Constitution 5)."""
     from omna_plugin import cli
     text = cli.PLAIN_HELP + cli.build_parser(show_all=True).format_help()
     assert "Uninstall button" not in text

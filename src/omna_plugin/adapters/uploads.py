@@ -109,7 +109,7 @@ class ChatGptStorageAdapter:
         if masked is None:
             from ..report import _is_secret_kind
             if stats.secrets or any(_is_secret_kind(str(k).upper()) for k in stats.counts):
-                # The only block (constitution §10): Omna read the file, found a
+                # The only block (constitution §6): Omna read the file, found a
                 # SECRET, and cannot hide it at the size ChatGPT announced.
                 return MaskOutcome(None, stats, refused="unmaskable-size")
             # Personal data only (issue 23, 2026-12-08: a blacked-out PDF grows,
