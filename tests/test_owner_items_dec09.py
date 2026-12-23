@@ -288,9 +288,9 @@ def test_49_help_all_shows_every_command_and_hidden_ones_still_work(capsys):
     with pytest.raises(SystemExit):
         cli.main(["--help", "--all"])
     out = capsys.readouterr()[0]
-    assert len(_listed(out)) == 33, _listed(out)
+    assert len(_listed(out)) == 34, _listed(out)
     assert cli.main(["help", "--all"]) == 0
-    assert len(_listed(capsys.readouterr()[0])) == 33
+    assert len(_listed(capsys.readouterr()[0])) == 34
     assert cli.main(["version"]) == 0                     # hidden, still works
 
 

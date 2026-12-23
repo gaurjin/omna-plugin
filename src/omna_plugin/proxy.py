@@ -34,7 +34,7 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from . import pdf, picture, shared, totals, onemasker, config, crashlog, pause, ext_l3, extension_auth, mappings, ocr, receipts, turns
+from . import pdf, picture, shared, totals, onemasker, config, crashlog, pause, ext_l3, extension_auth, mappings, ocr, receipts, receipts_page, turns
 from .engine import MaskingSession, engine_version
 from .pipeline import MaskStats, Pipeline
 from .pipeline import _merge as _merge_ws_stats
@@ -133,10 +133,10 @@ _BOOT_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Omna</ti
   } else {
     try { k = sessionStorage.getItem('omna_k'); } catch (e) {}
   }
-  if (!k) { say('This page needs its local token. Run `omna dashboard` (or `omna mappings`) in a terminal to open it.'); return; }
+  if (!k) { say('This page needs its local token. Run `omna dashboard`, `omna mappings` or `omna receipts` in a terminal to open it.'); return; }
   try {
     const r = await fetch(location.pathname, {headers: {authorization: 'Bearer ' + k}, cache: 'no-store'});
-    if (!r.ok) { say('That token is not valid any more. Run `omna dashboard` (or `omna mappings`) again.'); return; }
+    if (!r.ok) { say('That token is not valid any more. Run `omna dashboard`, `omna mappings` or `omna receipts` again.'); return; }
     const html = await r.text();
     document.open(); document.write(html); document.close();
   } catch (e) { say('Omna is not running. Start it with `omna start -d`.'); }
@@ -514,8 +514,10 @@ def create_app(
             "v": receipts.FORMAT, "product": "chrome", "engine": engine, "kind": kind,
             "door": "chrome", "route": kind, "host": site, "upstream": site, "status": 200,
             "finds": finds, **receipts.totals_of(finds),
-            "sent": receipts.sent_of(finds, "file" if kind in ("file", "picture") else "typed"),     # Omna for Chrome records a message when it is sent (open item 50)
+            "sent": receipts.sent_of(finds, "file" if kind in ("file", "file_name", "picture") else "typed"),     # Omna for Chrome records a message when it is sent (open item 50)
         }
+        if kind == "sent_as_is" and (kinds := receipts.valid_kinds(body.get("as_is"))):
+            rec["as_is"] = kinds        # what went as it was: kinds and numbers, for the Receipts page only
         if unlisted:
             # Found by the Mac app, which reports a count but no L6 list.
             rec["unlisted"] = unlisted
@@ -667,6 +669,21 @@ def create_app(
         return JSONResponse(await asyncio.to_thread(dash.snapshot, 7, stats.get("sent_as_is", 0)))
 
     _NO_STORE = {"cache-control": "no-store"}
+
+    async def receipts_html(request: Request) -> Response:
+        if not _dashboard_ok(request):
+            return _page_or_401(request)
+        return Response(receipts_page.render(), media_type="text/html; charset=utf-8", headers=_NO_STORE)
+
+    async def receipts_json(request: Request) -> Response:
+        if not _dashboard_ok(request):
+            return _unauthorised()
+        q = request.query_params
+        days = q.get("days", "1")
+        # On a worker thread, never on the loop that masks (#208).
+        return JSONResponse(await asyncio.to_thread(
+            receipts_page.snapshot, int(days) if days.isascii() and days.isdigit() and len(days) < 4 else 1,
+            q.get("only", "all"), q.get("q", "")[:100], q.get("open", ""), q.get("have", "")), headers=_NO_STORE)
 
     async def mappings_page(request: Request) -> Response:
         if not _dashboard_ok(request):
@@ -1083,6 +1100,8 @@ def create_app(
             Route("/omna/lists", change_lists, methods=["POST"]),
             Route("/omna/dashboard", dashboard, methods=["GET"]),
             Route("/omna/dashboard.json", dashboard_json, methods=["GET"]),
+            Route("/omna/receipts", receipts_html, methods=["GET"]),
+            Route("/omna/receipts.json", receipts_json, methods=["GET"]),
             Route("/omna/mappings", mappings_page, methods=["GET"]),
             Route("/omna/mappings.json", mappings_json, methods=["GET"]),
             Route("/omna/mappings.csv", mappings_csv, methods=["GET"]),

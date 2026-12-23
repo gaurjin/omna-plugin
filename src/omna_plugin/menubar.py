@@ -448,8 +448,8 @@ def _claude_code_on() -> bool:
         return False
 
 
-def _open_report(port: int = config.DEFAULT_PORT) -> None:
-    subprocess.Popen(config.self_command() + ["dashboard", "--port", str(port)],
+def _open_report(port: int = config.DEFAULT_PORT, page: str = "dashboard") -> None:
+    subprocess.Popen(config.self_command() + [page, "--port", str(port)],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

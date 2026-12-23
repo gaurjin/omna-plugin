@@ -83,7 +83,7 @@ _TAIL_BYTES = 64 * 1024
 # beside the loop (``beside_the_loop``) stops for a moment every few lines, so
 # a message being masked waits milliseconds for its turn, not the read's end.
 _READ_BUFFER = 1024 * 1024
-_BREATHE_EVERY = 32
+_BREATHE_EVERY = 128
 _BREATHE_SECONDS = 0.001
 _BESIDE_THE_LOOP = threading.local()
 
@@ -244,6 +244,16 @@ def valid_finds(value) -> list[dict] | None:
             return None
         out.append({**{k: f[k] for k in _FIND_KEYS}, "n": f["n"], "fp": sorted(set(fp))})
     return merge_finds(out)
+
+
+def valid_kinds(value) -> dict[str, int] | None:
+    """An untrusted {"EMAIL": 2}, checked exactly; None = not one."""
+    if not isinstance(value, dict) or not 0 < len(value) <= 50:
+        return None
+    if not all(re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", str(k)) and isinstance(n, int) and not isinstance(n, bool)
+               and 0 < n <= 1_000_000 for k, n in value.items()):
+        return None
+    return dict(value)
 
 
 def _canonical(rec: dict) -> str:

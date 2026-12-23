@@ -33,6 +33,8 @@ MID_TURN = "The user sent a new message while you were working:"
 _WEB_TOOL = re.compile(r"(?i)web.?(?:fetch|search|run)|browser|chrome|playwright|puppeteer|crawl|scrape"
                        r"|(?:^|_)url(?:_|$)|(?:^|__)fetch$")
 _CLAUDE_APP = re.compile(r"mcp__claude_ai_([A-Za-z_]{1,40}?)__")
+# Other connected apps people know, named the way the person knows them.
+_KNOWN_APP = re.compile(r"(?i)(?:^|_)(gmail|slack|notion|linear|jira|hubspot|salesforce)(?:_|$)")
 _KEEP = 4096                     # how many chats, helpers and tool calls are remembered
 
 _headers: contextvars.ContextVar[dict] = contextvars.ContextVar("omna_turn_headers", default={})
@@ -127,6 +129,9 @@ class Turns:
             return app[1].replace("_", " ")
         if _WEB_TOOL.search(name):
             return "web"
+        known = _KNOWN_APP.search(name)
+        if known:
+            return {"hubspot": "HubSpot"}.get(known[1].lower(), known[1].capitalize())
         return "app" if name.startswith("mcp__") else "file"
 
     def lines(self, ids: Ids, typed: str) -> tuple[str, str]:

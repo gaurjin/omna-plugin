@@ -217,6 +217,9 @@ class Controller(NSObject, protocols=_PROTOCOLS):
         elif action in ("never_remove", "always_remove"):
             (menupanel.remove_never_hide if action == "never_remove" else menupanel.remove_always_mask)(str(arg or ""))
             self.push()
+        elif action == "receipts":
+            self.pop.performClose_(None)
+            menubar._open_report(self.port, "receipts")
         elif action == "logs":
             menupanel.open_logs()
         elif action == "feedback":

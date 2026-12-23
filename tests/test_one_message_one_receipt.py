@@ -345,3 +345,8 @@ def test_ai_messages_checked_counts_the_messages_you_send(pipe):
         old = {k: v for k, v in receipts.tail(0)[0].items() if k not in ("msg", "sent", "prev", "hash", "ts")}
         receipts.append(old)
     assert everywhere_messages() == {4}
+
+
+@pytest.mark.parametrize("tool,name", [("mcp__gmail__read", "Gmail"), ("gmail_search", "Gmail"), ("mcp__slack__history", "Slack"), ("mcp__acme-crm__find", "app"), ("read_file", "file")])
+def test_row_6_apps_people_know_are_named(tool, name):
+    assert turns.Turns().came_from("t1", tool) == name

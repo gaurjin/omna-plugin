@@ -307,7 +307,7 @@ footer{{margin-top:26px;color:var(--muted);font-size:12px;line-height:1.7}}
 code{{background:var(--line);padding:1px 5px;border-radius:4px;font-size:11.5px}}
 </style></head><body><div class="wrap">
 
-<header><h1>Omna — mappings</h1></header>
+<header><h1>Omna — mappings</h1> <a href="/omna/receipts" style="font-size:12px;color:var(--muted)">receipts &rarr;</a></header>
 <p class="sub">Every personal value Omna has masked on this machine. Real values are hidden until
 you click Reveal or Reveal all — they are never sent to this page until then. The Never hide list is shown as it is: those are values you chose to leave visible.</p>
 

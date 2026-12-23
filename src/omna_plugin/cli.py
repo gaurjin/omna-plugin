@@ -2097,38 +2097,35 @@ def cmd_enroll(a) -> int:
     return 0
 
 
-def cmd_dashboard(a) -> int:
-    """Open the live dashboard in the browser. The daemon serves it, so it has
-    to be running — say so plainly rather than opening a dead tab."""
+def _open_page(a, page: str, name: str) -> int:
+    """Open one of the pages the daemon serves in the browser. It has to be
+    running: say so plainly rather than opening a dead tab. The page is
+    token-protected (#134); the token lives in a 0600 file."""
     import webbrowser
 
     if not _health(a.port):
-        print(f"omna: the proxy isn't running, so there's nothing to show yet.", file=sys.stderr)
+        print("omna: the proxy isn't running, so there's nothing to show yet.", file=sys.stderr)
         print("  start it with `omna start -d`, then run this again.", file=sys.stderr)
         return 1
-    # The dashboard is token-protected (#134). The token lives in a 0600 file,
-    # so this command is the easy path and reading the file is the manual one.
-    url = f"{config.base_url(a.port)}/omna/dashboard#k={config.dashboard_token()}"
-    print(f"omna: opening the dashboard on {config.base_url(a.port)}")
+    url = f"{config.base_url(a.port)}/omna/{page}#k={config.dashboard_token()}"
+    print(f"omna: opening the {name} on {config.base_url(a.port)}")
     if not webbrowser.open(url):
         print(f"  (couldn't open a browser — paste this in yourself: {url})")
     return 0
+
+
+def cmd_dashboard(a) -> int:
+    return _open_page(a, "dashboard", "dashboard")
 
 
 def cmd_mappings(a) -> int:
-    """Open the Mappings Review screen in the browser — every value Omna has
-    masked, real values hidden until clicked. Same token as the dashboard."""
-    import webbrowser
+    """Every value Omna has masked, real values hidden until clicked."""
+    return _open_page(a, "mappings", "mappings review screen")
 
-    if not _health(a.port):
-        print(f"omna: the proxy isn't running, so there's nothing to show yet.", file=sys.stderr)
-        print("  start it with `omna start -d`, then run this again.", file=sys.stderr)
-        return 1
-    url = f"{config.base_url(a.port)}/omna/mappings#k={config.dashboard_token()}"
-    print(f"omna: opening the mappings review screen on {config.base_url(a.port)}")
-    if not webbrowser.open(url):
-        print(f"  (couldn't open a browser — paste this in yourself: {url})")
-    return 0
+
+def cmd_receipts(a) -> int:
+    """One line per message you sent, never a real value."""
+    return _open_page(a, "receipts", "Receipts page")
 
 
 def cmd_report(a) -> int:
@@ -2482,6 +2479,8 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     add_port(s); s.set_defaults(fn=cmd_dashboard)
     s = sub.add_parser("mappings", help="open the mappings review screen in your browser")
     add_port(s); s.set_defaults(fn=cmd_mappings)
+    s = sub.add_parser("receipts", help="open the Receipts page in your browser: one line per message you sent")
+    add_port(s); s.set_defaults(fn=cmd_receipts)
     s = sub.add_parser("enroll", help="tag this machine with an organisation/department for company reports")
     s.add_argument("--org", default="", help="organisation name")
     s.add_argument("--dept", default="", help="department name")
