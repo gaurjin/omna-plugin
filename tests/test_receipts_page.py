@@ -281,3 +281,14 @@ def test_after_a_flight_today_is_todays_on_every_screen(hours):
         rec((NOW - timedelta(hours=back)).astimezone(timezone(timedelta(hours=hours))), f"m{back}", [("EMAIL", 1, "typed")])
     for days in (1, 7):
         agree(days)
+
+
+def test_the_menu_bar_has_no_receipts_button():
+    """Owner 2026-12-22: next to "Export Proof Report" it confused people. The page
+    opens with `omna receipts` and from the dashboard and Mappings pages."""
+    from pathlib import Path
+
+    from omna_plugin import menubar
+
+    panel = (Path(menubar.__file__).parent / "assets/menubar/panel.html").read_text()
+    assert 'id="export"' in panel and 'id="receipts"' not in panel and 'send("receipts")' not in panel

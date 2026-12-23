@@ -118,7 +118,6 @@ button{cursor:default;font-family:inherit}
       <div class="rhead"><span>Recent</span><button class="link" id="clear">Clear</button></div>
       <ul class="recent" id="recent"></ul>
       <button class="big" id="export"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>Export Proof Report</button>
-      <button class="big" id="receipts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg>Receipts</button>
     </div>
   </div>
 
@@ -247,7 +246,6 @@ $("s-uploads").onclick = () => send("uploads", !(S && S.settings.uploads));
 $("s-login").onclick = () => send("login", !(S && S.settings.login));
 $("s-never").onclick = () => show("never");
 $("s-always").onclick = () => show("always");
-$("receipts").onclick = () => send("receipts");
 $("logs").onclick = () => send("logs");
 $("quit").onclick = () => send("quit");
 $("feedback").onclick = () => send("feedback");
