@@ -66,7 +66,7 @@ def ids_of(groups):
 
 
 def test_one_message_is_one_line_that_goes_up_and_says_where_from():
-    t = NOW - timedelta(seconds=20)
+    t = datetime.now().astimezone() - timedelta(seconds=20)     # not NOW: a full run takes minutes, "Working" ends after 90 seconds
     rec(t, "m1", [("EMAIL", 5, "typed")])
     assert [(r["fields"], r["status"]) for r in lines(everything())] == [(5, "Working")]
     rec(t + timedelta(seconds=2), "m1", [("EMAIL", 1, "file")])
