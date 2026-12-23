@@ -793,9 +793,9 @@ def _app_parts(obj):
 # 50 and 53): what counts under "Fields masked", and for which message. All of it
 # is hidden, counted or not. Recorded from Claude Code 2.1.355 and Codex 0.179.
 _NOT_THE_PERSON = ("This session is being continued from a previous conversation",       # the summary after /compact
-                   "<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]",            # a helper agent's report
-                   "[SYSTEM NOTIFICATION - NOT USER INPUT]",
-                   "Another Claude session sent a message:")
+                   "<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]")            # a helper agent's report
+# Only in a request Claude Code itself marks as a helper's report: a person may paste these.
+_A_REPORT = ("[SYSTEM NOTIFICATION - NOT USER INPUT]", "Another Claude session sent a message:")
 _FILE_PARTS = ("document", "image", "file", "input_file", "input_image")
 
 
@@ -835,7 +835,7 @@ def _same(part: dict) -> str:
 
 
 # What an app puts in the person's turn by itself. Any other "<" is the person's.
-_APP_NOTE = re.compile(r"<(?:environment|system|user_instructions|permissions|skill|subagent|turn_aborted|collaboration"
+_APP_NOTE = re.compile(r"<(?:environment|system[-_]|user_instructions|permissions|skill|subagent|turn_aborted|collaboration"
                        r"|apps?_|plugins?_|personality|model_switch|local-command|command-)")
 
 
@@ -886,7 +886,7 @@ def _origins(obj, msgs: list, session) -> tuple[dict[int, tuple[str, str]], "tur
             if where == "web":
                 out[id(part)] = ("web", "")
                 continue
-            if i < new_from or where == "report" or not got and text.startswith(_NOT_THE_PERSON) or m.get("type") == "agent_message":
+            if i < new_from or where == "report" or not got and text.startswith(_NOT_THE_PERSON + _A_REPORT * ids.notice) or m.get("type") == "agent_message":
                 out[id(part)] = ("again", "")
                 continue
             if ids.tool:
