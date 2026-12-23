@@ -204,3 +204,17 @@ def test_repair_only_from_the_installed_omna(tmp_path, monkeypatch):
     assert app_bundle.repair_if_stale(dest, **k) is False
     monkeypatch.setattr(app_bundle, "_is_the_installed_omna", lambda: True)
     assert app_bundle.repair_if_stale(dest, **k) is True
+
+
+def test_the_app_icon_is_the_website_o():
+    """Owner 2026-12-23: the app still showed the old slanted O. The omna.dev O
+    (omna-website/public/favicon.svg) is upright: its left and right halves match."""
+    from PIL import Image, ImageChops, ImageOps
+
+    im = Image.open(app_bundle.ICON_SRC).convert("RGBA").resize((256, 256))
+    white = Image.new("RGBA", im.size, "white")
+    white.alpha_composite(im)
+    o = white.convert("L").point(lambda v: 255 if v < 170 else 0)
+    assert o.getbbox()
+    differ = ImageChops.difference(o, ImageOps.mirror(o)).histogram()[255]
+    assert differ < 0.05 * o.histogram()[255]

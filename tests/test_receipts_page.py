@@ -266,11 +266,12 @@ def agree(days=1):
 
 
 def test_a_file_sent_alone_in_chrome_is_a_message():
+    # A week, not today: just after midnight, 40 minutes ago was yesterday.
     chrome(NOW - timedelta(minutes=40), "file", [("PHONE", 2, "file")])
-    assert agree() == {"messages": 1, "fields": 2, "uploads": 1, "as_is": 0}
+    assert agree(7) == {"messages": 1, "fields": 2, "uploads": 1, "as_is": 0}
     chrome(NOW - timedelta(minutes=20), "picture")
     chrome(NOW - timedelta(minutes=2), "not_read", note="file-not-masked:zip")
-    assert agree()["messages"] == 3 and len(lines(everything())) == 3
+    assert agree(7)["messages"] == 3 and len(lines(everything())) == 3
 
 
 @pytest.mark.parametrize("hours", [14, -12])
