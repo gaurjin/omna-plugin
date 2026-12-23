@@ -4,6 +4,7 @@ request. It owns nothing network-related."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
@@ -921,7 +922,7 @@ class Pipeline:
         if note:
             rec["note"] = note
         if session_id:
-            rec["session"] = session_id
+            rec["session"] = hashlib.sha256(str(session_id).encode("utf-8", "replace")).hexdigest()[:12]    # never the chat's own id
         try:
             receipts.append(rec)
         except OSError:

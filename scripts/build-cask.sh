@@ -12,6 +12,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 VERSION=$(.venv/bin/python -c "import tomllib,pathlib;print(tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']['version'])")
+# The curl command and its masking engine move together: an older engine here would ship silently.
+ENGINE=$(.venv/bin/python -c "import importlib.metadata as m;print(m.version('omna-pii-mask'))")
+case "$ENGINE" in "$VERSION".*) ;; *) echo "FAILED: .venv has masking engine $ENGINE, this is omna $VERSION"; exit 1 ;; esac
 IDENTITY="Developer ID Application: Gaurav Jindal (HGVZ7MLM7N)"
 ARCH=$(uname -m)
 OUT="dist/omna-${VERSION}-macos-${ARCH}.zip"

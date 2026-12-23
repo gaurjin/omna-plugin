@@ -864,12 +864,12 @@ def _origins(obj, msgs: list, session) -> tuple[dict[int, tuple[str, str]], "tur
             where = chats.came_from(*got) if got else "typed"
             if got and part.get("is_error") is True and where == "report":
                 chats.tool_failed(ids, got[0])
-            if ids.tool == "claude-code" and text.lstrip().startswith("Web page content:"):
+            if not got and ids.tool == "claude-code" and text.lstrip().startswith("Web page content:"):
                 where = "web"                                    # WebFetch hands the page to a small model
             if where == "web":
                 out[id(part)] = ("web", "")
                 continue
-            if i < new_from or where == "report" or text.startswith(_NOT_THE_PERSON) or m.get("type") == "agent_message":
+            if i < new_from or where == "report" or not got and text.startswith(_NOT_THE_PERSON) or m.get("type") == "agent_message":
                 out[id(part)] = ("again", "")
                 continue
             if ids.tool:

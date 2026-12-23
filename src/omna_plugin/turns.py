@@ -176,15 +176,20 @@ def _calls_in(evt) -> list[tuple[str, str]]:
 def reply_watcher(turns: Turns, ids: Ids, line: str):
     """``feed(bytes)`` for a reply as it goes by: remembers which tool each call
     names. It reads only, and never holds a byte back."""
-    rest = [b""]
+    rest: list[bytes] = []
     seen: set[str] = set()
 
     def feed(chunk: bytes) -> None:
-        *whole, last = (rest[0] + chunk).split(b"\n")
+        rest.append(chunk)
+        if b"\n" not in chunk and not (rest[0][:1] == b"{" and chunk.rstrip()[-1:] == b"}"):
+            if len(rest) > 100_000 or len(chunk) > 4_000_000:
+                rest.clear()
+            return
+        *whole, last = b"".join(rest).split(b"\n")
         # A WebSocket message or a plain reply is one JSON text with no line end.
         if last[:1] == b"{" and last.rstrip()[-1:] == b"}":
             whole, last = [*whole, last], b""
-        rest[0] = last if len(last) < 4_000_000 else b""
+        rest[:] = [last] if last and len(last) < 4_000_000 else []
         for ln in whole:
             if not _CALLS.search(ln):
                 continue

@@ -350,3 +350,27 @@ def test_ai_messages_checked_counts_the_messages_you_send(pipe):
 @pytest.mark.parametrize("tool,name", [("mcp__gmail__read", "Gmail"), ("gmail_search", "Gmail"), ("mcp__slack__history", "Slack"), ("mcp__acme-crm__find", "app"), ("read_file", "file")])
 def test_row_6_apps_people_know_are_named(tool, name):
     assert turns.Turns().came_from("t1", tool) == name
+
+
+# ---- found by the security review, 2026-12-22
+
+@pytest.mark.parametrize("start", ["Web page content:\n", "This session is being continued from a previous conversation"])
+def test_a_file_cannot_talk_its_way_out_of_the_count(pipe, start):
+    cc(pipe, user("look"), tools=[("t1", "Read")])
+    cc(pipe, result("t1", f"{start} {EMAIL}"), prev="msg_1")
+    assert lines() == [{"file": 1}] and everywhere() == 1
+
+
+def test_the_receipt_does_not_hold_the_chats_own_id(pipe):
+    cc(pipe, user(EMAIL), chat="my-chat-id-0001")
+    cc(pipe, user("two"), chat="my-chat-id-0001", prompt="p2")
+    a, b = receipts.tail(0)
+    assert "my-chat-id-0001" not in json.dumps([a, b]) and a["session"] == b["session"]
+
+
+def test_a_reply_with_no_line_end_costs_little():
+    import time
+    feed, t = turns.reply_watcher(turns.Turns(), turns.Ids(), ""), time.perf_counter()
+    for _ in range(20_000):
+        feed(b"x" * 100)
+    assert time.perf_counter() - t < 1
