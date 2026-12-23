@@ -618,3 +618,24 @@ def test_revert_turns_off_the_leftover_from_the_old_off_order(monkeypatch, tmp_p
         'networksetup -setautoproxyurl "Wi-Fi" " "',
         'networksetup -setautoproxystate "Wi-Fi" off',
     ]]
+
+
+def test_the_new_menu_bar_opens_only_after_the_old_one_is_gone(monkeypatch, tmp_path):
+    """2026-12-22, the owner's Mac: `open` while the old one was still closing did
+    nothing (error -600), and the icon stayed away after an update."""
+    from omna_plugin import menubar
+
+    order = []
+    monkeypatch.setattr(setup, "ensure_ca", lambda d: tmp_path / "ca.pem")
+    monkeypatch.setattr(setup.netproxy, "list_services", lambda **k: [])
+    monkeypatch.setattr(setup, "_run_batch", lambda *a, **k: 0)
+    monkeypatch.setattr(setup.launchd, "remove", lambda *a, **k: None)
+    monkeypatch.setattr(setup.app_bundle, "own_python", lambda: {})
+    monkeypatch.setattr(setup.app_bundle, "install", lambda *a, **k: tmp_path / "Omna Plugin.app")
+    monkeypatch.setattr(setup.app_bundle, "enable_login_item", lambda **k: None)
+    monkeypatch.setattr(setup.vscode, "installed", lambda: False)
+    monkeypatch.setattr(menubar, "stop_other_menu_bars", lambda: [4242])
+    monkeypatch.setattr(setup, "_wait_for_daemon_exit", lambda pid, *a, **k: order.append(f"gone {pid}"))
+    monkeypatch.setattr(setup.subprocess, "run", lambda cmd, **k: order.append(cmd[0]))
+    setup.apply()
+    assert order == ["gone 4242", "open"]

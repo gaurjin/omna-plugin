@@ -92,7 +92,9 @@ def apply(api_port: int = config.DEFAULT_PORT) -> dict:
     # #35: an old menu bar still running (e.g. from a tool folder an upgrade
     # just deleted) would turn this `open` into a no-op. Close it first.
     from .. import menubar
-    menubar.stop_other_menu_bars()
+    # And wait until it is gone: `open` during its last moments fails (-600), no icon.
+    for mb_pid in menubar.stop_other_menu_bars() or []:
+        _wait_for_daemon_exit(mb_pid, 5)
     subprocess.run(["open", str(app_path)], capture_output=True)
     vs_code = None
     if vscode.installed():
