@@ -64,6 +64,7 @@ class Ids:
     prompt: str = ""             # the message everything is done for
     notice: bool = False         # started by the app (a helper finished), not by the person
     after: str = ""              # the reply this request follows
+    own: bool = False            # the app's own request (names the chat, a status line, guesses the next message)
 
 
 def _dict(v) -> dict:
@@ -83,8 +84,9 @@ def ids_of(obj: dict, billing: str) -> Ids:
         agent = h.get("x-claude-code-agent-id") or ("helper" if line.get("cc_is_subagent") == "true" else "")
         return Ids("claude-code", str(chat), agent, h.get("x-claude-code-parent-agent-id", ""),
                    line.get("cc_prompt_id") or h.get("x-claude-code-prompt-id", ""),
-                   line.get("cc_turn_origin", "").startswith("task"),
-                   str(_dict(obj.get("thread")).get("previous_message_id") or ""))
+                   line.get("cc_turn_origin", "").startswith(("task", "peer")),
+                   str(_dict(obj.get("thread")).get("previous_message_id") or ""),
+                   h.get("x-claude-code-request-class") == "auxiliary")
     c = {**_dict(h.get("x-codex-turn-metadata")), **_dict(obj.get("client_metadata"))}
     if c.get("session_id") and c.get("thread_id"):
         parent = c.get("x-codex-parent-thread-id") or c.get("parent_thread_id") or ""

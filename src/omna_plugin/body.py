@@ -793,7 +793,9 @@ def _app_parts(obj):
 # 50 and 53): what counts under "Fields masked", and for which message. All of it
 # is hidden, counted or not. Recorded from Claude Code 2.1.355 and Codex 0.179.
 _NOT_THE_PERSON = ("This session is being continued from a previous conversation",       # the summary after /compact
-                   "<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]")            # a helper agent's report
+                   "<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]",            # a helper agent's report
+                   "[SYSTEM NOTIFICATION - NOT USER INPUT]",
+                   "Another Claude session sent a message:")
 _FILE_PARTS = ("document", "image", "file", "input_file", "input_image")
 
 
@@ -858,8 +860,9 @@ def _origins(obj, msgs: list, session) -> tuple[dict[int, tuple[str, str]], "tur
     new_from = next((i + 1 for i in range(end - 1, -1, -1) if _ai_wrote(msgs[i])), 0)
     title = (ids.tool == "claude-code" and obj.get("tools") == [] and len(msgs) == 1
              and any("<session>\n" in _text_of(b) for b in _parts_of(msgs[0])))
-    if title:                        # Claude Code names the chat: the typed words once more
-        return {id(msgs[0]): ("again", "")}, ids, ""
+    if title or ids.own:             # Claude Code names the chat, say: the typed words once more
+        return {id(m): ("web" if any(_text_of(b).lstrip().startswith("Web page content:") for b in _parts_of(m)) else "again", "")
+                for m in msgs}, ids, ""
     if not ids.tool:
         first = next((m for m in msgs if isinstance(m, dict) and m.get("role") == "user"), None)
         ids.chat = "any " + hashlib.sha256("\0".join(map(_same, _parts_of(first))).encode("utf-8", "surrogatepass")).hexdigest()

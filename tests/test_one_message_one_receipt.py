@@ -436,3 +436,31 @@ def test_an_old_tool_call_is_not_typed_again(pipe):
                                          ("mcp__claude_ai_Gmail__get_thread", "Gmail"), ("mcp__gmail__fetch", "Gmail")])
 def test_a_web_page_through_a_connector_is_a_web_page(tool, source):
     assert turns.Turns().came_from("t1", tool) == source
+
+
+# ---- recorded from Claude Code 2.1.357, 2026-12-22: two typed messages showed as 6
+
+@pytest.mark.parametrize("words", [
+    "Current state: working (for 0m)\nTool calls so far: none\nUser's most recent message: write to {}",
+    "[SUGGESTION MODE: Suggest what the user might naturally type next into Claude Code.] {}"])
+def test_claude_codes_own_requests_are_not_messages(pipe, words):
+    cc(pipe, user(f"write to {EMAIL}"))
+    with turns.headers({"x-claude-code-request-class": "auxiliary"}):
+        send(pipe, claude_code(user(words.format(EMAIL))))
+    assert messages() == 1 and everywhere() == 1
+
+
+def test_claude_codes_own_reading_of_a_page_stays_a_web_page(pipe):
+    cc(pipe, user("open it"))
+    with turns.headers({"x-claude-code-request-class": "auxiliary"}):
+        send(pipe, claude_code(user(f"Web page content:\n---\n{EMAIL}"), tools=[]))
+    assert messages() == 1 and everywhere() == 0 and again() == 0
+
+
+@pytest.mark.parametrize("origin,words", [
+    ("peer", "Another Claude session sent a message:\n<agent-message from=\"a47\">found {}</agent-message>"),
+    ("task-notification", "[SYSTEM NOTIFICATION - NOT USER INPUT]\nfound {}")])
+def test_a_helpers_report_is_not_a_message(pipe, origin, words):
+    cc(pipe, user("one"))
+    cc(pipe, user(words.format(EMAIL)), prompt="p9", origin=origin, prev="msg_1")
+    assert messages() == 1 and everywhere() == 0
