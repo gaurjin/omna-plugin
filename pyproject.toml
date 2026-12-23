@@ -50,6 +50,10 @@ Repository = "https://github.com/gaurjin/omna-plugin"
 [tool.hatch.build.targets.wheel]
 packages = ["src/omna_plugin"]
 
+# Old working copies in .claude/ went into the 1.18 to 1.20 source packages.
+[tool.hatch.build.targets.sdist]
+exclude = ["/.claude", "/.scratch"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
