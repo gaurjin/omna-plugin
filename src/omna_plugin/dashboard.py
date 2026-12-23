@@ -87,6 +87,7 @@ class _Tally:
         # an app (render's _apps). Kept only until the first app is seen.
         self.tools: dict | None = {}
         self.tool_fps: set = set()
+        self.messages: set[str] = set()
         self.chrome: list[dict] = []             # Omna for Chrome's send and file records (cli.chrome_messages)
         self._chrome_msgs: tuple[int, list] = (0, [])
 
@@ -144,7 +145,7 @@ class _Tally:
         else:
             from .cli import _is_message
 
-            if _is_message(r):
+            if _is_message(r) and receipts.new_message(r, self.messages):
                 row["messages"] += 1
         finds = [f for f in (r.get("finds") or []) if isinstance(f, dict)]
         seen = self.tool_fps

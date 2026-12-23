@@ -193,6 +193,19 @@ def sent_in(rec: dict) -> list[dict] | None:
     return [f for f in sent if isinstance(f, dict) and isinstance(f.get("n"), int) and f["n"] > 0]
 
 
+def new_message(rec: dict, seen: set[str]) -> bool:
+    """Is this the first record of a message the person sent? One message is
+    many requests of an agent and its helpers (constitution section 9). A record
+    that names no message (before 1.21, a website) is one of its own."""
+    msg = rec.get("msg")
+    if not isinstance(msg, str) or not msg:
+        return True
+    if msg in seen:
+        return False
+    seen.add(msg)
+    return True
+
+
 def totals_of(finds: list[dict]) -> dict:
     """The totals a record shows, worked out from its finds. A secret is what
     the secrets layer (L2) caught — the rule the curl command always used."""

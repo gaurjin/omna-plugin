@@ -884,6 +884,9 @@ def plain(recs: list[dict], chain: tuple) -> dict:
     from .cli import _is_message, chrome_messages
     chrome_sends = {id(r) for r in chrome_messages(recs)}
     seen: set[str] = set()
+    messages: set[str] = set()
+    failed: set[str] = set()
+    by_masking: dict[str, set[str]] = {}
     kinds: dict[str, dict] = {}
     tools: dict[tuple, dict] = {}
     unread: Counter = Counter()
@@ -902,7 +905,7 @@ def plain(recs: list[dict], chain: tuple) -> dict:
         row = tools.setdefault((tool, how), {"tool": tool, "checked_by": how, "messages": 0, "fields_masked": 0,
                                              "uploads_protected": 0, "sent_as_is": 0})
         is_msg = id(r) in chrome_sends if r.get("door") == "chrome" else _is_message(r)
-        if is_msg:
+        if is_msg and receipts.new_message(r, messages):
             row["messages"] += 1
         finds = [f for f in (r.get("finds") or []) if isinstance(f, dict)]
         new = Counter()
@@ -951,10 +954,12 @@ def plain(recs: list[dict], chain: tuple) -> dict:
             for k in kinds_here:
                 if k not in receipts.WHOLE_UNREAD:
                     partly[receipts.NOT_MASKED_WORDS.get(k, k)] += 1
-        if is_msg and r.get("masking") and r.get("door") != "chrome":
+        if is_msg and r.get("masking") and r.get("door") != "chrome" \
+                and receipts.new_message(r, by_masking.setdefault(str(r["masking"]), set())):
             masking[str(r["masking"])] += 1
         st = int(r.get("status", 200) or 0)
-        if is_msg and r.get("door") != "chrome" and note not in ("unparseable", "mask-failed") and not 200 <= st < 400:
+        if is_msg and r.get("door") != "chrome" and note not in ("unparseable", "mask-failed") and not 200 <= st < 400 \
+                and receipts.new_message(r, failed):
             errors[_why_failed(st)] += 1
     rows = sorted(tools.values(), key=lambda x: (-x["messages"], -x["fields_masked"], x["tool"]))
     rows = [t for t in rows if t["messages"] or t["fields_masked"] or t["uploads_protected"] or t["sent_as_is"]]

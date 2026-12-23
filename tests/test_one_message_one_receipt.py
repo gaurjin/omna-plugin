@@ -322,3 +322,26 @@ def test_an_odd_reply_never_breaks_the_reply():
     feed(b"data: " + deep + b"\n")
     feed(b'data: {"item":{"type":"function_call","name":[1],"call_id":{}}}\n')
     assert turns._dict("[" * 200_000) == {}
+
+
+def test_ai_messages_checked_counts_the_messages_you_send(pipe):
+    """Constitution section 9: 1 message you send = 1, on every screen, however
+    often the agent and its helpers go to the AI for it."""
+    from omna_plugin import cli, dashboard, report
+
+    def everywhere_messages():
+        live = dashboard.live(days=7)["plain"]["tools"]
+        return {cli.today_counts()[0], report.build(1)["plain"]["messages_checked"], sum(t["messages"] for t in live)}
+
+    cc(pipe, user(f"one {EMAIL}"), tools=[("t1", "Read"), ("t2", "Agent")])
+    cc(pipe, result("t1", OTHER), prev="msg_1")
+    cc(pipe, user("go"), agent="a1", tools=[("h1", "Read")])
+    cc(pipe, result("h1", THIRD), agent="a1", prev="msg_h1")
+    assert everywhere_messages() == {1}
+    cc(pipe, user("two"), prompt="p2", prev="msg_2")
+    assert everywhere_messages() == {2}
+    # Receipts from before 1.21 do not say which message they belong to: counted as before.
+    for _ in range(2):
+        old = {k: v for k, v in receipts.tail(0)[0].items() if k not in ("msg", "sent", "prev", "hash", "ts")}
+        receipts.append(old)
+    assert everywhere_messages() == {4}
