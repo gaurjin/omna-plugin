@@ -116,8 +116,7 @@ class _Book:
         note = str(rec.get("note") or "")
         if t is None:
             return
-        if t.tzinfo is None:
-            t = t.astimezone()
+        t = t.astimezone()                               # this Mac's day now, as the report has it, wherever it was written
         if note in report.CONTROL_NOTES:
             self.control.append((t, rec))
             return
@@ -125,7 +124,7 @@ class _Book:
             return
         chrome = rec.get("door") == "chrome"
         message = not chrome and _is_message(rec)
-        send = chrome and rec.get("kind") == "sent"
+        send = chrome and rec.get("kind") in ("sent", "file", "picture", "not_read")     # cli.chrome_messages picks
         sent = receipts.sent_in(rec)
         old = sent is None and (rec.get("finds") or rec.get("masked"))
         as_is = receipts.as_is_count(rec)
@@ -454,7 +453,7 @@ def _book(days: int, now: datetime) -> tuple[_Book | None, bool | None]:
     if days > 30:
         return None, None
     part = _Book()
-    for rec in receipts._iter_all(report._window_start(now, days).date()):
+    for rec in receipts._iter_all(report._window_start(now, days).date() - timedelta(days=1)):
         part.add(rec)
     return part, None
 

@@ -112,6 +112,9 @@ def test_the_page_agrees_with_the_report_for_every_period():
             chrome(t, "typed", sent)
             if rng.random() < .5:
                 chrome(t, "file", [("PHONE", 2, "file")])
+            if rng.random() < .3:                                   # a file or a picture sent with no words
+                chrome(t, rng.choice(["file", "picture", "not_read"]), note="file-not-masked:zip")
+                continue
             chrome(t + timedelta(seconds=1), "sent")
             if rng.random() < .5:                                   # the Mac-wide door saw the same send
                 rec(t + timedelta(seconds=2), "", [], app="Google Chrome", host="chatgpt.com", upstream="chatgpt.com", route="/backend-api/conversation")
@@ -253,3 +256,28 @@ def test_while_the_first_read_runs_the_period_is_there_already(monkeypatch):
     full = receipts_page.snapshot(365)
     assert full["total"]["fields"] == 2 and full["chain"]["intact"] is True
     assert lines(full)[0]["id"] == lines(d)[0]["id"], "the message the person clicked stays the same one"
+
+
+def agree(days=1):
+    want, got = report.build(days)["plain"], receipts_page.snapshot(days)["total"]
+    assert got == {"messages": want["messages_checked"], "fields": want["fields_masked"],
+                   "uploads": want["uploads_protected"], "as_is": want["sent_as_is"]}
+    return got
+
+
+def test_a_file_sent_alone_in_chrome_is_a_message():
+    chrome(NOW - timedelta(minutes=40), "file", [("PHONE", 2, "file")])
+    assert agree() == {"messages": 1, "fields": 2, "uploads": 1, "as_is": 0}
+    chrome(NOW - timedelta(minutes=20), "picture")
+    chrome(NOW - timedelta(minutes=2), "not_read", note="file-not-masked:zip")
+    assert agree()["messages"] == 3 and len(lines(everything())) == 3
+
+
+@pytest.mark.parametrize("hours", [14, -12])
+def test_after_a_flight_today_is_todays_on_every_screen(hours):
+    """A receipt keeps the clock of the place it was written in."""
+    from datetime import timezone
+    for back in (1, 8, 16, 23, 30):
+        rec((NOW - timedelta(hours=back)).astimezone(timezone(timedelta(hours=hours))), f"m{back}", [("EMAIL", 1, "typed")])
+    for days in (1, 7):
+        agree(days)
