@@ -41,6 +41,7 @@ main() {
   # to ~/.omna/install.log (shown only if something fails); the screen gets a
   # short plain welcome.
   mkdir -p "$HOME/.omna"
+  FIRST_PATH="$PATH"      # what the person's own Terminal window can find
   LOG="$HOME/.omna/install.log"
   : > "$LOG"
   echo "Installing Omna..."
@@ -50,6 +51,9 @@ main() {
     export PATH="$HOME/.local/bin:$PATH"
   fi
 
+  # Only uv's own Python: one the Mac already has (python.org, Homebrew) starts
+  # another program in its place, and macOS then shows no menu bar icon.
+  export UV_PYTHON_PREFERENCE=only-managed
   uv tool install --force --python 3.12 "$SOURCE" >>"$LOG" 2>&1 || fail "could not install the omna command"
   export PATH="$HOME/.local/bin:$PATH"
 
@@ -96,7 +100,12 @@ main() {
   echo "card and bank numbers and government IDs. Turn smart masking on: omna smart on"
   echo "Next step: add Omna for Chrome, to mask inside the chat box before you press Send:"
   echo "  https://chromewebstore.google.com/detail/omna/nnkjconloimokalfdghmhifcangdbmnc"
-  echo "All commands: omna help   (open a new Terminal window first)"
+  if (PATH="$FIRST_PATH"; command -v omna) >/dev/null 2>&1; then
+    echo "All commands: omna help"
+  else
+    uv tool update-shell >>"$LOG" 2>&1 || true
+    echo "All commands: omna help   (open a new Terminal window first)"
+  fi
 }
 
 fail() {

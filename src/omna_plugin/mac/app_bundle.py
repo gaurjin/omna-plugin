@@ -60,6 +60,21 @@ def _launcher_script(omna_bin: Path, log: Path) -> str:
     return f"#!/bin/sh\nexec {_sh_quote(str(omna_bin))} menubar >>{log_x} 2>&1\n"
 
 
+def _library_it_needs(python: Path | None, py_version: str | None) -> Path | None:
+    """The libpython file this Python cannot start without, or None (#230).
+
+    The Python that uv 0.11.7 brings to a new Mac keeps most of itself in
+    ``../lib/libpython3.12.dylib``; newer builds ship that file too but do not
+    need it. A program names the libraries it needs at the top of its file."""
+    if python is None:
+        return None
+    lib = python.parent.parent / "lib" / f"libpython{py_version}.dylib"
+    if not lib.exists():
+        return None
+    with open(python, "rb") as f:
+        return lib if lib.name.encode() in f.read(65536) else None
+
+
 def install(omna_bin: Path, *, dest: Path = APP_PATH, log: Path | None = None,
             python: Path | None = None, tool_prefix: Path | None = None,
             site_packages: Path | None = None, py_version: str | None = None) -> Path:
@@ -81,6 +96,9 @@ def install(omna_bin: Path, *, dest: Path = APP_PATH, log: Path | None = None,
         main = macos_dir / PY_NAME
         shutil.copyfile(python, main)                 # a real copy: a link is not "inside the app"
         os.chmod(main, 0o755)
+        if needed := _library_it_needs(python, py_version):
+            (dest / "Contents" / "lib").mkdir()
+            shutil.copyfile(needed, dest / "Contents" / "lib" / needed.name)
         shutil.copyfile(tool_prefix / "pyvenv.cfg", dest / "Contents" / "pyvenv.cfg")
         here = dest / "Contents" / "lib" / f"python{py_version}" / "site-packages"
         here.mkdir(parents=True, exist_ok=True)
@@ -117,11 +135,15 @@ def own_python() -> dict:
 def stale(dest: Path = APP_PATH, *, python: Path | None = None, tool_prefix: Path | None = None,
           site_packages: Path | None = None, py_version: str | None = None) -> bool:
     """Is the app's own-Python setup pointing at an Omna folder that is gone or
-    not this one (#37: an update moved Omna to another Python)? False for a
+    not this one (#37: an update moved Omna to another Python), or is the
+    library its Python needs missing (#230)? False for a
     missing app or the old shell launcher — nothing to repair there."""
     main = dest / "Contents" / "MacOS" / PY_NAME
     if not main.exists() or site_packages is None:
         return False
+    needed = _library_it_needs(python, py_version)
+    if needed and not (dest / "Contents" / "lib" / needed.name).exists():
+        return True
     pths = list((dest / "Contents" / "lib").glob("python*/site-packages/omna_a_installed_code.pth"))
     if len(pths) != 1:
         return True
