@@ -825,6 +825,18 @@ def _result(part: dict) -> tuple[str, str] | None:
     return None
 
 
+def _same(part: dict) -> str:
+    """A block as text to compare: the same words as plain text or as a block,
+    with or without a cache mark, are the same."""
+    return (_text_of(part) if part.get("type", "text") == "text" else "") or json.dumps(
+        {k: v for k, v in part.items() if k != "cache_control"}, sort_keys=True)
+
+
+# What an app puts in the person's turn by itself. Any other "<" is the person's.
+_APP_NOTE = re.compile(r"<(?:environment|system|user_instructions|permissions|skill|subagent|turn_aborted|collaboration"
+                       r"|apps?_|plugins?_|personality|model_switch|local-command|command-)")
+
+
 def _origins(obj, msgs: list, session) -> tuple[dict[int, tuple[str, str]], "turns.Ids", str]:
     """({id of a turn or block: (where it came from, its message's line)}, whose
     request this is, the line of the request). Where: "again" (sent before, or
@@ -850,7 +862,7 @@ def _origins(obj, msgs: list, session) -> tuple[dict[int, tuple[str, str]], "tur
         return {id(msgs[0]): ("again", "")}, ids, ""
     if not ids.tool:
         first = next((m for m in msgs if isinstance(m, dict) and m.get("role") == "user"), None)
-        ids.chat = "any " + hashlib.sha256(json.dumps(first, sort_keys=True).encode("utf-8", "surrogatepass")).hexdigest()
+        ids.chat = "any " + hashlib.sha256("\0".join(map(_same, _parts_of(first))).encode("utf-8", "surrogatepass")).hexdigest()
     helper = bool(ids.agent)
     out: dict[int, tuple[str, str]] = {}
     fresh: list[tuple[int, str, bool]] = []          # (block, where, does it go with the message before)
@@ -859,6 +871,8 @@ def _origins(obj, msgs: list, session) -> tuple[dict[int, tuple[str, str]], "tur
     for i, m in enumerate(msgs):
         parts = _parts_of(m)
         beside_results = any(_result(p) for p in parts)
+        if i < new_from and isinstance(m, dict):
+            out[id(m)] = ("again", "")       # what stands beside its blocks (an old tool call); the blocks say their own
         for part in parts:
             text, got = _text_of(part), _result(part)
             where = chats.came_from(*got) if got else "typed"
@@ -876,8 +890,7 @@ def _origins(obj, msgs: list, session) -> tuple[dict[int, tuple[str, str]], "tur
                 # The same words come as plain text or as a block. A chat sent whole
                 # knows a part by its place; one sent in new parts only (every message
                 # stands first) by the reply it follows; both by its message's own id.
-                same = (text if part.get("type", "text") == "text" else "") or json.dumps(
-                    {k: v for k, v in part.items() if k != "cache_control"}, sort_keys=True)
+                same = _same(part)
                 copies[same] = copies.get(same, 0) + 1           # two equal paragraphs in one message are two
                 spots = [f"at {ids.after} {i}"] + ([f"in {ids.prompt}"] if ids.prompt else [])
                 marks = {hashlib.sha256(f"{ids.chat}\0{ids.agent}\0{s}\0{copies[same]}\0{same}".encode(
@@ -894,7 +907,10 @@ def _origins(obj, msgs: list, session) -> tuple[dict[int, tuple[str, str]], "tur
                 where = "file"
             said = where == "typed" and (
                 text.startswith(turns.MID_TURN) or not beside_results
-                and not (ids.tool == "claude-code" and ids.prompt) and not text.startswith("<"))
+                and not (ids.tool == "claude-code" and ids.prompt)
+                and not (_APP_NOTE.match(text) if not ids.tool else text.startswith("<")))
+            if not ids.tool and where == "file" and m.get("role") == "user" and part.get("type") in _FILE_PARTS and not beside_results:
+                said = True                  # a picture or a file with no words is a message too
             if said:
                 typed = os.urandom(8).hex()
             fresh.append((id(part), where, bool(got)))

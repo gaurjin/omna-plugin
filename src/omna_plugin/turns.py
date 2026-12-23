@@ -124,12 +124,12 @@ class Turns:
         name = name or self._tools.get(call, "")
         if name in HELPER_TOOLS:
             return "report"
-        app = _CLAUDE_APP.match(name)
+        app, known = _CLAUDE_APP.match(name), _KNOWN_APP.search(name)
+        # "fetch" of Google Drive or Gmail reads the person's own things, not a web page.
+        if _WEB_TOOL.search(name.removesuffix("fetch") if app or known else name):
+            return "web"
         if app:
             return app[1].replace("_", " ")
-        if _WEB_TOOL.search(name):
-            return "web"
-        known = _KNOWN_APP.search(name)
         if known:
             return {"hubspot": "HubSpot"}.get(known[1].lower(), known[1].capitalize())
         return "app" if name.startswith("mcp__") else "file"

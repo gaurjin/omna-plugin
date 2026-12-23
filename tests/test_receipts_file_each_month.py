@@ -123,3 +123,26 @@ def test_other_files_in_the_folder_are_not_receipts(home, monkeypatch):
     (home / "receipts-2027-1.jsonl").write_text("x\n")
     assert receipts.verify() == (True, 1, "chain intact")
     assert config.receipts_path().name == "receipts.jsonl"
+
+
+def test_two_writers_at_the_last_moment_of_a_month(home, monkeypatch):
+    """Another program writes right after this one gave the lock back."""
+    write(monkeypatch, "2026-12-31")
+    real, other = os.close, []
+
+    def close(fd):
+        real(fd)
+        if not other:
+            other.append(1)
+            head = dict(receipts._HEAD)
+            receipts._HEAD.clear()
+            lock, receipts._LOCK = receipts._LOCK, receipts.threading.Lock()
+            receipts.append({"route": "/other"})          # a process of its own: other memory, other thread lock
+            receipts._LOCK = lock
+            receipts._HEAD.clear(), receipts._HEAD.update(head)
+    monkeypatch.setattr(receipts.os, "close", close)
+    receipts.append({"route": "/mine"})
+    monkeypatch.setattr(receipts.os, "close", real)
+    monkeypatch.setattr(receipts, "_month", lambda: "2099-01")
+    receipts.append({"route": "/next-month"})
+    assert receipts.verify() == (True, 4, "chain intact")

@@ -901,6 +901,8 @@ class Pipeline:
             # this request really got.
             "masking": smart_models.mode(self.session.smart),
         }
+        if stats.turn and not stats.turn[1]:
+            rec["side"] = True                       # the app's own request (Claude Code names the chat): not a message
         from .cli import _is_message
         # The flowchart (open item 50): what counts under "Fields masked". A
         # website's own side request (a chat's title) is not something the person sent.

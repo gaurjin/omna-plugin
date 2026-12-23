@@ -374,3 +374,65 @@ def test_a_reply_with_no_line_end_costs_little():
     for _ in range(20_000):
         feed(b"x" * 100)
     assert time.perf_counter() - t < 1
+
+
+# ---- found by /code-review, 2026-12-22
+
+def messages():
+    from omna_plugin import cli, receipts_page, report
+    receipts_page._state.update(home=None, views={})
+    page = receipts_page.snapshot(1)
+    shown = {cli.today_counts()[0], report.build(1)["plain"]["messages_checked"], page["total"]["messages"]}
+    assert len(shown) == 1, shown
+    assert sum(len(h.get("lines", [])) for d in page["groups"] for h in d.get("groups", [])) == shown.copy().pop(), "a line for each, no more"
+    return shown.pop()
+
+
+def openai(pipe, *messages_):
+    send(pipe, {"model": "m", "messages": list(messages_)}, route="/v1/chat/completions", host="api.openai.com")
+
+
+def test_claude_codes_title_request_is_not_a_message(pipe):
+    send(pipe, claude_code(user(f"<session>\nwrite to {EMAIL}\n</session>\n\nWrite the title"), tools=[]))
+    cc(pipe, user(f"write to {EMAIL}"))
+    assert messages() == 1 and everywhere() == 1
+
+
+def test_a_moved_cache_mark_does_not_split_a_message(pipe):
+    def body(first, *more):
+        return {"model": "claude-x", "max_tokens": 9, "messages": [{"role": "user", "content": first}, *more]}
+    mark = {"type": "text", "text": "read it", "cache_control": {"type": "ephemeral"}}
+    call = {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "read_file", "input": {}}]}
+    send(pipe, body([mark]))
+    send(pipe, body([{"type": "text", "text": "read it"}], call, result("t1", EMAIL)))
+    send(pipe, body("read it", call, result("t1", EMAIL), {**call, "content": [{**call["content"][0], "id": "t2"}]}, result("t2", OTHER)))
+    assert messages() == 1 and lines() == [{"file": 2}]
+
+
+def test_a_message_that_starts_with_a_tag_or_is_only_a_picture_is_a_message(pipe):
+    chat = [{"role": "user", "content": f"one {EMAIL}"}]
+    openai(pipe, *chat)
+    chat += [{"role": "assistant", "content": "ok"}, {"role": "user", "content": f"<div>{OTHER}</div> why is this not centred?"}]
+    openai(pipe, *chat)
+    assert messages() == 2 and lines() == [{"typed": 1}, {"typed": 1}]
+    chat += [{"role": "assistant", "content": "ok"}, {"role": "user", "content": [{"type": "file", "file": {"file_id": "f1"}}]}]
+    openai(pipe, *chat)
+    assert messages() == 3
+    chat += [{"role": "assistant", "content": "ok"}, {"role": "user", "content": "<environment_context>\n  <cwd>/x</cwd>\n</environment_context>"}]
+    openai(pipe, *chat)
+    assert messages() == 3, "an app's own note is not a message"
+
+
+def test_an_old_tool_call_is_not_typed_again(pipe):
+    call = {"role": "assistant", "content": [{"type": "text", "text": "ok"}], "tool_calls": [
+        {"id": "c1", "type": "function", "function": {"name": "send", "arguments": json.dumps({"to": EMAIL})}}]}
+    for n in range(3):
+        openai(pipe, {"role": "user", "content": "go"}, call, {"role": "tool", "tool_call_id": "c1", "content": "done"},
+               *[x for i in range(n) for x in ({"role": "assistant", "content": "ok"}, {"role": "user", "content": f"more {i}"})])
+    assert everywhere() == 0
+
+
+@pytest.mark.parametrize("tool,source", [("mcp__claude_ai_Firecrawl__scrape", "web"), ("mcp__claude_ai_Google_Drive__fetch", "Google Drive"),
+                                         ("mcp__claude_ai_Gmail__get_thread", "Gmail"), ("mcp__gmail__fetch", "Gmail")])
+def test_a_web_page_through_a_connector_is_a_web_page(tool, source):
+    assert turns.Turns().came_from("t1", tool) == source

@@ -1132,7 +1132,7 @@ def _is_message(r: dict) -> bool:
     note = str(r.get("note") or "")
     # A WebSocket receipt (101) always records 0 bytes (both doors): it is a chat.
     empty = r.get("bytes_in", 1) == 0 and r.get("status") != 101
-    if note == "tls-refused" or note.startswith("passthrough-") or empty:
+    if note == "tls-refused" or note.startswith("passthrough-") or empty or r.get("side"):
         return False
     route = str(r.get("route", "")).split("?", 1)[0]
     host = str(r.get("upstream") or r.get("host") or "")

@@ -520,11 +520,11 @@ def _append(record: dict) -> dict:
                 # #171: a crash mid-write leaves a last line with no newline;
                 # start on a fresh line so this receipt is not glued onto it.
                 f.write(("\n" if _ends_mid_line(path) else "") + line + "\n")
+            stamp = _stamp(path)                  # before the lock goes: after it, this may be another process's line
+            if stamp is not None:
+                _HEAD[str(path)] = (stamp, rec["hash"])
         finally:
             os.close(lock)                        # gives the lock back
-        stamp = _stamp(path)
-        if stamp is not None:
-            _HEAD[str(path)] = (stamp, rec["hash"])
     try:
         from . import totals
         totals.add(rec)        # the menu bar's running totals (decisions 14, 19)

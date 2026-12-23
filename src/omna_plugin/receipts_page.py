@@ -240,7 +240,7 @@ class _View:
                 rows.append(row)
                 if line.browser:
                     sends.setdefault(line.site, []).append(row)
-            elif row["fields"] or row["files"] or row["pictures"] or row["as_is"] or row["blocked"] or row["again"]:
+            elif row["fields"] or row["files"] or row["pictures"] or row["as_is"] or row["blocked"]:
                 loose.append(row)
         for v in sends.values():
             v.sort(key=lambda r: r["at"])
