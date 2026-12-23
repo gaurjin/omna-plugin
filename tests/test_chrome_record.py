@@ -137,3 +137,15 @@ async def test_a_paused_curl_command_keeps_no_chrome_record(c, monkeypatch):
     assert r.status_code == 200 and r.json()["kept"] is False, r.json()
     assert receipts.count() == 0
     assert totals.read()["fields_masked"] == 0 and totals.read()["uploads_protected"] == 0
+
+
+async def test_a_send_pressed_again_is_the_same_message(c):
+    """claude.ai refused the first try (a file still loading), 2026-12-22: 2 lines for 1 message."""
+    from omna_plugin import onemasker, sites
+    body = {"kind": "sent", "site": "claude.ai", "finds": []}
+    assert (await c.post("/omna/record", auth=EXT, json=body)).status_code == 200
+    onemasker._VOUCHED.clear()
+    r = await c.post("/omna/record", auth=EXT, json={**body, "again": True})
+    assert r.json() == {"ok": True, "kept": False}
+    assert onemasker.vouched(sites.site_of("claude.ai")), "still the extension's word, or the message is masked twice"
+    assert len(receipts.tail(0)) == 1
