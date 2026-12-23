@@ -44,8 +44,7 @@ def snapshot(days: int = 7, sent_as_is: int = 0) -> dict:
     """The whole report, for /omna/dashboard.json. Kept until the log changes."""
     with _SNAPSHOT_LOCK:
         now = time.time()
-        path = config.receipts_path()
-        stamp = (str(path), receipts._stamp(path))
+        stamp = (str(config.home()), receipts.stamp())
         if (_cache["data"] is not None and _cache["days"] == days and _cache.get("stamp") == stamp
                 and 0 <= now - _cache["at"] < _CACHE_MAX_SECONDS):
             d = _cache["data"]

@@ -47,10 +47,12 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import threading
 import time
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, timedelta
+from pathlib import Path
 from typing import Iterator
 
 from . import config, vault
@@ -272,6 +274,49 @@ def _stamp(path) -> tuple[int, int] | None:
     return (st.st_mtime_ns, st.st_size)
 
 
+# A new file each month (owner 2026-12-22): receipts.jsonl is the first one, and
+# stays where and as it is; then receipts-2027-01.jsonl and so on. One chain runs
+# through all of them: a file's first receipt holds the last fingerprint of the
+# file before it.
+_MONTH_FILE = re.compile(r"receipts-(\d{4}-\d{2})\.jsonl")
+
+
+def _month() -> str:
+    return time.strftime("%Y-%m")
+
+
+def files(since: date | None = None) -> list[Path]:
+    """The receipts files, oldest first. ``since`` leaves out the ones last
+    written before that day (two days' room for a change of time zone)."""
+    first = config.receipts_path()
+    months = sorted(p for p in first.parent.glob("receipts-*.jsonl") if _MONTH_FILE.fullmatch(p.name))
+    out = [p for p in (first, *months) if p.exists()]
+    if since is None:
+        return out
+    return [p for p in out if (st := _stamp(p)) and date.fromtimestamp(st[0] / 1e9) >= since - timedelta(days=2)]
+
+
+def stamp() -> tuple:
+    """Changes whenever a receipt is written, in any file."""
+    return tuple((str(p), _stamp(p)) for p in files())
+
+
+def _file_to_write() -> Path:
+    """This month's file. Never an older file than the newest one, whatever the
+    clock says; the first file's month is the month it was last written in."""
+    first, month = config.receipts_path(), _month()
+    newest = files()[-1:] or [first]
+    name = _MONTH_FILE.fullmatch(newest[0].name)
+    st = _stamp(newest[0])
+    if name:
+        last = name[1]
+    elif st and st[1]:
+        last = time.strftime("%Y-%m", time.localtime(st[0] / 1e9))
+    else:
+        last = month
+    return first.with_name(f"receipts-{month}.jsonl") if month > last else newest[0]
+
+
 def _open_line(line: str, key: bytes | None) -> dict:
     if vault.is_sealed(line):
         try:
@@ -334,6 +379,12 @@ def _iter(path, since: date | None = None, until: date | None = None) -> Iterato
                 yield rec
 
 
+def _iter_all(since: date | None = None, until: date | None = None) -> Iterator[dict]:
+    """Every record of every file, oldest first."""
+    for path in files(since):
+        yield from _iter(path, since, until)
+
+
 def _scan_last_hash(path) -> str:
     """The hash of the last record that has one, reading the file from its end."""
     try:
@@ -388,16 +439,18 @@ def keep_anchor() -> None:
 
 
 def last_hash() -> str:
-    path = config.receipts_path()
-    stamp = _stamp(path)
-    if stamp is None or stamp[1] == 0:
-        return chain_start()
-    cached = _HEAD.get(str(path))
-    if cached and cached[0] == stamp:
-        return cached[1]
-    h = _scan_last_hash(path)
-    _HEAD[str(path)] = (stamp, h)
-    return h
+    start = chain_start
+    for path in reversed(files()):
+        stamp = _stamp(path)
+        if stamp is None or stamp[1] == 0:
+            continue
+        cached = _HEAD.get(str(path))
+        h = cached[1] if cached and cached[0] == stamp else _scan_last_hash(path)
+        _HEAD[str(path)] = (stamp, h)
+        if h != GENESIS:
+            return h
+        start = lambda: GENESIS                # noqa: E731 - a file with nothing readable in it
+    return start()
 
 
 def _missed_path():
@@ -434,7 +487,6 @@ def append(record: dict) -> dict:
 def _append(record: dict) -> dict:
     """Append ``record`` (a dict of counts/metadata) and return it with the chain fields."""
     config.ensure_home()
-    path = config.receipts_path()
     rec = dict(record)
     rec.setdefault("ts", time.strftime("%Y-%m-%dT%H:%M:%S%z"))
     key = _key(cached=True)   # before the lock: a Keychain prompt must never hold up other writers (checker D)
@@ -443,11 +495,13 @@ def _append(record: dict) -> dict:
         # restart's old and new copy, the menu bar, a command) read the same
         # last receipt and both chained onto it: the owner's proof broke twice
         # on 2026-11-21. The file lock is held from reading the last hash until
-        # the new line is written, by every process.
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-        with os.fdopen(fd, "a", encoding="utf-8") as f:
-            fcntl.flock(f.fileno(), fcntl.LOCK_EX)
-            try:
+        # the new line is written, by every process. It is always the FIRST file's
+        # lock, so two processes at the turn of a month hold the same one.
+        lock = os.open(config.receipts_path(), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            path = _file_to_write()
+            with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as f:
                 _HEAD.pop(str(path), None)        # another process may have written since
                 rec["prev"] = last_hash()
                 rec["hash"] = _hash(rec["prev"], rec)
@@ -456,9 +510,8 @@ def _append(record: dict) -> dict:
                 # #171: a crash mid-write leaves a last line with no newline;
                 # start on a fresh line so this receipt is not glued onto it.
                 f.write(("\n" if _ends_mid_line(path) else "") + line + "\n")
-                f.flush()
-            finally:
-                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+        finally:
+            os.close(lock)                        # gives the lock back
         stamp = _stamp(path)
         if stamp is not None:
             _HEAD[str(path)] = (stamp, rec["hash"])
@@ -516,17 +569,22 @@ def tail(n: int = 20, since: date | None = None, until: date | None = None) -> l
         key = None
         key_loaded = False
         recs = []
-        for line in _last_lines(config.receipts_path(), n):
+        last: list[str] = []
+        for path in reversed(files()):
+            last = _last_lines(path, n - len(last)) + last
+            if len(last) >= n:
+                break
+        for line in last:
             if vault.is_sealed(line) and not key_loaded:
                 key, key_loaded = _key(), True
             recs.append(_open_line(line, key))
         return recs
-    recs = list(_iter(config.receipts_path(), since, until))
+    recs = list(_iter_all(since, until))
     return recs[-n:] if n else recs
 
 
 def count() -> int:
-    return sum(1 for _ in _iter(config.receipts_path()))
+    return sum(1 for _ in _iter_all())
 
 
 class _Chain:
@@ -573,7 +631,7 @@ def _walk() -> Iterator[tuple[int, dict, str | None]]:
     damaged while ``omna log --verify`` and the report called it intact.
     """
     chain = _Chain()
-    for rec in _iter(config.receipts_path()):
+    for rec in _iter_all():
         problem = chain.step(rec)
         yield chain.n, rec, problem
 
@@ -599,6 +657,8 @@ class Follower:
         self._forget()
 
     def _forget(self) -> None:
+        self._closed: list[tuple[Path, tuple | None]] = []     # earlier months, read to the end
+        self._path: Path | None = None
         self._at = 0
         self._file: tuple[int, int] | None = None
         self._edge = b""
@@ -613,25 +673,38 @@ class Follower:
         return f.read(len(self._edge)) == self._edge
 
     def catch_up(self, add, restart) -> None:
+        now = files()
+        read = [p for p, _ in self._closed] + ([self._path] if self._path else [])
+        if read and (now[:len(read)] != read or any(_stamp(p) != st for p, st in self._closed)):
+            self._forget()
+            restart()
+        for path in now[len(self._closed):]:
+            if self._path != path:
+                if self._path is not None:
+                    self._closed.append((self._path, _stamp(self._path)))
+                self._path, self._at, self._file, self._edge = path, 0, None, b""
+            if not self._read(path, path == now[-1], add, restart):
+                return
+
+    def _read(self, path: Path, newest: bool, add, restart) -> bool:
+        """The new lines of one file. False: gone or not whole, look again next time."""
         try:
-            f = open(config.receipts_path(), "rb", buffering=_READ_BUFFER)
+            f = open(path, "rb", buffering=_READ_BUFFER)
         except FileNotFoundError:
-            if self._file is not None or self._at:
-                self._forget()
-                restart()
-            return
+            return False
         with f:
-            if not self._continues(f):
+            if self._file is not None and not self._continues(f):
                 self._forget()
                 restart()
-                st = os.fstat(f.fileno())
-                self._file = (st.st_dev, st.st_ino)
+                return self.catch_up(add, restart) or False
+            st = os.fstat(f.fileno())
+            self._file = (st.st_dev, st.st_ino)
             f.seek(self._at)
             key = None
             key_loaded = False
             last = b""
             for n, raw in enumerate(f, 1):
-                if not raw.endswith(b"\n"):
+                if newest and not raw.endswith(b"\n"):
                     break            # still being written: read it whole next time
                 _breathe(n)
                 self._at += len(raw)
@@ -649,6 +722,7 @@ class Follower:
             if last:
                 f.seek(max(0, self._at - self._EDGE))
                 self._edge = f.read(self._at - f.tell())
+        return True
 
     def verify(self) -> tuple[bool, int, str]:
         """What ``verify()`` says about the lines read so far."""

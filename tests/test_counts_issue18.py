@@ -46,7 +46,7 @@ def test_the_curl_command_accepts_a_sent_record():
 
 def test_a_chrome_send_that_never_reached_the_door_counts_once(home, monkeypatch):
     now = time.time()
-    monkeypatch.setattr(receipts, "tail", lambda n=20: [_chrome_sent(now - 100), _chrome_sent(now - 50)])
+    monkeypatch.setattr(receipts, "tail", lambda n=20, **_: [_chrome_sent(now - 100), _chrome_sent(now - 50)])
     assert cli.today_counts()[0] == 2
 
 
@@ -54,14 +54,14 @@ def test_a_chrome_send_the_door_also_saw_is_not_counted_twice(home, monkeypatch)
     now = time.time()
     recs = [_chrome_sent(now - 100), _door_msg(now - 99),          # routed: the door's receipt counts it
             _chrome_sent(now - 10)]                                # paused: only the record says it
-    monkeypatch.setattr(receipts, "tail", lambda n=20: recs)
+    monkeypatch.setattr(receipts, "tail", lambda n=20, **_: recs)
     assert cli.today_counts()[0] == 2
 
 
 def test_another_apps_message_does_not_hide_a_chrome_send(home, monkeypatch):
     now = time.time()
     recs = [_chrome_sent(now - 100), _door_msg(now - 99, app="claude")]   # Claude Code, not a browser
-    monkeypatch.setattr(receipts, "tail", lambda n=20: recs)
+    monkeypatch.setattr(receipts, "tail", lambda n=20, **_: recs)
     assert cli.today_counts()[0] == 2
 
 
@@ -76,7 +76,7 @@ def test_a_long_reply_does_not_make_one_send_count_twice(home, monkeypatch):
     now = time.time()
     door = _door_msg(now - 60)
     door["ms"] = 45_000                                      # sent at now-105, answered for 45 s
-    monkeypatch.setattr(receipts, "tail", lambda n=20: [_chrome_sent(now - 105), door])
+    monkeypatch.setattr(receipts, "tail", lambda n=20, **_: [_chrome_sent(now - 105), door])
     assert cli.today_counts()[0] == 1
 
 
@@ -84,6 +84,6 @@ def test_the_report_does_not_count_a_sent_note_as_a_request(home, monkeypatch):
     from omna_plugin import report
 
     now = time.time()
-    monkeypatch.setattr(receipts, "tail", lambda n=20: [_chrome_sent(now - 100), _door_msg(now - 99)])
+    monkeypatch.setattr(receipts, "tail", lambda n=20, **_: [_chrome_sent(now - 100), _door_msg(now - 99)])
     r = report.build(1)
     assert r["requests"] == 1, r["requests"]

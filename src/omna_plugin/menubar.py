@@ -21,7 +21,7 @@ from pathlib import Path
 
 import httpx
 
-from . import config, pause
+from . import config, pause, receipts
 
 POLL_SECONDS = 4
 LOGO_PATH = Path(__file__).parent / "assets" / "menubar-icon.png"
@@ -83,12 +83,7 @@ def today_counts() -> tuple[int, int]:
 
     from . import cli
 
-    p = config.receipts_path()
-    try:
-        st = p.stat()
-        key = (date.today().isoformat(), st.st_mtime_ns, st.st_size)
-    except OSError:
-        key = (date.today().isoformat(), None, None)
+    key = (date.today().isoformat(), receipts.stamp())
     if key != _today_cache["key"]:
         msgs, _refused, details = cli.today_counts()
         _today_cache.update(key=key, val=(msgs, details))

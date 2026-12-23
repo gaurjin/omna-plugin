@@ -1017,7 +1017,7 @@ def today_counts() -> tuple[int, int, int]:
     from datetime import date
 
     today = date.today().isoformat()
-    todays = [r for r in receipts.tail(0) if str(r.get("ts", "")).startswith(today) and r.get("door") != "control"]
+    todays = [r for r in receipts.tail(0, since=date.today()) if str(r.get("ts", "")).startswith(today) and r.get("door") != "control"]
     refused = sum(1 for r in todays if r.get("note") == "tls-refused")
     seen: set[str] = set()
     msgs = sum(1 for r in todays if _is_message(r) and receipts.new_message(r, seen)) + _chrome_sends_not_seen(todays)
