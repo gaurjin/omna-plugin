@@ -150,3 +150,32 @@ def test_deepai_second_message_does_not_count_the_first_again(tmp_path, monkeypa
         assert MAIL not in sent.decode() and TEL not in sent.decode() and other not in sent.decode()
     totals._CACHE.update(stamp=None, data=None)
     assert totals.read()["fields_masked"] == 3
+
+
+# ---- code review 2026-12-25
+
+def test_a_message_field_that_is_not_utf8_does_not_stop_the_other_fields(tmp_path, monkeypatch):
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    data = "caf\u00e9 ".encode("latin-1") + MAIL.encode()
+    out, st = Pipeline(MaskingSession())._typed_field(data, "tokens")      # no error: read the way a file is
+    assert out == data and st.files == 0 and st.files_unread == 0          # goes as it is, and it is not an upload
+    bom = "\ufeffwrite to ".encode("utf-16") + MAIL.encode("utf-16-le")    # text Omna can read: masked
+    out, st = Pipeline(MaskingSession())._typed_field(bom, "tokens")
+    assert MAIL.encode("utf-16-le") not in out and st.files == 0
+
+
+def test_gemini_side_values_omna_cannot_read_do_not_unmask_the_message(tmp_path, monkeypatch):
+    r = GEM["requests"][0]
+    obj = json.loads(r["json"].replace("__MSG__", MSG))
+    obj["debugJson"] = "{not json"                                  # a new field of Google's
+    obj["sessionRequest"]["initialRequest"]["sessionStart"]["bard"]["requestTemplate"]["clientTurnId"] = ["a", "list"]
+    body = (r["form_head"] + quote(json.dumps(obj, ensure_ascii=False, separators=(",", ":")), safe="!'()*")).encode()
+    sent, meta = _send(tmp_path, monkeypatch, GEM["host"], GEM["path"], GEM["content_type"], body)
+    assert MAIL not in unquote(sent.decode()) and TEL not in unquote(sent.decode())
+    assert _recorded(meta)
+
+
+def test_gemini_json_nested_too_deep_is_refused_cleanly():
+    deep = "[" * 100_000 + "]" * 100_000
+    out = Pipeline(MaskingSession()).mask_channel(("count=1&ofs=0&req0___data__=" + quote("{\"a\":" + deep + "}")).encode())
+    assert out.refused == "mask-failed"

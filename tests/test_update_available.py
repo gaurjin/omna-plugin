@@ -111,3 +111,16 @@ def test_the_panel_has_the_update_button():
     from importlib.resources import files
     page = files("omna_plugin").joinpath("assets/menubar/panel.html").read_text(encoding="utf-8")
     assert 'id="updatebox"' in page and 'send("update")' in page and "Update available: Omna " in page
+
+
+def test_a_homebrew_install_is_told_to_update_with_homebrew(home, monkeypatch, capsys):
+    # Code review 2026-12-25: the curl line would put a second copy beside the Homebrew one.
+    monkeypatch.setattr(updatecheck.sys, "frozen", True, raising=False)
+    (home / "update.json").write_text(json.dumps({"latest": "1.99"}))
+    out = _status(monkeypatch, capsys)
+    assert "  To update: brew upgrade omna\n" in out and "curl" not in out
+    ran = []
+    monkeypatch.setattr(menupanel.subprocess, "run", lambda cmd, **kw: ran.append(cmd))
+    monkeypatch.setattr(menupanel.sys, "platform", "darwin")
+    menupanel.update_now()
+    assert "brew upgrade omna" in ran[0][2] and "curl" not in ran[0][2]

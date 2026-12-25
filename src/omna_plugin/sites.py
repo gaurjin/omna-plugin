@@ -371,8 +371,7 @@ SITES: tuple[Site, ...] = (
     # as a form to /hacking_is_a_serious_crime (field "chatHistory"): the send,
     # counted once. Its copies are masked as the person's fields wherever they
     # are and count nothing: the saved chat at /save_chat_session ("messages")
-    # and the one handed to its advertising partner at /gravity-display-proxy
-    # (JSON, messages[].content).
+    # and the one posted to /gravity-display-proxy (JSON, messages[].content).
     Site("DeepAI", ("deepai.org",), person_text=("chatHistory", "messages", "content"),
          sends=(("api.deepai.org", r"^/hacking_is_a_serious_crime$"),)),
     # Recorded the same day: POST /api/search (JSON), the message in "inputTranscript".

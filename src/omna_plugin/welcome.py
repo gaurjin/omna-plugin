@@ -19,10 +19,11 @@ CHROME_LINK = "https://chromewebstore.google.com/detail/omna/nnkjconloimokalfdgh
 
 
 def show(commands, *, mac: bool = True, chrome: bool = False, claude_code: bool = False,
-         new_window: bool = False, out=None) -> None:
+         new_window: bool = False, smart: bool = False, out=None) -> None:
     """``commands``: the 9 main commands, the same list `omna help` prints.
     ``chrome`` / ``claude_code``: the things to do once, shown only when they
-    apply. ``new_window``: this Terminal window cannot find `omna` yet."""
+    apply. ``new_window``: this Terminal window cannot find `omna` yet.
+    ``smart``: smart masking is already on (an update): never call it off."""
     out = out or sys.stdout
     fancy = out.isatty() and not os.environ.get("PLAIN")
     B, G, C, U, D, R = ("\033[1m", "\033[32m", "\033[36m", "\033[4m", "\033[2m", "\033[0m") if fancy else ("",) * 6
@@ -66,11 +67,17 @@ def show(commands, *, mac: bool = True, chrome: bool = False, claude_code: bool 
     say("      before any AI sees them.")
     say(wait=0.4)
 
-    say(f"  {D}○{R} {B}Smart masking is OFF{R}  (optional)")
-    say("      Also catches names and addresses written in sentences.")
-    say("      Good for work about people: legal, health, HR, clients.")
-    say("      For coding: leave it off.")
-    say(f"      Turn it on:  {C}omna smart on{R}")
+    if smart:
+        say(f"  {G}✓{R} {B}Smart masking is ON{R}")
+        say("      Also catches names and addresses written in sentences.")
+        say("      Good for work about people: legal, health, HR, clients.")
+        say(f"      Turn it off:  {C}omna smart off{R}")
+    else:
+        say(f"  {D}○{R} {B}Smart masking is OFF{R}  (optional)")
+        say("      Also catches names and addresses written in sentences.")
+        say("      Good for work about people: legal, health, HR, clients.")
+        say("      For coding: leave it off.")
+        say(f"      Turn it on:  {C}omna smart on{R}")
     say(wait=0.4)
 
     todo = ([("Quit Chrome and open it again.", None)] if chrome else []) + (

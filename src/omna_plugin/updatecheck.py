@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import time
 
 import httpx
@@ -25,13 +26,18 @@ from . import config, installping
 
 # What omna.dev/cli/install.sh itself fetches and runs.
 URL = "https://github.com/gaurjin/omna-plugin/releases/latest/download/install.sh"
-INSTALL_LINE = "curl -fsSL https://omna.dev/cli/install.sh | bash"
 TIMEOUT = 5.0
 _PLAIN = re.compile(r"\d+(\.\d+){1,2}")
 
 
 def _path():
     return config.home() / "update.json"
+
+
+def update_line() -> str:
+    """The one line that updates this copy. The Homebrew build is updated by
+    Homebrew: the install line would put a second copy beside it."""
+    return "brew upgrade omna" if getattr(sys, "frozen", False) else "curl -fsSL https://omna.dev/cli/install.sh | bash"
 
 
 def installed() -> str:

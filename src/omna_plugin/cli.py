@@ -1196,7 +1196,7 @@ def cmd_status(a) -> int:
 
         new = updatecheck.available()       # open item 55: a small saved file, never the internet
         if new:
-            out += ["", f"  Update available: Omna {new}", f"  To update: {updatecheck.INSTALL_LINE}"]
+            out += ["", f"  Update available: Omna {new}", f"  To update: {updatecheck.update_line()}"]
         out += ["", f"  Omna {__version__} · more detail: omna status --details"]
 
     if not h or pause.masking_off():
@@ -1978,7 +1978,7 @@ def _remove_program() -> tuple[str, str]:
     """Delete the program this command is. ("removed", "") when it is gone;
     ("kept", where) for a copy the install line did not make (a developer's
     checkout, another tool that uses omna-plugin); ("failed", why)."""
-    prefix = Path(sys.prefix)
+    prefix = Path(sys.prefix).resolve()       # resolved: the links below are compared resolved too
     if getattr(sys, "frozen", False):
         # The Homebrew build: Homebrew put it there, so Homebrew removes it.
         brew = shutil.which("brew")
@@ -2442,7 +2442,7 @@ def cmd_welcome(a) -> int:
     from . import welcome
 
     welcome.show(MAIN_COMMANDS, mac=sys.platform == "darwin", chrome=a.chrome, claude_code=a.claude_code,
-                 new_window=a.new_window)
+                 new_window=a.new_window, smart=Policy.load().smart == "on")
     return 0
 
 

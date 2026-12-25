@@ -77,3 +77,11 @@ def test_off_a_mac_it_says_only_what_is_true_there():
 def test_no_line_is_wider_than_80_characters():
     for text in (_show(chrome=True, claude_code=True, new_window=True), _show(mac=False)):
         assert max(len(ln) for ln in text.splitlines()) <= 80
+
+
+def test_smart_masking_that_is_on_is_never_called_off():
+    # Code review 2026-12-25: an update of a Mac with smart masking on said "OFF".
+    text = _show(smart=True)
+    assert "Smart masking is OFF" not in text
+    assert "  ✓ Smart masking is ON\n" in text and "      Turn it off:  omna smart off\n" in text
+    assert _show(smart=False) == _show()                # off: the approved screen

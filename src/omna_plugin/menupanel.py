@@ -250,11 +250,11 @@ def export(period: str, fmt: str, out_dir: Path | None = None, now: float | None
 
 
 def update_now() -> None:
-    """The panel's Update button (open item 55): the install line, in a real
+    """The panel's Update button (open item 55): the update line, in a real
     Terminal window like the old menu's Uninstall, so the person sees it work
     and can type the Mac password if it is asked. Setup reopens the O."""
     if sys.platform == "darwin":
-        subprocess.run(["osascript", "-e", f'tell application "Terminal" to do script "{updatecheck.INSTALL_LINE}"',
+        subprocess.run(["osascript", "-e", f'tell application "Terminal" to do script "{updatecheck.update_line()}"',
                         "-e", 'tell application "Terminal" to activate'], capture_output=True)
 
 

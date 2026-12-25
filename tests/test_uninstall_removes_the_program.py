@@ -92,3 +92,12 @@ def test_uninstall_says_so_when_the_program_could_not_be_removed(off_a_mac, tmp_
     assert cli.main(["uninstall"]) == 1
     _, last = _last_line(capsys)
     assert "WARNING" in last and str(prefix) in last
+
+
+def test_the_command_link_goes_too_when_the_home_folder_sits_behind_a_link(off_a_mac, tmp_path, monkeypatch, capsys):
+    # Code review 2026-12-25: the link was skipped and left dangling ("no such file", not "not found").
+    (tmp_path / "real").mkdir()
+    (tmp_path / "alias").symlink_to(tmp_path / "real")
+    prefix, link = _curl_install(tmp_path / "alias", monkeypatch)
+    assert cli.main(["uninstall"]) == 0
+    assert not prefix.exists() and not link.is_symlink()

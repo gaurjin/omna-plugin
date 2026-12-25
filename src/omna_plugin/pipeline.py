@@ -363,7 +363,7 @@ class Pipeline:
                     # Gemini sends one message in two requests with the same
                     # "clientTurnId": the second is hidden again, counted once (the flowchart).
                     turn = node.get("clientTurnId") if isinstance(node, dict) else None
-                    if turn and st.finds:
+                    if isinstance(turn, str) and turn and st.finds:
                         if turn in self._turns_counted:
                             st.sent, st.again = [], st.finds
                         self._turns_counted[turn] = None
@@ -373,7 +373,10 @@ class Pipeline:
                     if masked != v["text"]:
                         v["text"], changed = masked, True
                 elif isinstance(v, str) and str(k).endswith("Json") and v[:1] == "{":
-                    inner = json.loads(v)
+                    try:
+                        inner = json.loads(v)
+                    except ValueError:
+                        continue                # not JSON after all: Google's own value, as it came
                     if walk(inner):
                         node[k], changed = json.dumps(inner, ensure_ascii=False, separators=(",", ":")), True
                 elif isinstance(v, (dict, list)):
@@ -397,7 +400,7 @@ class Pipeline:
         try:
             out = webchannel.rewrite_form(body, lambda packed: protobuf.rewrite(packed, visit),
                                           self._channel_json(total, style))
-        except (TypeError, ValueError, UnicodeEncodeError, UnicodeDecodeError):
+        except (TypeError, ValueError, UnicodeEncodeError, UnicodeDecodeError, RecursionError):
             return MaskedBody(None, MaskStats(), refused="mask-failed")
         if out is None:
             return MaskedBody(None, MaskStats(), refused="unparseable")
@@ -804,7 +807,13 @@ class Pipeline:
         of chat messages (DeepAI's "chatHistory", recorded live 2026-12-25) is
         the whole chat sent again every turn: every message is masked, only
         the last one is new (the flowchart: the old chat counts 0)."""
-        text = data.decode("utf-8")
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            # Another encoding (UTF-16, Latin-1): read the way a file is, still not an upload.
+            out, st = self.mask_file(data, "", style)
+            st.files = st.files_unread = 0
+            return out, st
         try:
             chat = json.loads(text) if text.lstrip()[:1] == "[" else None
         except ValueError:
