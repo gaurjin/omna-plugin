@@ -16,8 +16,10 @@ from pathlib import Path
 from urllib.parse import quote, unquote
 
 import pytest
+from mitmproxy.http import Response
 from mitmproxy.test import tflow
 
+from omna_plugin import totals
 from omna_plugin.engine import MaskingSession
 from omna_plugin.pipeline import Pipeline
 from omna_plugin.policy import Policy
@@ -30,10 +32,11 @@ MSG = "Test note — please write to " + MAIL + " and call " + TEL + ". Reply OK
 GEM = REC["gemini"]
 
 
-def _send(tmp_path, monkeypatch, host, path, content_type, body: bytes):
+def _send(tmp_path, monkeypatch, host, path, content_type, body: bytes, addon=None):
     """Through the system door, as Chrome without Omna for Chrome sends it."""
     monkeypatch.setenv("OMNA_HOME", str(tmp_path))
-    addon = OmnaAddon(Pipeline(MaskingSession()), Policy(), door="system", resolver=lambda peer: (1, "Google Chrome"))
+    answered = addon is not None
+    addon = addon or OmnaAddon(Pipeline(MaskingSession()), Policy(), door="system", resolver=lambda peer: (1, "Google Chrome"))
     f = tflow.tflow()
     f.request.host, f.request.port, f.request.scheme = host, 443, "https"
     f.request.headers["host"] = host
@@ -41,6 +44,12 @@ def _send(tmp_path, monkeypatch, host, path, content_type, body: bytes):
     f.request.headers["content-type"] = content_type
     f.request.set_content(body)
     asyncio.run(addon.request(f))
+    if answered:                    # the site answers: now the record is written
+        f.response = Response.make(200, b"{}", {"content-type": "application/json"})
+        addon.responseheaders(f)
+        if callable(f.response.stream):         # Gemini's answer is streamed: its end writes the record
+            f.response.stream(b"{}"), f.response.stream(b"")
+        addon.response(f)
     return f.request.get_content(), f.metadata
 
 
@@ -98,3 +107,46 @@ def test_deepai_and_andi_other_addresses_are_left_alone(tmp_path, monkeypatch, s
     body = json.dumps({"note": "mail " + MAIL}).encode()
     sent, meta = _send(tmp_path, monkeypatch, REC[site]["host"], path, "application/json", body)
     assert sent == body and not meta.get("omna_checked")
+
+
+def _numbers(tmp_path, monkeypatch, site, messages):
+    """Send each message the way the site does (every request it makes for one
+    message) and read the three numbers: (Fields masked, Uploads protected, Sent as-is)."""
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    addon = OmnaAddon(Pipeline(MaskingSession()), Policy(), door="system", resolver=lambda peer: (1, "Google Chrome"))
+    for msg in messages:
+        for r in REC[site]["requests"]:
+            if site == "gemini":
+                body = (r["form_head"] + quote(r["json"].replace("__MSG__", msg), safe="!'()*")).encode()
+                sent, _ = _send(tmp_path, monkeypatch, GEM["host"], GEM["path"], GEM["content_type"], body, addon)
+            else:
+                body = r["body"].replace("__MSG__", msg).encode()
+                sent, _ = _send(tmp_path, monkeypatch, REC[site]["host"], r["path"], r["content_type"], body, addon)
+            assert MAIL not in sent.decode() and TEL not in sent.decode()
+    totals._CACHE.update(stamp=None, data=None)     # another test's file, read a moment ago
+    t = totals.read()
+    return t["fields_masked"], t["uploads_protected"], t["sent_as_is"]
+
+
+@pytest.mark.parametrize("site", ["gemini", "deepai", "andi"])
+def test_one_message_counts_once_however_many_copies_the_site_sends(tmp_path, monkeypatch, site):
+    # The flowchart: 1 message = 1 receipt. DeepAI sends one message in four
+    # requests, Gemini in two: an email and a phone number are 2, typed, no upload.
+    assert _numbers(tmp_path, monkeypatch, site, [MSG]) == (2, 0, 0)
+
+
+def test_deepai_second_message_does_not_count_the_first_again(tmp_path, monkeypatch):
+    # DeepAI sends the whole chat every turn. Message 1: an email and a phone
+    # number. Message 2: one new email. Both stay hidden; the count is 2 + 1.
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    addon = OmnaAddon(Pipeline(MaskingSession()), Policy(), door="system", resolver=lambda peer: (1, "Google Chrome"))
+    r = REC["deepai"]["requests"][0]
+    other = "raj.patel" + "@" + "shop-example.com"
+    second = json.dumps([{"role": "user", "content": MSG}, {"role": "assistant", "content": "OK"},
+                         {"role": "user", "content": "Also copy " + other}], separators=(",", ":"))
+    for chat in ('[{"role":"user","content":"' + MSG + '"}]', second):
+        body = r["body"].replace('[{"role":"user","content":"__MSG__"}]', chat).encode()
+        sent, _ = _send(tmp_path, monkeypatch, REC["deepai"]["host"], r["path"], r["content_type"], body, addon)
+        assert MAIL not in sent.decode() and TEL not in sent.decode() and other not in sent.decode()
+    totals._CACHE.update(stamp=None, data=None)
+    assert totals.read()["fields_masked"] == 3

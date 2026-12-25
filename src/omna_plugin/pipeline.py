@@ -229,6 +229,7 @@ class Pipeline:
         # saved setting is read when each reply is restored, not at start-up.
         self.tool_rule = tool_rule or live_tool_rule
         self._route_cache: dict[str, str] = {}
+        self._turns_counted: dict[str, None] = {}     # Gemini turns already counted (_channel_json)
 
     # ------------------------------------------------------------ masking
     def mask_json(self, obj, style: str = TOKENS, careful: bool = False) -> tuple[object, MaskStats]:
@@ -359,6 +360,15 @@ class Pipeline:
             for k, v in (node.items() if isinstance(node, dict) else enumerate(node)):
                 if k == "query" and isinstance(v, dict) and isinstance(v.get("text"), str):
                     masked, st = self.mask_text(v["text"], style)
+                    # Gemini sends one message in two requests with the same
+                    # "clientTurnId": the second is hidden again, counted once (the flowchart).
+                    turn = node.get("clientTurnId") if isinstance(node, dict) else None
+                    if turn and st.finds:
+                        if turn in self._turns_counted:
+                            st.sent, st.again = [], st.finds
+                        self._turns_counted[turn] = None
+                        while len(self._turns_counted) > 200:
+                            self._turns_counted.pop(next(iter(self._turns_counted)))
                     _merge(total, st)
                     if masked != v["text"]:
                         v["text"], changed = masked, True
@@ -769,8 +779,10 @@ class Pipeline:
                     _merge(total, st)
                 field = re.search(rb'(?<![A-Za-z])name="?([^";\r\n]*)', head)
                 name = field.group(1).decode("latin-1").strip().lower() if field else ""
-                if is_file or person is None or name in person:
+                if is_file or person is None:
                     masked, st = self.mask_file(data, part_ct, style)   # a file, or words typed into the form ("prompt", finding 7)
+                elif name in person:
+                    masked, st = self._typed_field(data, style)         # a recorded site's message field: typed, not an upload
                 else:
                     # The form's own fields (claude.ai: client_upload_id, a fresh random
                     # id; found live 2026-12-14): fast masking only, like a site's own
@@ -786,6 +798,30 @@ class Pipeline:
         if not out[-1].startswith(b"--"):
             return MaskedBody(None, MaskStats(), refused="unparseable")
         return MaskedBody(out[0] + (b"\r\n" + delim).join(out[1:]), total)
+
+    def _typed_field(self, data: bytes, style: str) -> tuple[bytes, MaskStats]:
+        """A recorded site's form field that holds what the person typed. A list
+        of chat messages (DeepAI's "chatHistory", recorded live 2026-12-25) is
+        the whole chat sent again every turn: every message is masked, only
+        the last one is new (the flowchart: the old chat counts 0)."""
+        text = data.decode("utf-8")
+        try:
+            chat = json.loads(text) if text.lstrip()[:1] == "[" else None
+        except ValueError:
+            chat = None
+        if not (isinstance(chat, list) and chat
+                and all(isinstance(m, dict) and isinstance(m.get("content"), str) for m in chat)):
+            masked, st = self.mask_text(text, style)
+            return masked.encode("utf-8"), st
+        total, changed = MaskStats(), False
+        for i, m in enumerate(chat):
+            masked, st = self.mask_text(m["content"], style)
+            if i < len(chat) - 1:
+                st.sent, st.again = [], st.finds
+            _merge(total, st)
+            if masked != m["content"]:
+                m["content"], changed = masked, True
+        return (json.dumps(chat, ensure_ascii=False, separators=(",", ":")).encode("utf-8") if changed else data), total
 
     # ------------------------------------------------------------ restoring
     def restore_json(self, obj, minted: list[str] | None = None, site: str | None = None,
