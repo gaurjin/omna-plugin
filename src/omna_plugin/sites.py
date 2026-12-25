@@ -227,9 +227,13 @@ SITES: tuple[Site, ...] = (
         # processSession's channel values (read by webchannel.py); no JSON
         # field of the site holds it, so every other request of the site goes
         # byte for byte. Uploads: GeminiUploadAdapter.
-        sends=(("geminiweb-pa.clients6.google.com", r"^/v1/processSession$"),),
+        # Found live 2026-12-25 (real Chrome, signed out): some visits send the
+        # message to …/v1/executeGraphqlStream instead — the same channel form,
+        # its values JSON (the message is query.text), not the packed format.
+        # It was not listed: the message went out as typed, with no record.
+        sends=(("geminiweb-pa.clients6.google.com", r"^/v1/(?:processSession|executeGraphqlStream)$"),),
         channel=(
-        ("geminiweb-pa.clients6.google.com", r"^/v1/processSession$"),
+        ("geminiweb-pa.clients6.google.com", r"^/v1/(?:processSession|executeGraphqlStream)$"),
     ), batch=(
         # The website's own calls — list my chats, load one, rename one —
         # recorded live 2026-11-16; before 2026-11 the message itself went to
@@ -362,6 +366,17 @@ SITES: tuple[Site, ...] = (
         # box before the page encrypts. So nothing on muse.ai is the person's
         # message: it goes byte for byte (uploads still masked).
         person_text=()),
+    # Recorded live 2026-12-25 (real Chrome, signed out, one typed message; until
+    # then the message went out as typed, with no record). DeepAI posts it
+    # as a form to /hacking_is_a_serious_crime (field "chatHistory"), saves the
+    # chat at /save_chat_session ("messages") and hands a copy to its
+    # advertising partner at /gravity-display-proxy (JSON, messages[].content).
+    Site("DeepAI", ("deepai.org",), person_text=("chatHistory", "messages", "content"),
+         sends=tuple(("api.deepai.org", rf"^/{a}$")
+                     for a in ("hacking_is_a_serious_crime", "save_chat_session", "gravity-display-proxy"))),
+    # Recorded the same day: POST /api/search (JSON), the message in "inputTranscript".
+    Site("Andi", ("andisearch.com",), person_text=("inputTranscript",),
+         sends=(("andisearch.com", r"^/api/search$"),)),
 )
 
 # Every other listed AI site: one host each, nothing site-specific known yet.
@@ -378,7 +393,6 @@ OTHER_HOSTS: tuple[str, ...] = (
     "kimi.com",
     "t3.chat",
     "z.ai",
-    "andisearch.com",
     # Chinese / regional AI chatbots
     "chatglm.cn",
     "yiyan.baidu.com",
@@ -418,7 +432,6 @@ OTHER_HOSTS: tuple[str, ...] = (
     # research AI
     "app.reka.ai",
     "elicit.org",
-    "deepai.org",
     # creative tools with a real chat/prompt interface
     "midjourney.com",
     "ideogram.ai",

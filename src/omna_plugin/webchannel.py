@@ -47,17 +47,30 @@ def _b64decode(text: bytes) -> bytes | None:
         return None
 
 
-def rewrite_form(body: bytes, rewrite: Rewrite) -> bytes | None:
+def rewrite_form(body: bytes, rewrite: Rewrite, rewrite_json: Rewrite | None = None) -> bytes | None:
     """The form with every ``req<N>___data__`` value passed through
     ``rewrite``. The very same object when nothing changed; None when a data
-    value cannot be read (the caller must not send it as if it had been)."""
+    value cannot be read (the caller must not send it as if it had been).
+
+    ``rewrite_json``: for a value that is JSON instead of base64 (Gemini's
+    ``/v1/executeGraphqlStream``, found live 2026-12-25): JSON bytes in, JSON
+    bytes out. Base64 never starts with ``{``, so the two cannot be confused."""
     pairs = body.split(b"&")
     changed = False
     for i, pair in enumerate(pairs):
         key, eq, value = pair.partition(b"=")
         if not eq or not _DATA_KEY.match(key):
             continue
-        packed = _b64decode(unquote_to_bytes(value))
+        raw = unquote_to_bytes(value)
+        if rewrite_json is not None and raw[:1] == b"{":
+            new = rewrite_json(raw)
+            if new is None:
+                return None
+            if new != raw:
+                pairs[i] = key + b"=" + quote(new, safe="!'()*").encode("ascii")   # as the browser writes it
+                changed = True
+            continue
+        packed = _b64decode(raw)
         if packed is None:
             return None
         if not packed:

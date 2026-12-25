@@ -348,6 +348,35 @@ class Pipeline:
             return masked
         return visit
 
+    def _channel_json(self, total: MaskStats, style: str):
+        """Gemini's newer address (``/v1/executeGraphqlStream``, recorded live
+        2026-12-25): the channel's values are JSON. The typed message is
+        ``query.text`` — once plainly, once inside ``variablesJson`` (JSON
+        written as a string). Only it is masked; Google's own fields, its
+        anti-abuse token included, are written back exactly as they came."""
+        def walk(node) -> bool:
+            changed = False
+            for k, v in (node.items() if isinstance(node, dict) else enumerate(node)):
+                if k == "query" and isinstance(v, dict) and isinstance(v.get("text"), str):
+                    masked, st = self.mask_text(v["text"], style)
+                    _merge(total, st)
+                    if masked != v["text"]:
+                        v["text"], changed = masked, True
+                elif isinstance(v, str) and str(k).endswith("Json") and v[:1] == "{":
+                    inner = json.loads(v)
+                    if walk(inner):
+                        node[k], changed = json.dumps(inner, ensure_ascii=False, separators=(",", ":")), True
+                elif isinstance(v, (dict, list)):
+                    changed = walk(v) or changed
+            return changed
+
+        def rewrite(raw: bytes) -> bytes:
+            obj = json.loads(raw)
+            if not isinstance(obj, (dict, list)) or not walk(obj):
+                return raw
+            return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        return rewrite
+
     def mask_channel(self, body: bytes, style: str = TOKENS) -> MaskedBody:
         """Mask a message sent through Google's channel format
         (``webchannel.py``: the Gemini website since 2026-11). The text
@@ -356,7 +385,8 @@ class Pipeline:
         total = MaskStats()
         visit = self._proto_visit(total, style)
         try:
-            out = webchannel.rewrite_form(body, lambda packed: protobuf.rewrite(packed, visit))
+            out = webchannel.rewrite_form(body, lambda packed: protobuf.rewrite(packed, visit),
+                                          self._channel_json(total, style))
         except (TypeError, ValueError, UnicodeEncodeError, UnicodeDecodeError):
             return MaskedBody(None, MaskStats(), refused="mask-failed")
         if out is None:

@@ -1,0 +1,57 @@
+{
+ "about": "Recorded live 2026-12-25 (number 56): real Chrome, a brand-new profile, signed out, one made-up message. __MSG__ = where the typed message was. Google's tokens are fillers of the same shape; Andi's place is made up.",
+ "gemini": {
+  "host": "geminiweb-pa.clients6.google.com",
+  "path": "/v1/executeGraphqlStream?VER=8&gsessionid=nCShYALH-RZF6m9VJoZXuJwgbvKFju2vZPXVSD-xdB3&SID=h6TsCz8x3CoVk-Gi2QoCiB&RID=4821&AID=0&zx=ulfqqhzfgim7&t=1",
+  "content_type": "application/x-www-form-urlencoded",
+  "requests": [
+   {
+    "form_head": "count=1&ofs=0&req0___data__=",
+    "json": "{\"sessionRequest\":{\"initialRequest\":{\"clientSessionTimeUsec\":\"0\",\"clientMetadata\":{\"locale\":\"en-US\",\"requestSource\":1,\"modeId\":\"cf41b0e0dd7d53e5\",\"turnId\":\"client:chat:[\\\"document-4e0f3078-342f-4326-b563-7cbde61b003a\\\",\\\"attempt\\\",\\\"bb13961e-c426-444e-8ba3-a0072a991a64\\\",\\\"1\\\"]\"},\"sessionStart\":{\"bard\":{\"requestTemplate\":{\"interfaceLocale\":{\"languageCode\":\"en-US\"},\"enableTokenStreaming\":true,\"disableQuiz\":false,\"clientCapabilities\":[\"AST\",\"SIMPLIFIED_CONVERSATION_TURN_CONTRACT\",\"MULTI_MODE_PICKER\",\"IN_CHAT_PROMO_INLINE\",\"IN_CHAT_PROMO_OVERLAY\",\"IN_CHAT_PROMO_MODAL\",\"REMY_CONFIRMATION_BOOKING_CARD\"],\"requestedModeId\":\"cf41b0e0dd7d53e5\",\"requestedModeCategory\":\"MODE_CATEGORY_FLASH_LITE\",\"requestedThinkingLevel\":\"THINKING_LEVEL_STANDARD\",\"clientTheme\":\"CLIENT_THEME_LIGHT\",\"uiProperties\":{\"darkModeEnabled\":false},\"query\":{\"text\":\"__MSG__\",\"isZeroStatePrompt\":false},\"identifiers\":{},\"clientTurnId\":\"client:chat:[\\\"document-4e0f3078-342f-4326-b563-7cbde61b003a\\\",\\\"attempt\\\",\\\"bb13961e-c426-444e-8ba3-a0072a991a64\\\",\\\"1\\\"]\",\"botguardResponse\":\"!FAKE7LaFSJu2KBWpgyQewSrMobZModNLizUbjz-qmgQnLoDmWzi-Te2oJUmnmiLGYRyaTUcNya8MUaJLgQGzUyF3ynHELGUcU-omw3VEjanujNrEa_ibP6t8Hk2HfdN7V6tP3AqWdHFRYKuQodSVTBikTQK3MjJRWTbccUVGrgHicr4Wj2N8M4V9hAX7poNhZviKi-YLh_pBYAWgn2qtg7PSfnhcSCK5t-P2j7VMRTKz9A4qWd3HDwZz9hxZzMugDiC6QyEunKQ7bWCfCbtrQVp-cB8ioA-vK4h3X72rdDM7pxa2UbEkCXqQg-3kxCmVFwiL8NEPa_7BoiY6WTFGV-hoF9hybqQzvFeSAMvp5uFQYMfdgGcKyUTh-vKsZZYxsomwtjZLqtoTuRZA2Fz2KG58uQLb73kjvyi_ieqs59BncherqwbJXKgymBWB4ZpKhZs2b849XSPL5kJreWk3NwVB8bpKk6jZQbcRf4du4iikPNCpCzGUPSJarXRt2C7ecomER6jd-uh9Wbmn2YhCLSmHQ3-jq8CZYF4jH-8VssRXDGc4oRv8CcjWkiaLHB8kgPZ-aP8hjRs4hwaasHrJc_xPqbhnVcyCNb2XeTRZf8-qtav3A8QHnDKjQrZ3aibeuBYuqDGx2ZFu75nrHY3qm3VVqRPFt65J3jWCiXDVFPwRYrQBuJCgNqybrRm_GXNMZRFgYwWQK_8Y_b69GtJ8pH3wHNTcPjF98Jibe9T7Tm7BK73eCvZX8Sk_ritF3oSQrDksmsLbSe3LqFFs_gsfATYTxcXsKY7Vp5vzze8yAWASdMusuX-vRs83kSfZRuUJWAEUp4iiGB3ZmR6E6FABH582FJxT9rvcvDXAqRn-Dw-4GxhCe5NPnsVVJEjJYzVL6NKDtLLnchSDZut2gP75XJwVv2Gt4G7Xnp29GSuptuWFFy_9aJ-NmVjN_AXijUJqjT9ALti9XxUs3vxdkVvxjwdq4tSEBQ5Hw5omeLtxLfakG3EVGfPaX6LB_nTaQuPRPww-_h_YQhwTsw7XjbXumxcQSpXmc-7cVZhvECv-r3ZmfDuqJ47KUjd-x8-z_wfin3JpkRDWxTdCWhjRf4XYPta9XDyMnTcEssUr2SMjnSqgYzNiRe7hNRDkvGTnKbafMKcpsSyKqxEhWko_NhoG8eCqjRUYVvSsEG8DE9kDBc955DBLRgpGGrH4YXRbxfjFy2xfGyr4ef3-BPLLrs3-KgDgz4XNejhuJCveU_js6g4ZiP8rBgXbKAHrp29x-mdTPH8JJrXMsgM5fsfKXQDFay97uesDN2t7899W6GFL9rUahPTZ7Fm_hqgNW7iMePEadYKv4XPfjuvYczoN_Hnw26t9Ga52m5asrXY_by8aYhjT3xwmK2DQ-mzbquVD6hedJ847Ycdi9GBrZbgyQrWqYTLQk2y9PMakwjzkrgRwox43qS4ytZWGsw3xoRnLbwMGUeTZvgphPdPAKvKVtEmG22gXEAFkRu4Y8Wz3ewUoGuswVi-fVY-xQF4jHJg2hfkPbYe5rjC6TyEJfbX\",\"botguardSalt\":\"847899640dcc6d2d17e7d6a700400bc7\"},\"interactionMode\":\"BARD_INTERACTION_MODE_CLASSIC\"}}}}}"
+   },
+   {
+    "form_head": "count=1&ofs=1&req0___data__=",
+    "json": "{\"start\":{\"subscriptionId\":\"1\",\"persistedQueryId\":\"Xz4xYwtNcKRYdPtEpUMTjhbCjwnUXAVZczBcKFWMfS4vx=\",\"operationName\":\"graphqlSubscriptionChatTransportSubscription\",\"variablesJson\":\"{\\\"input\\\":{\\\"request\\\":{\\\"interfaceLocale\\\":{\\\"languageCode\\\":\\\"en-US\\\"},\\\"enableTokenStreaming\\\":true,\\\"disableQuiz\\\":false,\\\"clientCapabilities\\\":[\\\"AST\\\",\\\"SIMPLIFIED_CONVERSATION_TURN_CONTRACT\\\",\\\"MULTI_MODE_PICKER\\\",\\\"IN_CHAT_PROMO_INLINE\\\",\\\"IN_CHAT_PROMO_OVERLAY\\\",\\\"IN_CHAT_PROMO_MODAL\\\",\\\"REMY_CONFIRMATION_BOOKING_CARD\\\"],\\\"requestedModeId\\\":\\\"cf41b0e0dd7d53e5\\\",\\\"requestedModeCategory\\\":\\\"MODE_CATEGORY_FLASH_LITE\\\",\\\"requestedThinkingLevel\\\":\\\"THINKING_LEVEL_STANDARD\\\",\\\"clientTheme\\\":\\\"CLIENT_THEME_LIGHT\\\",\\\"uiProperties\\\":{\\\"darkModeEnabled\\\":false},\\\"query\\\":{\\\"text\\\":\\\"__MSG__\\\",\\\"isZeroStatePrompt\\\":false},\\\"identifiers\\\":{},\\\"clientTurnId\\\":\\\"client:chat:[\\\\\\\"document-4e0f3078-342f-4326-b563-7cbde61b003a\\\\\\\",\\\\\\\"attempt\\\\\\\",\\\\\\\"bb13961e-c426-444e-8ba3-a0072a991a64\\\\\\\",\\\\\\\"1\\\\\\\"]\\\",\\\"botguardResponse\\\":\\\"!FAKER6qPo7y83ak8ppj_2myXEk6WRyDakevf_BaCh5v6syVnQ5upCpwtKJ_E66BXubZRjYSkDoTrdfa528qCdffxXboMCGzzQsLwQ85nncYTbsWqVDnrsyqkm_XVde3DyTYa2NJJnHfkscikBnJYncZ8pB_hvoPrJkCKVaRoCXuW8Xp--dVPzkJ7gYNwSRN_X2FbPnSi_iK9wv3wp6Y3PTzRXwWBF5e3mFRgJz-eYbvsqgMijypJJ-SjVkBbaRZoXtJaRdnpUDyvpE7ouqn3z-opRiNGSqTbRVXQWAGqsyWoGhfL5L7A-ghiqoocXwyH3PpLKoi_WvbUS73oEybbY_vBANkCY6RMyGZhb3kAV-44xK4TyrXr9qQkmsG6LEABMJN4_Q2H-oNnQLGGG2GP6HfR5F5VFAq2dGJqJ7bKRmwC_zSeeTcHM-3Kevf4G8Qxc7ixDrUGFd9f8XFda7QpFjTgfcdgsaPgbWJxoS7mfbuCmS8PoADveRDsM4PNoAFSv2WVNTAbkUDGTknDJexsEbGuPQhaVKqgJ8Tzu3xdVqrmNzCkod67uYTPtA8UiJdNgvq5K_DwXcSH8q-qYpJpwhEQoAN6obL6JLDJ4daAf4k5aME9GyaFRegt6oZ-M85GMzbMUhbZpQJZ_u53reV7rEBfE3LfNVz-XzkXUXfSPG2wsRZbfNT4rvLQ4foYCjU5dZvQsGMS6YEd7wQf4BpuLQryS8GEmm5GFqSqWfNPhh9mjdkVCYYj6_LBYNvF9uhnBKJLtpGQBcFokxP3HG-RBioxUD7N7PP9fycRLdUXQ6CrfJYUv8xWJczSmAAFP4f_kWUEDy6XoPCxF2prw8qB5Z6vBaAAKyAdNSWDbTSkcBPeDBGcNM8qh-FS5amMJZR5RoK_Q9c8bkdQd39QEzJsipKWpWGeACMSxB9ebLRkVmJ36M2veBEpTkhKfaYQPArQ2dmMn4GV2EZaegxphDmA-oNSXcjnyEREwfzcgXxoNdtk_FzPUHqw7wt9JyDyCb-gYkEUKrUS3ruqvvQRyD2iB5BiASEGUQY5AQH4Z93WNh47_nA7y8ZZtdzFsTQC3kGRY5gpoATY-2Np2neRP5zuPVxNNyrgyMotHCSPEFEoi8-QA-f47nWXBmfxXaBiK-f7kVVt2FKfNM73KBd-kQcbHv7Mc9RhrdZ8kQe4zZzeKe7kp_EuivFKs23d3mt4ak6bgmWCZRgWQAJtPAP-KADkSRnUi5ghYgauXL2mSMFMPE5S_xG7WBc5yXidFg7BXe225twZgtpcALhfehqi7FY8-jNrU28YkcpopkWboMsvfewe7pQJv7JCfh7XdvEfHJmAhWT4eq3_APWhvUW4PsA8E-cW-xD84HJxUri5QN_em-xBqDM55tMPXKzcSx4opjQj3rrxkgvRqLgH7ASQwkp7R_Tr7bKjK2xE4j2hbbgAMofFjWsXkDqU6s9EMDayMzhwNooaigLXgtQntAXEyXG36dQ-oP5hny9de_fggs-n_VNxw7ahVeEuZxpTbaMViQ7ZXn9BsMxYUSBENQe\\\",\\\"botguardSalt\\\":\\\"6688839f6abd8f6cd2690c1332235d27\\\"},\\\"clientTurnId\\\":\\\"client:chat:[\\\\\\\"document-4e0f3078-342f-4326-b563-7cbde61b003a\\\\\\\",\\\\\\\"attempt\\\\\\\",\\\\\\\"bb13961e-c426-444e-8ba3-a0072a991a64\\\\\\\",\\\\\\\"1\\\\\\\"]\\\"},\\\"isAgentDirectMessage\\\":false,\\\"includeClientMutatingOps\\\":false,\\\"includeTurnDebugInfo\\\":false,\\\"includeDebugResponseProtos\\\":false}\"}}"
+   },
+   {
+    "form_head": "count=1&ofs=2&req0___data__=",
+    "json": "{\"sessionRequest\":{\"disconnect\":{\"reason\":\"USER_INITIATED_DISCONNECT\"}}}"
+   }
+  ]
+ },
+ "deepai": {
+  "host": "api.deepai.org",
+  "requests": [
+   {
+    "path": "/hacking_is_a_serious_crime",
+    "content_type": "multipart/form-data; boundary=----WebKitFormBoundaryHzIA7OTFNXDIbDGQ",
+    "body": "------WebKitFormBoundaryHzIA7OTFNXDIbDGQ\r\nContent-Disposition: form-data; name=\"chat_style\"\r\n\r\nchat\r\n------WebKitFormBoundaryHzIA7OTFNXDIbDGQ\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\nen\r\n------WebKitFormBoundaryHzIA7OTFNXDIbDGQ\r\nContent-Disposition: form-data; name=\"web_access_enabled\"\r\n\r\ntrue\r\n------WebKitFormBoundaryHzIA7OTFNXDIbDGQ\r\nContent-Disposition: form-data; name=\"sandbox_enabled\"\r\n\r\nfalse\r\n------WebKitFormBoundaryHzIA7OTFNXDIbDGQ\r\nContent-Disposition: form-data; name=\"chatHistory\"\r\n\r\n[{\"role\":\"user\",\"content\":\"__MSG__\"}]\r\n------WebKitFormBoundaryHzIA7OTFNXDIbDGQ\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nstandard\r\n------WebKitFormBoundaryHzIA7OTFNXDIbDGQ\r\nContent-Disposition: form-data; name=\"session_uuid\"\r\n\r\n6272caea-299f-4965-8596-1a204b1221b5\r\n------WebKitFormBoundaryHzIA7OTFNXDIbDGQ\r\nContent-Disposition: form-data; name=\"sensitivity_request_id\"\r\n\r\na61582a6-56ea-4a92-bb68-030e2fa2af93\r\n------WebKitFormBoundaryHzIA7OTFNXDIbDGQ\r\nContent-Disposition: form-data; name=\"tool_activity_support\"\r\n\r\n1\r\n------WebKitFormBoundaryHzIA7OTFNXDIbDGQ\r\nContent-Disposition: form-data; name=\"thinking_image_tool_support\"\r\n\r\n1\r\n------WebKitFormBoundaryHzIA7OTFNXDIbDGQ\r\nContent-Disposition: form-data; name=\"hacker_is_stinky\"\r\n\r\nvery_stinky\r\n------WebKitFormBoundaryHzIA7OTFNXDIbDGQ\r\nContent-Disposition: form-data; name=\"enabled_tools\"\r\n\r\n[\"image_generator\",\"image_editor\"]\r\n------WebKitFormBoundaryHzIA7OTFNXDIbDGQ--\r\n"
+   },
+   {
+    "path": "/save_chat_session",
+    "content_type": "multipart/form-data; boundary=----WebKitFormBoundary0PqhZcgft6TkLyZs",
+    "body": "------WebKitFormBoundary0PqhZcgft6TkLyZs\r\nContent-Disposition: form-data; name=\"uuid\"\r\n\r\n6272caea-299f-4965-8596-1a204b1221b5\r\n------WebKitFormBoundary0PqhZcgft6TkLyZs\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\n\r\n------WebKitFormBoundary0PqhZcgft6TkLyZs\r\nContent-Disposition: form-data; name=\"chat_style\"\r\n\r\nchat\r\n------WebKitFormBoundary0PqhZcgft6TkLyZs\r\nContent-Disposition: form-data; name=\"chat_model\"\r\n\r\nstandard\r\n------WebKitFormBoundary0PqhZcgft6TkLyZs\r\nContent-Disposition: form-data; name=\"messages\"\r\n\r\n[{\"role\":\"user\",\"content\":\"__MSG__\"}]\r\n------WebKitFormBoundary0PqhZcgft6TkLyZs--\r\n"
+   },
+   {
+    "path": "/save_chat_session",
+    "content_type": "multipart/form-data; boundary=----WebKitFormBoundarykldguFDaWAjcGHtl",
+    "body": "------WebKitFormBoundarykldguFDaWAjcGHtl\r\nContent-Disposition: form-data; name=\"uuid\"\r\n\r\n6272caea-299f-4965-8596-1a204b1221b5\r\n------WebKitFormBoundarykldguFDaWAjcGHtl\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\n\r\n------WebKitFormBoundarykldguFDaWAjcGHtl\r\nContent-Disposition: form-data; name=\"chat_style\"\r\n\r\nchat\r\n------WebKitFormBoundarykldguFDaWAjcGHtl\r\nContent-Disposition: form-data; name=\"chat_model\"\r\n\r\nstandard\r\n------WebKitFormBoundarykldguFDaWAjcGHtl\r\nContent-Disposition: form-data; name=\"messages\"\r\n\r\n[{\"role\":\"user\",\"content\":\"__MSG__\",\"sensitive_score\":0},{\"role\":\"assistant\",\"content\":\"OK\",\"sensitive_score\":0}]\r\n------WebKitFormBoundarykldguFDaWAjcGHtl--\r\n"
+   },
+   {
+    "path": "/gravity-display-proxy",
+    "content_type": "application/json",
+    "body": "{\"sessionId\":\"gr_sess_6peel90e1rnyhf45\",\"user\":{\"userId\":\"user_c571d0e6-7b4f-4152-8158-1b9c5640c777\",\"gravityVisitorId\":\"gruid_2h0l8do34mz6upos\"},\"messages\":[{\"role\":\"user\",\"content\":\"__MSG__\"}],\"placements\":[{\"placement\":\"below_response\",\"placement_id\":\"chromeless-plus\"}],\"relevancy\":0.2,\"enableFrames\":false}"
+   }
+  ]
+ },
+ "andi": {
+  "host": "andisearch.com",
+  "requests": [
+   {
+    "path": "/api/search",
+    "content_type": "application/json",
+    "body": "{\"inputTranscript\":\"__MSG__\",\"sessionId\":\"cec32e50-5c94-4feb-ac2c-1e82c31a5b3a\",\"requestAttributes\":{\"location\":\"Springfield Illinois\",\"latitude\":\"39.7817\",\"longitude\":\"-89.6501\",\"accuracy\":\"18000\",\"x-amz-lex:time-zone\":\"America/New_York\",\"compress\":\"false\",\"features\":\"deep answers\",\"persona\":\"mixed\",\"safety\":\"false\",\"cleanup\":\"true\",\"settings\":\"{\\\"useAI\\\":false,\\\"experimental\\\":false,\\\"development\\\":false}\",\"maxPayloadSize\":\"200000\"},\"sessionAttributes\":{\"format\":\"\"}}"
+   }
+  ]
+ }
+}
