@@ -255,7 +255,7 @@ def update_now() -> None:
     and can type the Mac password if it is asked. Setup reopens the O."""
     if sys.platform == "darwin":
         subprocess.run(["osascript", "-e", f'tell application "Terminal" to do script "{updatecheck.update_line()}"',
-                        "-e", 'tell application "Terminal" to activate'], capture_output=True)
+                        "-e", 'tell application "Terminal" to activate'], capture_output=True, check=False)
 
 
 def quit_omna() -> None:

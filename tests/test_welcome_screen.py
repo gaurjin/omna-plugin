@@ -37,7 +37,7 @@ def test_on_a_screen_the_words_are_the_same_with_colours_and_moving_numbers(monk
     monkeypatch.setattr(welcome.time, "sleep", waits.append)
     raw = _show(Screen(), chrome=True, claude_code=True)
     assert "\033[1m" in raw and "\033[32m" in raw and "\033[36m" in raw and "\033[4m" in raw
-    assert f"\r      Hides \033[1m680\033[0m kinds of secrets" in raw       # the number runs up...
+    assert "\r      Hides \033[1m680\033[0m kinds of secrets" in raw       # the number runs up...
     seen = "\n".join(line.rsplit("\r", 1)[-1] for line in re.sub(r"\033\[\d+m", "", raw).split("\n"))
     assert seen == APPROVED                                                 # ...and ends on the approved words
     assert waits
