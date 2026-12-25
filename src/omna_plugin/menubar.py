@@ -455,16 +455,20 @@ def _open_report(port: int = config.DEFAULT_PORT) -> None:
 
 def menu_view(h: dict | None, today: tuple[int, int] | None = None, route=None,
               claude_code_on: bool = True) -> dict:
-    """What the menu says, in plain words — pure. {"on", "paused_min", "panel", "count"}."""
+    """What the menu says, in plain words. {"on", "paused_min", "panel", "count"}."""
+    from . import updatecheck
+
+    new = updatecheck.available()            # open item 55
+    update = [(f"Update available: Omna {new}", "text")] if new else []
     if not h or pause.masking_off():
         left = pause.minutes_left()
         if left is not None:
             return {"on": False, "paused_min": left, "count": None, "panel": [
                 ("Omna is paused — nothing is hidden", "alert"),
-                (f"It turns back on by itself in {left} min", "text")]}
+                (f"It turns back on by itself in {left} min", "text"), *update]}
         return {"on": False, "paused_min": None, "count": None, "panel": [
             ("Omna is off — nothing is hidden", "alert"),
-            ("AI apps and websites see everything you send", "text")]}
+            ("AI apps and websites see everything you send", "text"), *update]}
     _msgs, details = today or (0, 0)
     doors = h.get("doors") or {}
     count = f"{_plural(details, 'private detail')} hidden today"
@@ -478,7 +482,7 @@ def menu_view(h: dict | None, today: tuple[int, int] | None = None, route=None,
                        + ("Claude Code, Chrome, Mac apps" if claude_code_on else "Chrome, Mac apps"), "text"))
     if h.get("masking") == "fast-smart-not-ready" and h.get("smart_failed"):
         panel.append(("Names in sentences are NOT hidden — restart Omna", "alert"))
-    return {"on": True, "paused_min": None, "count": count, "panel": panel}
+    return {"on": True, "paused_min": None, "count": count, "panel": panel + update}
 
 
 TICK_ROWS = [("item", RESTORE_LABEL, "restore", "restore"), ("item", STYLE_LABEL, "style", "style"),

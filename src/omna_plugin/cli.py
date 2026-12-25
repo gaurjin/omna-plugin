@@ -1192,6 +1192,11 @@ def cmd_status(a) -> int:
     rows: list[tuple[str, str, list[str]]] = []       # (mark, name, lines under it)
 
     def footer(out: list[str]) -> None:
+        from . import updatecheck
+
+        new = updatecheck.available()       # open item 55: a small saved file, never the internet
+        if new:
+            out += ["", f"  Update available: Omna {new}", f"  To update: {updatecheck.INSTALL_LINE}"]
         out += ["", f"  Omna {__version__} · more detail: omna status --details"]
 
     if not h or pause.masking_off():

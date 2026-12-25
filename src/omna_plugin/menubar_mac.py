@@ -219,6 +219,8 @@ class Controller(NSObject, protocols=_PROTOCOLS):
             self.push()
         elif action == "logs":
             menupanel.open_logs()
+        elif action == "update":
+            self._background(menupanel.update_now)
         elif action == "feedback":
             NSWorkspace.sharedWorkspace().openURL_(NSURL.URLWithString_(menupanel.FEEDBACK_URL))
         elif action == "preview":

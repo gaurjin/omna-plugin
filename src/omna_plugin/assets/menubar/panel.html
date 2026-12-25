@@ -114,6 +114,7 @@ button{cursor:default;font-family:inherit}
         </div>
       </div>
       <div id="warnbox" class="pausebox hidden"></div>
+      <div id="updatebox" class="pausebox hidden"><div class="t"><span id="updatetext"></span><button class="resume" id="update">Update</button></div></div>
       <div class="cards" id="cards"></div>
       <div class="rhead"><span>Recent</span><button class="link" id="clear">Clear</button></div>
       <ul class="recent" id="recent"></ul>
@@ -206,6 +207,8 @@ function render(s) {
   const wb = $("warnbox"); wb.textContent = "";
   wb.classList.toggle("hidden", !(s.warnings && s.warnings.length));
   for (const w of s.warnings || []) wb.append(el("div", "t", w));
+  $("updatebox").classList.toggle("hidden", !s.update);
+  $("updatetext").textContent = s.update ? "Update available: Omna " + s.update : "";
   const cards = $("cards"); cards.textContent = "";
   s.counts.forEach((n, i) => { const c = el("div", "card" + (n > 0 && i < 2 ? " on" : "")); c.append(el("b", null, String(n)), el("span", null, s.labels[i])); cards.append(c); });
   const r = $("recent"); r.textContent = "";
@@ -239,6 +242,7 @@ $("sw").onclick = () => send("toggle", !(S && S.on));
 $("nav").onclick = () => show(view === "main" ? "settings" : (view === "never" || view === "always") ? "settings" : "main");
 document.querySelectorAll("[data-pause]").forEach((b) => b.onclick = () => send("pause", b.dataset.pause));
 $("resume").onclick = () => send("resume");
+$("update").onclick = () => send("update");
 $("clear").onclick = () => send("clear_recent");
 $("export").onclick = () => show("export");
 $("s-restore").onclick = () => send("restore", !(S && S.settings.restore));

@@ -153,6 +153,8 @@ async def serve(api_port: int = config.DEFAULT_PORT, system_port: int = config.S
 
     from . import installping
     installping.start_daily_loop()   # daily "used it" count; off with OMNA_NO_TELEMETRY
+    from . import updatecheck
+    updatecheck.start_daily_loop()   # reads the newest version number once a day; sends nothing
 
     print(f"omna: masking proxy on {config.base_url(api_port)}  (engine {engine_version()}, smart={'on' if smart else 'off'}, secrets={'restored locally' if restore_secrets else 'redacted for good'})", flush=True)
     if master:

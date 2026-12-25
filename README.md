@@ -316,6 +316,11 @@ No prompts, no values, no hosts, app names, username, hostname or file path. You
 (Mac or Linux) is in the request's user-agent. The code is one short file,
 `src/omna_plugin/installping.py`. Turn it all off with `OMNA_NO_TELEMETRY=1` or `DO_NOT_TRACK=1`.
 
+Once a day Omna also reads the newest version number from the install script of the latest release
+on GitHub (the file the install line itself downloads), so `omna status` and the menu bar can say
+"Update available". It only reads: nothing about you or your computer is sent. The code is `src/omna_plugin/updatecheck.py`;
+the same two settings turn it off.
+
 Crash reports, only if you say so, to `https://omna.dev/api/public/crash`: the masked rows from
 `~/.omna/crashes.jsonl`, exactly as they sit on disk. They go only when you run `omna crash --send`,
 turn on `omna crash --always`, or answer yes to the one-time question Omna asks after a crash.

@@ -14,7 +14,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import config, pause, shared, totals
+from . import config, pause, shared, totals, updatecheck
 
 PAUSES = {"15m": 15 * 60, "1h": 60 * 60, "forever": None}
 FEEDBACK_URL = "https://omna.dev/feedback"   # same page as Omna for Chrome (owner 2026-12-08, issue 12)
@@ -118,6 +118,7 @@ def state(running: bool, now: float | None = None, login=_login_on, health: dict
         "status": list(status),
         "warnings": warn,
         "version": _version(),
+        "update": updatecheck.available(),      # open item 55: "Update available: Omna 1.22" + one button
         "proof_line": PROOF_LINE,
     }
 
@@ -246,6 +247,15 @@ def export(period: str, fmt: str, out_dir: Path | None = None, now: float | None
         path = path.with_suffix(".html")
         path.write_text(report.render_html(d))
     return path
+
+
+def update_now() -> None:
+    """The panel's Update button (open item 55): the install line, in a real
+    Terminal window like the old menu's Uninstall, so the person sees it work
+    and can type the Mac password if it is asked. Setup reopens the O."""
+    if sys.platform == "darwin":
+        subprocess.run(["osascript", "-e", f'tell application "Terminal" to do script "{updatecheck.INSTALL_LINE}"',
+                        "-e", 'tell application "Terminal" to activate'], capture_output=True)
 
 
 def quit_omna() -> None:
