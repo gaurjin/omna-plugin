@@ -204,21 +204,20 @@ def test_the_install_line_exits_0_on_a_mac_that_is_already_set_up(running, monke
     init_rc, init_out = _init_on_a_mac_without_a_terminal(monkeypatch, capsys, already_set_up=True)
     rc, screen, calls = _install_line(tmp_path, init_out, init_rc)
     assert rc == 0, f"the install line ended with exit code {rc}:\n{screen}"
-    assert "Omna is ON" in screen
     assert "Omna stays as it was set up before" in screen
     assert "nothing is masked" not in screen
     assert "Open the Terminal app" not in screen          # nothing is left for the person to do
-    assert calls.splitlines()[-2:] == ["omna init", "omna ensure"]
+    assert calls.splitlines()[-3:] == ["omna init", "omna ensure", "omna welcome"]   # ends on the welcome screen
     assert svc.version == INSTALLED, f"the running service is still Omna {svc.version}"
 
 
 def test_the_install_line_still_fails_on_a_mac_that_was_never_set_up(running, monkeypatch, capsys, tmp_path):
     """Not set up before and no terminal for the password: nothing is masked, so
-    it must not say "Omna is ON" or exit 0."""
+    it must not show the welcome screen or exit 0."""
     running(INSTALLED)
     init_rc, init_out = _init_on_a_mac_without_a_terminal(monkeypatch, capsys, already_set_up=False)
     rc, screen, calls = _install_line(tmp_path, init_out, init_rc)
-    assert rc == 1 and "Omna is ON" not in screen
+    assert rc == 1 and "omna welcome" not in calls
     assert "nothing is masked yet" in screen
     assert screen.count("Open the Terminal app, run `omna init`") == 1
     assert "omna ensure" not in calls

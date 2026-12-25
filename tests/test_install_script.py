@@ -3,11 +3,16 @@
 import os
 import re
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "install.sh"
+
+
+# The fake `omna` hands `omna welcome` to the real program: the install line prints its welcome screen.
+WELCOME = f'if [ "$1" = welcome ]; then exec "{sys.executable}" -m omna_plugin "$@"; fi\n'
 
 
 def test_nothing_runs_until_the_whole_script_has_arrived():
@@ -54,7 +59,7 @@ def _run_installer(tmp_path, system: str):
     bin_dir.mkdir()
     for name in ("uv", "omna", "curl"):
         p = bin_dir / name
-        p.write_text("#!/bin/sh\nexit 0\n")
+        p.write_text("#!/bin/sh\n" + (WELCOME if name == "omna" else "") + "exit 0\n")
         p.chmod(0o755)
     (bin_dir / "uname").write_text(f"#!/bin/sh\necho {system}\n")
     (bin_dir / "uname").chmod(0o755)
@@ -65,13 +70,16 @@ def _run_installer(tmp_path, system: str):
 def test_on_linux_the_welcome_does_not_talk_about_a_mac_or_apps_it_cannot_cover(tmp_path):
     """Reviewer B26 (2026-12-12): the Linux install said "this Mac" and listed desktop AI apps."""
     out = _run_installer(tmp_path, "Linux")
-    assert "Omna is ON" in out
-    assert "Mac" not in out and "desktop AI apps" not in out and "password" not in out
+    # The install line's own part. The welcome screen is printed by the program, which
+    # goes by the computer it really runs on: its Linux words are checked in
+    # tests/test_welcome_screen.py (test_off_a_mac_it_says_only_what_is_true_there).
+    before_welcome, _, welcome = out.partition("Welcome to Omna.")
+    assert welcome and "Mac" not in before_welcome and "password" not in before_welcome
 
 
 def test_on_a_mac_the_welcome_says_why_the_password_is_asked(tmp_path):
     out = _run_installer(tmp_path, "Darwin")
-    assert "Mac will ask for your password" in out and "desktop AI apps" in out
+    assert "Mac will ask for your password" in out and "Desktop AI apps" in out
 
 
 # Row 37 (1.18 review): the install screen hid what `omna init` prints. These are
@@ -98,7 +106,7 @@ def _install_with_init_saying(tmp_path, init_out: str, init_rc: int):
     for name in ("curl",):
         (bin_dir / name).write_text("#!/bin/sh\nexit 0\n")
     (bin_dir / "uv").write_text("#!/bin/sh\necho ' + omna-plugin==1.18'\necho 'Installed 1 executable: omna'\n")
-    (bin_dir / "omna").write_text(f'#!/bin/sh\nif [ "$1" = init ]; then cat "{tmp_path}/init.txt"; exit {init_rc}; fi\nexit 0\n')
+    (bin_dir / "omna").write_text(f'#!/bin/sh\nif [ "$1" = init ]; then cat "{tmp_path}/init.txt"; exit {init_rc}; fi\n' + WELCOME + "exit 0\n")
     (bin_dir / "uname").write_text("#!/bin/sh\necho Darwin\n")
     for p in bin_dir.iterdir():
         p.chmod(0o755)
@@ -109,9 +117,11 @@ def _install_with_init_saying(tmp_path, init_out: str, init_rc: int):
 
 def test_the_install_screen_shows_what_init_asks_the_person_to_do(tmp_path):
     rc, screen = _install_with_init_saying(tmp_path, INIT_OK, 0)
-    assert rc == 0 and "Omna is ON" in screen
-    assert "Restart your open Claude Code windows" in screen
-    assert "Chrome: quit and reopen it once" in screen
+    assert rc == 0 and "Welcome to Omna." in screen
+    # Said once, by the welcome screen, under "Two things to do once".
+    assert "Two things to do once" in screen
+    assert screen.count("Restart your open Claude Code windows") == 1
+    assert screen.count("Quit Chrome and open it again.") == 1 and "quit and reopen it once" not in screen
     assert "VS Code was NOT fully wired" in screen
     assert "Installed 1 executable" not in screen          # the technical lines stay in the log
 
@@ -120,13 +130,21 @@ def test_without_a_terminal_one_clear_line_says_open_terminal_and_run_omna_init(
     # A Mac that was never set up. On one that already was, `omna init` now ends
     # with exit code 0 (bug 3, 1.20: tests/test_update_runs_new_version.py).
     rc, screen = _install_with_init_saying(tmp_path, INIT_NO_TERMINAL, 1)
-    assert rc == 1 and "Omna is ON" not in screen
+    assert rc == 1 and "Welcome to Omna" not in screen
     assert screen.count("Open the Terminal app, run `omna init`") == 1
     assert "nothing is masked yet" in screen
     assert "Run the install line again" not in screen      # it would fail again in the same shell
     assert "omna-plugin==" not in screen and "sudo:" not in screen
     assert "a terminal is required" in (tmp_path / ".omna" / "install.log").read_text()   # kept for us
     assert not (tmp_path / ".omna" / "init.out").exists()
+
+
+def test_things_to_do_once_show_only_when_init_asked_for_them(tmp_path):
+    # An update: the certificate did not change, so no Claude Code restart is asked.
+    quiet = "\n".join(ln for ln in INIT_OK.splitlines() if "Restart your" not in ln)
+    rc, screen = _install_with_init_saying(tmp_path, quiet, 0)
+    assert rc == 0 and "One thing to do once" in screen and "Quit Chrome and open it again." in screen
+    assert "Claude Code windows" not in screen
 
 
 def test_an_init_crash_still_shows_the_log(tmp_path):

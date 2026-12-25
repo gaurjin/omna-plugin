@@ -2433,6 +2433,14 @@ def cmd_tls(a) -> int:
     return 0
 
 
+def cmd_welcome(a) -> int:
+    from . import welcome
+
+    welcome.show(MAIN_COMMANDS, mac=sys.platform == "darwin", chrome=a.chrome, claude_code=a.claude_code,
+                 new_window=a.new_window)
+    return 0
+
+
 def cmd_version(a) -> int:
     from .engine import engine_version
     from .proxy import __version__
@@ -2580,6 +2588,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--save", action="store_true", help="actually store the pins that `pin` shows")
     add_port(s); s.set_defaults(fn=cmd_tls)
     s = sub.add_parser("version", help="the installed version"); s.set_defaults(fn=cmd_version)
+    s = sub.add_parser("welcome", help="the welcome screen you saw after installing")
+    s.add_argument("--chrome", action="store_true", help="also say: quit Chrome and open it again")
+    s.add_argument("--claude-code", action="store_true", help="also say: restart your open Claude Code windows")
+    s.add_argument("--new-window", action="store_true", help="also say: open a new Terminal window first")
+    s.set_defaults(fn=cmd_welcome)
     return p
 
 

@@ -1,0 +1,46 @@
+
+  Welcome to Omna.
+  Mask it. Prove it.
+
+  ✓ Your whole Mac is protected now
+      In the Terminal    Claude Code, Codex, aider and other coding tools
+      Desktop AI apps    Claude, ChatGPT
+      Browsers           Chrome, Safari, Edge and others
+
+  ✓ Fast masking is ON
+      Hides 700 kinds of secrets
+          (API keys, tokens, passwords)
+      and 10 categories of personal IDs
+          (emails, phone numbers, card and bank numbers, government IDs)
+      before any AI sees them.
+
+  ○ Smart masking is OFF  (optional)
+      Also catches names and addresses written in sentences.
+      Good for work about people: legal, health, HR, clients.
+      For coding: leave it off.
+      Turn it on:  omna smart on
+
+  Two things to do once
+      1. Quit Chrome and open it again.
+      2. Restart your open Claude Code windows.
+         (claude --resume keeps the chat)
+
+  Next step: add Omna for Chrome
+      It masks inside the chat box, before you press Send.
+
+  https://chromewebstore.google.com/detail/omna/nnkjconloimokalfdghmhifcangdbmnc
+      (hold Cmd and double-click the link to open it)
+
+  Commands you will use
+      omna status              Is Omna on, and what is protected?
+      omna report              Your proof report: what was hidden
+      omna log                 The latest records
+      omna allow "WORD"        Never hide: leave this word or value visible
+      omna mask-always "WORD"  Always mask: hide this word or value every time
+      omna smart on|off        Smart masking on or off (for work about people)
+      omna stop                Turn Omna off
+      omna start -d            Turn Omna back on
+      omna uninstall           Remove Omna and its data from this Mac
+
+      See this list again:  omna help
+

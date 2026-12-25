@@ -67,6 +67,7 @@ main() {
   else
     SAYS_THIS="this computer"
   fi
+  WELCOME=""
   if [ "${OMNA_NO_INIT:-}" = "" ]; then
     if [ "$SAYS_THIS" = "this Mac" ]; then
       echo "Your Mac will ask for your password once, so Omna can check what this Mac sends to AI apps."
@@ -75,8 +76,9 @@ main() {
     INIT_OUT="$HOME/.omna/init.out"
     if omna init >"$INIT_OUT" 2>&1; then INIT_RC=0; else INIT_RC=1; fi
     cat "$INIT_OUT" >>"$LOG"
-    # Row 37: what `omna init` asks the person to do (restart Claude Code,
-    # reopen Chrome, open Terminal) and its warnings stay on the screen.
+    # Row 37: what `omna init` asks the person to do and its warnings stay on
+    # the screen. "Reopen Chrome" and "restart Claude Code" are said by the
+    # welcome screen below, under "to do once", only when init asked for them.
     SAY=$(grep -E 'WARNING|NOT |Restart your|reopen|Terminal' "$INIT_OUT" || true)
     rm -f "$INIT_OUT"
     if [ "$INIT_RC" != 0 ]; then
@@ -85,27 +87,21 @@ main() {
       echo "If that does not help, write to us at omna.dev/feedback." >&2
       exit 1
     fi
+    case "$SAY" in *reopen*) WELCOME="$WELCOME --chrome" ;; esac
+    case "$SAY" in *"Restart your"*) WELCOME="$WELCOME --claude-code" ;; esac
+    SAY=$(printf '%s\n' "$SAY" | grep -vE 'Restart your|reopen' || true)
     [ -z "$SAY" ] || echo "$SAY"
     omna ensure >>"$LOG" 2>&1 || true
   fi
-  echo
-  echo "Omna is ON."
-  if [ "$SAYS_THIS" = "this Mac" ]; then
-    echo "Protected now: Claude Code, desktop AI apps (Claude, ChatGPT) and browsers."
-  else
-    echo "Protected now: Claude Code and the other coding tools Omna found on this computer."
-  fi
-  echo "Smart masking is encouraged for work about people (legal, health, HR, clients). For coding, leave it off."
-  echo "Fast masking still hides 700 kinds of secrets and 10 categories of personal IDs like emails, phone numbers,"
-  echo "card and bank numbers and government IDs. Turn smart masking on: omna smart on"
-  echo "Next step: add Omna for Chrome, to mask inside the chat box before you press Send:"
-  echo "  https://chromewebstore.google.com/detail/omna/nnkjconloimokalfdghmhifcangdbmnc"
-  if (PATH="$FIRST_PATH"; command -v omna) >/dev/null 2>&1; then
-    echo "All commands: omna help"
-  else
+  if ! (PATH="$FIRST_PATH"; command -v omna) >/dev/null 2>&1; then
     uv tool update-shell >>"$LOG" 2>&1 || true
-    echo "All commands: omna help   (open a new Terminal window first)"
+    WELCOME="$WELCOME --new-window"
   fi
+  # The welcome screen (owner approved 2026-12-25): printed by the program, so
+  # its 9 commands are the same list `omna help` prints. Colours and moving
+  # numbers on a screen; plain text when the output is saved or piped.
+  # shellcheck disable=SC2086
+  omna welcome $WELCOME || echo "Omna is installed. All commands: omna help"
 }
 
 fail() {

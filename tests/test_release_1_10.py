@@ -103,27 +103,25 @@ def test_omna_help_works(capsys):
     assert "omna start -d" in out
 
 
-def test_the_install_screen_is_short(tmp_path):
+def test_the_install_screen_has_no_technical_lines(tmp_path):
+    # The screen itself: tests/test_welcome_screen.py (the owner's approved welcome, 2026-12-25).
     import subprocess
+    import sys
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent
     bin_dir = tmp_path / "bin"; bin_dir.mkdir()
     for name in ("uv", "omna"):
         p = bin_dir / name
-        p.write_text("#!/bin/sh\n" + "".join(f'echo "{name} technical line {i}"\n' for i in range(20)))
+        p.write_text("#!/bin/sh\n" + (f'if [ "$1" = welcome ]; then exec "{sys.executable}" -m omna_plugin "$@"; fi\n' if name == "omna" else "")
+                     + "".join(f'echo "{name} technical line {i}"\n' for i in range(20)))
         p.chmod(0o755)
     env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path)}
     r = subprocess.run(["sh", str(root / "install.sh")], env=env, capture_output=True, text=True, check=True)
-    lines = [ln for ln in r.stdout.splitlines() if ln.strip()]
-    assert len(lines) <= 12, r.stdout     # 9 + the owner's 3 lines on smart masking (2026-12-15)
-    assert "Smart masking is encouraged for work about people (legal, health, HR, clients)" in r.stdout
-    assert "10 categories of personal IDs" in r.stdout and "omna smart on" in r.stdout
     assert "technical line" not in r.stdout
-    assert "Omna is ON." in r.stdout and "omna help" in r.stdout
+    assert "Welcome to Omna." in r.stdout and "omna help" in r.stdout and "omna smart on" in r.stdout
     assert "technical line" in (tmp_path / ".omna" / "install.log").read_text()
 
 
-# ---- issue 10: one set of numbers; refused connections are not messages; no inside words
 def test_report_numbers_add_up_and_use_plain_words(home):
     from omna_plugin import report
     fp = lambda c: c * 16  # noqa: E731

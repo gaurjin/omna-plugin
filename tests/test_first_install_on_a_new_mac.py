@@ -1,6 +1,7 @@
 """Row 54 (2026-12-22): a friend's first install. No menu bar icon, and Terminal
 did not know the word `omna` (issue #230)."""
 
+import sys
 import os
 import subprocess
 from pathlib import Path
@@ -100,7 +101,9 @@ def _install(tmp_path, omna_on_path: bool):
     log = tmp_path / "calls"
     (tools / "uv").write_text(f'#!/bin/sh\necho "uv $* python=$UV_PYTHON_PREFERENCE" >> "{log}"\n')
     (tools / "uname").write_text("#!/bin/sh\necho Darwin\n")
-    ((tools if omna_on_path else local) / "omna").write_text("#!/bin/sh\nexit 0\n")
+    # `omna welcome` goes to the real program: it prints the welcome screen.
+    ((tools if omna_on_path else local) / "omna").write_text(
+        f'#!/bin/sh\nif [ "$1" = welcome ]; then exec "{sys.executable}" -m omna_plugin "$@"; fi\nexit 0\n')
     for p in [*tools.iterdir(), *local.iterdir()]:
         p.chmod(0o755)
     r = subprocess.run(["sh", str(SCRIPT)], env={"PATH": f"{tools}:/usr/bin:/bin", "HOME": str(tmp_path)},
@@ -116,7 +119,7 @@ def test_the_installer_always_uses_its_own_python(tmp_path):
 
 def test_new_terminal_window_is_said_only_when_it_is_needed(tmp_path):
     screen, calls = _install(tmp_path, True)
-    assert "All commands: omna help" in screen and "new Terminal window" not in screen
+    assert "See this list again:  omna help" in screen and "new Terminal window" not in screen
     assert "update-shell" not in calls
 
 
