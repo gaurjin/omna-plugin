@@ -37,5 +37,7 @@ Thank you to everyone who has contributed to Omna. Every merged pull request bel
 | @Ved-221 | #225, #226, #227 |
 | @Sha-mbhavi | #222 |
 | @Hari0701 | #228 |
+| @vaishnavi-codeworld | #229, #231 |
+| @tanmay-daga | #232 |
 
 Mission Weekend ran Dec 11-13, 2026. Want your name here? Pick an open issue: https://github.com/gaurjin/omna-plugin/issues/46
