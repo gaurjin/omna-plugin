@@ -268,45 +268,16 @@ def test_48_uninstall_leaves_no_omna_path_in_a_fake_home(tmp_path, monkeypatch, 
     assert "Deleted" in out and "smart masking models" in out and "Keychain" in out
 
 
-# --- 49. --help shows the 9 everyday commands --------------------------------
-EVERYDAY = ["status", "report", "log", "allow", "mask-always", "smart", "stop", "start", "uninstall"]
-
-
-def _listed(help_text: str) -> list[str]:
-    return re.findall(r"^    ([a-z][a-z-]+)\s", help_text, re.M)
-
-
-def test_49_help_shows_only_the_nine_everyday_commands(capsys):
-    with pytest.raises(SystemExit):
-        cli.main(["--help"])
-    out = capsys.readouterr()[0]
-    assert sorted(_listed(out)) == sorted(EVERYDAY), _listed(out)
-    assert "--help --all" in out
-
-
-def test_49_help_all_shows_every_command_and_hidden_ones_still_work(capsys):
-    with pytest.raises(SystemExit):
-        cli.main(["--help", "--all"])
-    out = capsys.readouterr()[0]
-    assert len(_listed(out)) == 34, _listed(out)
-    assert cli.main(["help", "--all"]) == 0
-    assert len(_listed(capsys.readouterr()[0])) == 34
-    assert cli.main(["version"]) == 0                     # hidden, still works
-
-
-def test_49_short_help_lists_the_same_nine(capsys):
-    assert cli.main(["help"]) == 0
-    out = capsys.readouterr()[0]
-    shown = re.findall(r"^  omna ([a-z-]+)", out, re.M)
-    assert sorted(set(shown)) == sorted(EVERYDAY), shown
+# --- 49. the 9 everyday commands: now tests/test_one_help_command.py ---------
+def test_49_commands_off_the_short_list_still_work(capsys):
+    assert cli.main(["version"]) == 0
 
 
 # --- 51. stale help text -----------------------------------------------------
 def test_51_menubar_and_uninstall_help_say_what_is_true(capsys):
-    with pytest.raises(SystemExit):
-        cli.main(["--help", "--all"])
+    assert cli.main(["help", "all"]) == 0
     out = capsys.readouterr()[0]
-    menubar = re.search(r"^    menubar\s+(.*)$", out, re.M).group(1)
+    menubar = re.search(r"^  omna menubar\s+(.*)$", out, re.M).group(1)
     assert "Uninstall" not in menubar
     with pytest.raises(SystemExit):
         cli.main(["uninstall", "--help"])

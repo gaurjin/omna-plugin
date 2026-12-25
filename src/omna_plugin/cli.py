@@ -1932,11 +1932,13 @@ def cmd_uninstall(a) -> int:
                 print(f"      Mac: WARNING — \"{certs.CA_NAME}\" is still in the System keychain. Remove it by hand:")
                 print(f"        sudo {certs.delete_command()}")
         if not res.get("home_removed", True):
+            rc = 1
             print(f"      Mac: WARNING — could not delete {config.home()} ({res['home_error']}); "
                   f"registry/receipts may still hold real values, remove it by hand.")
     else:
         err = _remove_local_state()
         if err:
+            rc = 1
             print(f"omna: WARNING — could not delete {config.home()} ({err}); "
                   f"registry/receipts may still hold real values, remove it by hand.")
     # Owner item 48 (2026-12-09): say plainly what was deleted and what was kept.
@@ -1947,10 +1949,57 @@ def cmd_uninstall(a) -> int:
         print(line)
     print("omna: Kept: the proof key and the last record's fingerprint in the Keychain, so a reinstall "
           "continues the same record chain. Reports you saved elsewhere are not touched.")
-    # The one thing this command cannot do is delete the program it is.
-    print("omna: Omna no longer masks anything on this computer. To remove the program itself: "
-          "`brew uninstall omna` if you installed it with Homebrew, otherwise `uv tool uninstall omna-plugin`.")
+    # Last: the program itself (owner 2026-12-25: one command, and the last
+    # line names no second one).
+    place = "Mac" if sys.platform == "darwin" else "computer"
+    if rc:
+        # Kept on purpose: with the program gone, nothing could finish the job.
+        print("omna: Omna is NOT fully removed yet. Fix the lines above, then run `omna uninstall` again.")
+        return rc
+    state, detail = _remove_program()
+    if state == "removed":
+        print(f"omna: Omna is removed from this {place}.")
+    elif state == "kept":
+        print(f"omna: Omna no longer masks anything on this {place}. This copy was not put here by the "
+              f"install line, so its files stay where they are: {detail}")
+    else:
+        rc = 1
+        print(f"omna: WARNING — Omna no longer masks anything on this {place}, but its program could not be "
+              f"removed ({detail}).")
     return rc
+
+
+def _remove_program() -> tuple[str, str]:
+    """Delete the program this command is. ("removed", "") when it is gone;
+    ("kept", where) for a copy the install line did not make (a developer's
+    checkout, another tool that uses omna-plugin); ("failed", why)."""
+    prefix = Path(sys.prefix)
+    if getattr(sys, "frozen", False):
+        # The Homebrew build: Homebrew put it there, so Homebrew removes it.
+        brew = shutil.which("brew")
+        if not brew:
+            return "failed", "Homebrew was not found; remove Omna with Homebrew"
+        done = subprocess.run([brew, "uninstall", "omna"], capture_output=True, text=True, check=False)
+        return ("removed", "") if done.returncode == 0 else (
+            "failed", "Homebrew said: " + ((done.stderr or done.stdout).strip().splitlines() or ["no reason given"])[-1])
+    try:
+        import tomllib
+        tool = tomllib.loads((prefix / "uv-receipt.toml").read_text(encoding="utf-8")).get("tool", {})
+    except (OSError, ValueError):
+        return "kept", str(prefix)
+    if [r.get("name") for r in tool.get("requirements", [])] != ["omna-plugin"]:
+        return "kept", str(prefix)
+    try:
+        # What `uv tool uninstall omna-plugin` does: the `omna` command's link, then its folder.
+        # shortcut: where uv copies the command instead of linking it (Windows), the copy stays; unlink it when Omna ships there.
+        for entry in tool.get("entrypoints", []):
+            link = Path(entry.get("install-path", ""))
+            if link.is_symlink() and prefix in link.resolve().parents:
+                link.unlink()
+        shutil.rmtree(prefix)
+    except OSError as e:
+        return "failed", f"{e}; delete {prefix} by hand"
+    return "removed", ""
 
 
 def cmd_tools(a) -> int:
@@ -2392,15 +2441,33 @@ def cmd_version(a) -> int:
     return 0
 
 
-# The everyday commands `omna --help` shows (owner item 49, 2026-12-09). Every
-# other command keeps working; `omna --help --all` lists them all.
-EVERYDAY = ("status", "report", "log", "allow", "mask-always", "smart", "stop", "start", "uninstall")
+# The 9 main commands, in the owner's words (2026-12-25): ONE list, printed by
+# `omna help` and by the welcome screen after install. Every other command
+# keeps working; `omna help all` lists them all.
+MAIN_COMMANDS = (
+    ("omna status", "Is Omna on, and what is protected?"),
+    ("omna report", "Your proof report: what was hidden"),
+    ("omna log", "The latest records"),
+    ('omna allow "WORD"', "Never hide: leave this word or value visible"),
+    ('omna mask-always "WORD"', "Always mask: hide this word or value every time"),
+    ("omna smart on|off", "Smart masking on or off (for work about people)"),
+    ("omna stop", "Turn Omna off"),
+    ("omna start -d", "Turn Omna back on"),
+    ("omna uninstall", "Remove Omna and its data from this Mac"),
+)
 
 
-def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
-        prog="omna", description="Omna — mask secrets and PII before a prompt leaves your machine.",
-        epilog=None if show_all else "More commands: omna --help --all")
+class _Parser(argparse.ArgumentParser):
+    """`--help` keeps working on every command, but no screen names it
+    (owner 2026-12-25: people see only `omna help`)."""
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **{**kw, "add_help": False})
+        self.add_argument("-h", "--help", action="help", help=argparse.SUPPRESS)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = _Parser(prog="omna", description="Omna — mask secrets and PII before a prompt leaves your machine.")
     sub = p.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
 
     def add_port(sp):
@@ -2513,10 +2580,31 @@ def build_parser(show_all: bool = False) -> argparse.ArgumentParser:
     s.add_argument("--save", action="store_true", help="actually store the pins that `pin` shows")
     add_port(s); s.set_defaults(fn=cmd_tls)
     s = sub.add_parser("version", help="the installed version"); s.set_defaults(fn=cmd_version)
-    if not show_all:
-        shown = {a.dest: a for a in sub._choices_actions}
-        sub._choices_actions = [shown[name] for name in EVERYDAY]
     return p
+
+
+def _command_helps() -> list[tuple[str, str]]:
+    sub = next(a for a in build_parser()._actions if isinstance(a, argparse._SubParsersAction))
+    return [(a.dest, a.help or "") for a in sub._choices_actions]
+
+
+def all_commands() -> list[str]:
+    return [name for name, _ in _command_helps()]
+
+
+def help_text() -> str:
+    """`omna help`: the 9 main commands."""
+    rows = "\n".join(f"  {c:<25}{what}" for c, what in MAIN_COMMANDS)
+    return f"Omna hides secrets and personal data before any AI sees them.\n\n{rows}\n\nEvery command: omna help all"
+
+
+def help_all_text() -> str:
+    """`omna help all`: every command, one line each (wrapped at 80)."""
+    import textwrap
+
+    rows = [textwrap.fill(what, width=80, initial_indent=f"  omna {name:<16}", subsequent_indent=" " * 23)
+            for name, what in _command_helps()]
+    return "\n".join(["Every Omna command.", "", *rows, "", "The options of one command: omna help COMMAND"])
 
 
 def maybe_ask_about_crashes(cmd: str) -> None:
@@ -2530,7 +2618,7 @@ def maybe_ask_about_crashes(cmd: str) -> None:
         which must stay silent because anything it prints becomes model context.
     After a yes, anything still pending is sent immediately.
     """
-    if cmd in ("ensure", "menubar", "start"):
+    if cmd in ("ensure", "menubar", "start", "uninstall"):   # uninstall: the program is gone by now
         return
     try:
         if not (sys.stdin.isatty() and sys.stderr.isatty()):
@@ -2549,25 +2637,6 @@ def maybe_ask_about_crashes(cmd: str) -> None:
         return  # consent plumbing must never break a command
 
 
-PLAIN_HELP = """Omna hides secrets and personal data before any AI sees them.
-
-  omna status                Is Omna on, and what is protected?
-  omna report                Your proof report: what was hidden
-  omna log                   The latest records
-  omna allow "WORD"          Never hide: leave this word or value visible
-  omna mask-always "WORD"    Always mask: hide this word or value every time
-  omna smart on|off          Smart masking (off by default; for work about people)
-  omna stop                  Turn Omna off
-  omna start -d              Turn Omna back on
-  omna uninstall             Remove Omna and its data from this Mac
-
-More: omna --help   ·   Every command: omna --help --all"""
-
-
-def _exit_after_help() -> int:
-    raise SystemExit(0)      # like argparse's own --help
-
-
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     config.tidy_no_proxy()  # a "[::1]" in NO_PROXY used to crash every httpx call (Muse B1)
@@ -2578,12 +2647,17 @@ def main(argv: list[str] | None = None) -> int:
         return extension_auth.native_host_main(args[1:])
     if args in (["--version"], ["-V"]):
         return cmd_version(None)           # B28
-    if args[:1] == ["help"] and len(args) == 1 or args == []:
-        print(PLAIN_HELP)                  # issue 19: `omna help` said "unknown command"
+    # One help command (owner 2026-12-25): `omna help` and `omna help all`.
+    # `--help` / `-h` print the same two screens; no screen names them.
+    helps, alls = {"help", "--help", "-h"}, {"all", "--all"}
+    if not args or (len(args) == 1 and args[0] in helps):
+        print(help_text())
         return 0
-    if "--all" in args and (args[:1] == ["help"] or "--help" in args or "-h" in args) and len(args) == 2:
-        print(build_parser(show_all=True).format_help())   # item 49: every command, hidden ones too
-        return 0 if args[:1] == ["help"] else _exit_after_help()
+    if len(args) == 2 and set(args) & helps and set(args) & alls:
+        print(help_all_text())
+        return 0
+    if len(args) == 2 and args[0] == "help":
+        args = argv = [args[1], "--help"]      # `omna help status`
     parser = build_parser()
     if args and not args[0].startswith("-"):
         # A typo gets one helpful line, not the whole usage wall (client test 2026-11-21, #21).
@@ -2593,7 +2667,7 @@ def main(argv: list[str] | None = None) -> int:
             import difflib
             near = difflib.get_close_matches(args[0], cmds, n=1)
             hint = f" — did you mean `omna {near[0]}`?" if near else ""
-            print(f"omna: unknown command '{args[0]}'{hint}  (all commands: `omna --help`)", file=sys.stderr)
+            print(f"omna: unknown command '{args[0]}'{hint}  (all commands: `omna help all`)", file=sys.stderr)
             return 2
     a = parser.parse_args(argv)
     try:

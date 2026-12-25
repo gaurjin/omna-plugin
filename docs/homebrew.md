@@ -91,7 +91,7 @@ bundles. Gatekeeper verifies a CLI tool online instead. Prove it the way we did:
 
 **`brew uninstall --zap` cannot remove Keychain items.** It trashes `~/.omna` but leaves the
 registry key and the receipts key behind, because a zap stanza only trashes files. That is why the
-cask's caveat tells people to run `omna uninstall` FIRST.
+cask's caveat tells people to run `omna uninstall`, which undoes all of it and then asks Homebrew to remove the program.
 
 ## PyPI
 

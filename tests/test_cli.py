@@ -1246,7 +1246,8 @@ def test_uninstall_off_a_mac_stops_the_proxy_and_deletes_what_omna_kept(monkeypa
     assert killed and killed[0][0] == 4242, "the proxy must not be left running"
     assert not home.exists(), "registry.json holds real values: it must not be left on disk"
     out = capsys.readouterr()[0]
-    assert "deleted" in out.lower() and "uv tool uninstall omna-plugin" in out and "brew uninstall omna" in out
+    # The program itself: tests/test_uninstall_removes_the_program.py.
+    assert "deleted" in out.lower() and "uv tool uninstall" not in out and "brew uninstall" not in out
 
 
 def test_uninstall_unwires_claude_code_in_both_places(monkeypatch, tmp_path, capsys):
@@ -1797,7 +1798,7 @@ def test_omna_alone_shows_the_short_help_not_an_error(capsys):
 def test_the_help_says_nothing_about_an_uninstall_button():
     """F14: the Mac panel has no Uninstall button (Constitution 5)."""
     from omna_plugin import cli
-    text = cli.PLAIN_HELP + cli.build_parser(show_all=True).format_help()
+    text = cli.help_text() + cli.help_all_text()
     assert "Uninstall button" not in text
     for line in text.splitlines():
         if "menu bar" in line:

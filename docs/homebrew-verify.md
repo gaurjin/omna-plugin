@@ -167,8 +167,7 @@ Both are explained in [homebrew.md](homebrew.md) and [signing.md](signing.md).
 ## If a check fails
 
 1. Stop. Do not run `omna init`, and do not type your password for it.
-2. If Omna is already set up, run `omna uninstall` first, then `brew uninstall omna`. The order
-   matters. See [uninstall.md](uninstall.md).
+2. If Omna is already set up, run `omna uninstall`. It undoes the setup and removes the program too. See [uninstall.md](uninstall.md).
 3. Keep the output of the step that failed.
 4. Report it as a security issue, not as a normal bug. See [SECURITY.md](../SECURITY.md).
 

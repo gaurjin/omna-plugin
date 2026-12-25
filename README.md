@@ -99,8 +99,8 @@ because the recipe lives in this repo instead of a separate tap; see
 verify the signature yourself.
 For a step-by-step check of a Homebrew install, see [docs/homebrew-verify.md](docs/homebrew-verify.md).
 
-Run `omna uninstall` **before** `brew uninstall` — Homebrew cannot undo Omna's Mac proxy setting,
-certificate and Claude Code settings, and `omna uninstall` does. It also deletes the record file and
+To remove Omna, run `omna uninstall` — never `brew uninstall` first: Homebrew cannot undo Omna's Mac proxy setting,
+certificate and Claude Code settings, and `omna uninstall` does, then removes the program itself (it asks Homebrew for you). It also deletes the record file and
 the key of the hidden-values list. One Keychain item stays on purpose: the record chain's key and last
 link, so a reinstall continues the same chain.
 

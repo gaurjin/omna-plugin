@@ -11,7 +11,7 @@ Follow these steps in order. They match the commands and file locations in the R
 
    `omna status` should say the proxy is not running.
 
-2. **Remove Omna from your AI tools and editor.** Run this before you remove the program, so Omna can undo its own changes:
+2. **Remove Omna.** One command undoes Omna's changes to your AI tools and editor, deletes its data and removes the program:
 
    ```sh
    omna uninstall
@@ -27,14 +27,13 @@ Follow these steps in order. They match the commands and file locations in the R
 
    Typical contents were `ruleset.json` (your allowlist and custom patterns), the receipts log, `dashboard.token` and `install_id`. The folder should now be gone.
 
-4. **Remove the program itself.**
+4. **The program itself is gone too.** `omna uninstall` removes it as its last step (with Homebrew, it asks Homebrew for you). Its last line says "Omna is removed from this Mac". Check:
 
    ```sh
-   uv tool uninstall omna-plugin      # if you installed with uv
-   brew uninstall omna                # if you installed with Homebrew (after omna uninstall)
+   omna
    ```
 
-   Run `omna uninstall` before `brew uninstall`. Homebrew cannot undo Omna's Mac proxy setting, certificate and Claude Code settings, and `omna uninstall` can.
+   Your shell should answer that the command is not found. If `omna uninstall` printed a WARNING instead, fix what it names and run `omna uninstall` again.
 
 5. **Check nothing is still running on port 7788.**
 
