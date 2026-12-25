@@ -194,6 +194,8 @@ omna mask --realistic "email jane.doe@example.com, key AKIAIOSFODNN7EXAMPLE, pho
 omna log         # one line per request: time, route, status, ms, what was masked (and "NOT masked: ..." for anything Omna could not read)
 omna log --verify
 ```
+For a simple prompt-level before-and-after example, see
+[Before and After: Masking Example](docs/masking-before-after.md).
 
 ## Commands
 
