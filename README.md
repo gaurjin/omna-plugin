@@ -11,6 +11,12 @@
 Omna hides secrets and personal data on your device before any AI or AI agent sees them —
 and gives you the report that proves it to auditors, regulators and clients.
 
+**Watch it work** (more on [YouTube](https://www.youtube.com/@OmnaDev)):
+
+| Omna plugin (3:35) | Omna Chrome extension (2:22) |
+|---|---|
+| [![Omna plugin: full walkthrough](https://raw.githubusercontent.com/gaurjin/omna-plugin/main/docs/images/watch-plugin.jpg)](https://youtu.be/uoqH8QFYTK0) | [![Omna Chrome extension: full walkthrough](https://raw.githubusercontent.com/gaurjin/omna-plugin/main/docs/images/watch-chrome.jpg)](https://youtu.be/X5Yl5roE6wQ) |
+
 A small local proxy for AI agents and AI coding tools. Point Claude Code, aider, Codex CLI or any
 Anthropic/OpenAI SDK app or agent at `http://127.0.0.1:7788` and every request is masked on
 the way out, sent to the provider with **your own key or login**, and un-masked on
