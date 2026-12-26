@@ -3,12 +3,12 @@
   "specVersion": "1.5",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-26T00:59:29+00:00",
+    "timestamp": "2026-12-26T06:17:53+00:00",
     "component": {
       "type": "application",
       "name": "omna-plugin",
-      "version": "1.22",
-      "purl": "pkg:pypi/omna-plugin@1.22",
+      "version": "1.23",
+      "purl": "pkg:pypi/omna-plugin@1.23",
       "description": "Omna \u2014 Mask it. Prove it. Hides secrets and personal data on your device before any AI or AI agent sees them, and gives you the report that proves it.",
       "licenses": [
         {
@@ -266,8 +266,8 @@
     {
       "type": "library",
       "name": "omna-pii-mask",
-      "version": "1.22.0",
-      "purl": "pkg:pypi/omna-pii-mask@1.22.0",
+      "version": "1.23.0",
+      "purl": "pkg:pypi/omna-pii-mask@1.23.0",
       "scope": "required",
       "description": "The Omna masking engine. Closed-source kernel, distributed as a compiled binary wheel; built in CI from a private repository."
     },
