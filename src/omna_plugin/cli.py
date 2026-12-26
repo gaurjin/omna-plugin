@@ -960,12 +960,12 @@ def _status_details(a) -> int:
     if skips:
         s.under(f"These apps skip Omna, because you said so: {', '.join(skips)}")
     refused: dict[tuple[str, str], int] = {}
-    names: dict[str, str] = {}              # shown name -> the name `omna bypass app` needs
+    names: set[str] = set()                 # the names `omna bypass app` needs
     for x in todays:
         if x.get("note") == "tls-refused":
             raw, name = clean(x.get("app") or ""), report.app_words(x.get("app"))
             if name:
-                names[name if name != report.UNNAMED_APP else raw] = raw
+                names.add(raw)
             key = (raw if name == report.UNNAMED_APP else name or "an unknown app", str(x.get("host") or "?"))
             refused[key] = refused.get(key, 0) + 1
     if refused:
@@ -974,7 +974,7 @@ def _status_details(a) -> int:
         s.under("", "The app closed the connection itself before sending. Nothing was sent those times, so nothing leaked.",
                 "Most often the app only needs to be closed and opened again: it has not learned Omna's certificate yet.",
                 *(["If an app keeps refusing, you can let it skip Omna. Its messages then go to the AI as they are:"] if names else []),
-                *(f"    `omna bypass app {_quoted(raw)}`" for raw in sorted(set(names.values()))))
+                *(f"    `omna bypass app {_quoted(raw)}`" for raw in sorted(names)))
     s.topic(f"What leaves {config.this_computer()}",
             "Only the masked message, to the AI you already use.", "Your content never reaches Omna.")
     s.show()
@@ -988,9 +988,13 @@ def _status_details(a) -> int:
 # today in plain words, the proof, and a fix next to anything that is off.
 # Everything technical stays in `omna status --details`.
 
+# What `_mac_apps_route` calls a connection macOS does not list. `omna init` cannot set it up.
+VPN = "this network (a VPN?)"
+
+
 def _mac_apps_route() -> tuple[str, bool] | None:
     """(the network service carrying this Mac's internet, does it send AI
-    traffic through Omna?) — None when that cannot be read (not a Mac)."""
+    traffic through Omna?) — None when nobody can tell (not a Mac, no internet)."""
     if sys.platform != "darwin":
         return None
     from .mac import netproxy
@@ -1004,6 +1008,8 @@ def _mac_apps_route() -> tuple[str, bool] | None:
         order = subprocess.run(["networksetup", "-listnetworkserviceorder"], capture_output=True, text=True, timeout=5).stdout
     except (OSError, subprocess.SubprocessError):
         return None
+    if not dev:
+        return None                 # no internet right now: nothing goes out, so nothing to warn about
     service = ""
     last = ""
     for line in order.splitlines():
@@ -1015,7 +1021,7 @@ def _mac_apps_route() -> tuple[str, bool] | None:
     try:
         if not service:         # a VPN: not in that list, so read the setting in force right now
             now = subprocess.run(["scutil", "--proxy"], capture_output=True, text=True, timeout=5).stdout
-            return "this network connection", "ProxyAutoConfigEnable : 1" in now and "/omna/proxy.pac" in now
+            return VPN, "ProxyAutoConfigEnable : 1" in now and "/omna/proxy.pac" in now
         url, enabled = netproxy.current_pac(service)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -1328,18 +1334,17 @@ def cmd_status(a) -> int:
         fixes.append(INIT)
     last = h.get("extension_last_seen")
     extension = bool(last and (time.time() - last) < 120)
+    unsure = False
     if mac:
         route = _mac_apps_route()
         if not (h.get("doors") or {}).get("system"):
             wrong.append(("Mac apps", "Turned off. Desktop AI apps (Claude, ChatGPT) go out unmasked."))
             fixes += [INIT, "`omna stop && omna start -d`"]
         elif route is None:
-            wrong.append(("Mac apps", "Omna could not read this Mac's network setting, so it cannot tell whether your browsers and "
-                                      "desktop AI apps are covered."))
-            fixes.append("`omna status`   (look again in a moment)")
+            unsure = True
         elif not route[1]:
             wrong.append(("Mac apps", f"Not connected on {route[0]}. Desktop AI apps (Claude, ChatGPT) go out unmasked."))
-            fixes.append(INIT)
+            fixes.append(INIT if route[0] != VPN else "Turn the VPN off, then look again:  `omna status`")
         else:
             good.append("Mac apps and browsers")
     if shutil.which("aider"):
@@ -1354,8 +1359,11 @@ def cmd_status(a) -> int:
         cw = continue_dev.status()["wired"]
         good.append("Continue") if cw else (wrong.append(("Continue", "Not set up.")), fixes.append("`omna enable continue`"))
 
+    skipped = sorted(n for n, action in pol.apps.items() if action == "bypass")
+    skips = [f"Except the apps you let skip Omna: {', '.join(skipped)}"] if skipped else []
+    covered = good + (["AI websites in Chrome (by the Omna extension)"] if extension else [])
     s = Screen()
-    if not good and not extension:
+    if not covered:
         s.topic("Omna is running, but nothing is protected yet.")
     elif wrong:
         s.topic(f"Omna is on, but {len(wrong)} thing{' is' if len(wrong) == 1 else 's are'} not protected.")
@@ -1365,14 +1373,16 @@ def cmd_status(a) -> int:
         s.bad("Not protected")
         s.rows(wrong, width=19)
         s.under("", "To fix:", *("    " + f for f in dict.fromkeys(fixes)))
-        if good or extension:
-            s.ok("Still protected", ", ".join(good + (["AI websites in Chrome (by the Omna extension)"] if extension else [])))
+        if covered:
+            s.ok("Still protected", ", ".join(covered), *skips)
+    elif mac and not unsure:
+        s.ok("Your whole Mac is protected", "(AI apps, AI websites in your browsers, and coding tools)", *skips)
     elif mac:
-        skips = sorted(n for n, action in pol.apps.items() if action == "bypass")
-        s.ok("Your whole Mac is protected", "(AI apps, AI websites in your browsers, and coding tools)",
-             *([f"Except the apps you let skip Omna: {', '.join(skips)}"] if skips else []))
+        s.ok("Protected", ", ".join(covered), *skips)
     else:
         s.ok("Your coding tools are protected", f"({', '.join(good)})")
+    if unsure:
+        s.note("Browsers and Mac apps: Omna could not read the network setting", "Is this Mac online? Then look again:  `omna status`")
     if extension:
         s.ok("The Omna Chrome extension is connected", "It also masks inside the chat box, before you press Send.")
     else:
@@ -1931,13 +1941,20 @@ def cmd_uninstall(a) -> int:
     s = Screen()
     s.topic(f"Removing Omna from {place}.", *(["Your Mac will ask for your password once, to put the Mac's settings back.",
                                              "See exactly what it runs:  `omna uninstall --details`"] if mac else []))
-    s.show()
-    sys.stdout.flush()
+
+    def show(text: str) -> None:
+        """Whoever read this screen may be gone (`| head`): go on without one, the job must still finish."""
+        try:
+            print(text, flush=True)
+        except BrokenPipeError:
+            sys.stdout = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115 — for the rest of this command
+
+    show(s.text())
     s = Screen()
 
     def done(what: str, more: str = "") -> None:
         """Shown the moment it has happened: an uninstall cut short must not hide what it already undid."""
-        print("\n".join(Screen().rows([(what, more)], width=31, indent=2, mark="ok").lines), flush=True)
+        show("\n".join(Screen().rows([(what, more)], width=31, indent=2, mark="ok").lines))
 
     stays: list[str] = []                       # old files that could not go: said, but nothing waits for them
     wrong: list[tuple[str, list[str]]] = []     # (what, what to do)
@@ -2017,7 +2034,7 @@ def cmd_uninstall(a) -> int:
         s.bad(f"WARNING: {what}", *fix)
     if wrong:
         s.say("Omna is NOT fully removed yet. Fix the lines above, then run `omna uninstall` again.")
-        s.show()
+        show(s.text())
         return 1
     if mac:
         s.topic("What stays", "One key and the last record's fingerprint, in your Keychain. If you install Omna again, your records continue from there.",
@@ -2032,7 +2049,7 @@ def cmd_uninstall(a) -> int:
                 f"This copy was not put here by the install line, so its files stay where they are: {detail}")
     else:
         s.bad(f"WARNING: Omna no longer masks anything on {place}, but its program could not be removed", f"{detail}.")
-    s.show()
+    show(s.text())
     return 1 if state == "failed" else 0
 
 

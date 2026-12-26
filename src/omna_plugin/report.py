@@ -426,10 +426,10 @@ def render_text(d: dict) -> str:
     if p["sent_as_is"]:
         s.note(f"Sent as-is: {_n(p['sent_as_is'], 'time')}", "Omna could not read these, or you chose to send them as they are:",
                *(f"    {x['what']}: {x['count']:,}" for x in p["sent_as_is_detail"]))
-    else:
+    elif not p["partly_checked"]:
         s.ok("Sent as-is: nothing")
     if p["partly_checked"]:
-        s.under("Checked, except one part:", *(f"    {x['what']}: {x['count']:,}" for x in p["partly_checked"]))
+        s.note("Checked, except one part:", *(f"{x['what']}: {x['count']:,}" for x in p["partly_checked"]))
 
     s.topic("Where your messages went")
     if p["tools"]:
@@ -958,11 +958,13 @@ def plain(recs: list[dict], chain: tuple) -> dict:
             for k in kinds_here:
                 if k not in receipts.WHOLE_UNREAD:
                     partly[receipts.NOT_MASKED_WORDS.get(k, k)] += 1
+            if note == "websocket-binary-not-masked":
+                partly["data Omna cannot read (voice, for example)"] += 1
         if is_msg and r.get("masking") and r.get("door") != "chrome" \
                 and receipts.new_message(r, by_masking.setdefault(str(r["masking"]), set())):
             masking[str(r["masking"])] += 1
         st = int(r.get("status", 200) or 0)
-        if is_msg and r.get("door") != "chrome" and note not in ("unparseable", "mask-failed") and not 200 <= st < 400 \
+        if is_msg and r.get("door") != "chrome" and note not in ("unparseable", "mask-failed") and st != 101 and not 200 <= st < 400 \
                 and receipts.new_message(r, failed):
             errors[_why_failed(st)] += 1
     rows = sorted(tools.values(), key=lambda x: (-x["messages"], -x["fields_masked"], x["tool"]))

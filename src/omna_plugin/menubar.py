@@ -473,7 +473,9 @@ def menu_view(h: dict | None, today: tuple[int, int] | None = None, route=None,
     if not doors.get("system"):
         panel.append(("Browsers and Mac AI apps are NOT covered (turned off)", "alert"))
     elif route and not route[1]:
-        panel.append((f"Not covered on {route[0]} — run omna init", "alert"))
+        from . import cli
+
+        panel.append((f"Not covered on {route[0]} — " + ("see omna status" if route[0] == cli.VPN else "run omna init"), "alert"))
     else:
         panel.append((f"{_plural(_msgs, 'message')} to AI · "
                        + ("Claude Code, Chrome, Mac apps" if claude_code_on else "Chrome, Mac apps"), "text"))

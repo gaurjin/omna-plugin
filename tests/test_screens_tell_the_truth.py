@@ -192,3 +192,77 @@ def test_every_app_that_refused_gets_its_own_command(machine, monkeypatch, capsy
     out = capsys.readouterr().out
     assert "omna bypass app Alpha" in out and "omna bypass app com.example.helper.app" in out
     assert "com.example.helper.app  3 times" in out
+
+
+# ---- the re-check of those fixes
+
+def _network(monkeypatch, route, scutil=""):
+    def run(cmd, **k):
+        out = {"route": route, "networksetup": "(1) Wi-Fi\n(Hardware Port: Wi-Fi, Device: en0)\n", "scutil": scutil}
+        return argparse.Namespace(stdout=out.get(cmd[0].rsplit("/", 1)[-1], ""), returncode=0)
+    monkeypatch.setattr("sys.platform", "darwin")
+    monkeypatch.setattr(cli.subprocess, "run", run)
+    answer = REAL_ROUTE()
+    monkeypatch.setattr(cli, "_mac_apps_route", lambda: answer)
+    return answer
+
+
+def test_without_internet_there_is_no_alarm(machine, monkeypatch, capsys):  # noqa: F811
+    assert _network(monkeypatch, "") is None
+    said = _out(capsys, "status")
+    assert "not protected" not in said.lower() and "unmasked" not in said and "omna init" not in said
+    assert "Your whole Mac is protected" not in said
+
+
+def test_on_a_vpn_nobody_is_sent_to_a_command_that_cannot_help(machine, monkeypatch, capsys):  # noqa: F811
+    from omna_plugin import menubar
+    answer = _network(monkeypatch, "  interface: utun4\n")
+    assert answer[1] is False
+    said = _out(capsys, "status")
+    assert "unmasked" in said and "VPN" in said and "omna init" not in said
+    assert "omna init" not in str(menubar.menu_view({"doors": {"system": True}}, (1, 1), answer))
+
+
+def test_uninstall_finishes_when_nobody_reads_its_screen(monkeypatch, tmp_path):
+    from omna_plugin import claude_code
+    claude_code.init(claude_code.settings_file("user"), 7788)
+    ran = []
+
+    class Closed:
+        def write(self, t):
+            return len(t)
+
+        def flush(self):
+            raise BrokenPipeError
+
+        def isatty(self):
+            return False
+    monkeypatch.setattr("sys.stdout", Closed())
+    _uninstall(monkeypatch, tmp_path, _remove_local_state=lambda: ran.append("data"),
+               _remove_program=lambda: ran.append("program") or ("removed", ""))
+    assert ran == ["data", "program"]
+
+
+def test_the_report_has_no_green_tick_when_something_unreadable_went_out(machine, capsys):  # noqa: F811
+    _rec(note="websocket-binary-not-masked", status=101)
+    said = _out(capsys, "report")
+    assert "✓ Sent as-is: nothing" not in said and "cannot read" in said
+    assert "did not get through" not in said          # 101 = the connection was made
+
+
+def test_skipped_apps_are_named_also_when_something_else_is_wrong(machine, monkeypatch, capsys):  # noqa: F811
+    from omna_plugin.policy import Policy
+    p = Policy.load()
+    p.set_app("ChatGPT", "bypass")
+    p.save()
+    monkeypatch.setattr(cli.shutil, "which", lambda n: "/x/aider" if n == "aider" else None)
+    said = _out(capsys, "status")
+    assert "Still protected" in said and "Except the apps you let skip Omna: ChatGPT" in said
+
+
+def test_two_apps_with_one_shown_name_each_get_their_command(machine, monkeypatch, capsys):  # noqa: F811
+    r = {"ts": NOW, "door": "system", "host": "claude.ai", "status": 0, "note": "tls-refused", "masked": {}}
+    monkeypatch.setattr(cli, "_today_receipts", lambda: [{**r, "app": a} for a in ("python", "python3")])
+    main(["status", "--details"])
+    lines = [x.strip() for x in capsys.readouterr().out.splitlines()]
+    assert "omna bypass app python" in lines and "omna bypass app python3" in lines
