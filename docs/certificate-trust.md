@@ -140,7 +140,8 @@ request rather than sending it unmasked, and names the app in `omna status --det
       SomeApp  3 times  (api.example.com)
 
       ...
-      If an app keeps refusing, let it skip Omna:
+      If an app keeps refusing, you can let it skip Omna. Its messages then go
+      to the AI as they are:
           omna bypass app SomeApp
 ```
 
