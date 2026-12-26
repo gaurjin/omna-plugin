@@ -22,6 +22,7 @@ from pathlib import Path
 import httpx
 
 from . import config, pause, receipts
+from .screen import count as _plural
 
 POLL_SECONDS = 4
 LOGO_PATH = Path(__file__).parent / "assets" / "menubar-icon.png"
@@ -105,10 +106,6 @@ def mac_apps_route():
     if now - _route_cache["at"] > ROUTE_SECONDS:
         _route_cache.update(at=now, val=cli._mac_apps_route())
     return _route_cache["val"]
-
-
-def _plural(n: int, word: str) -> str:
-    return f"{n:,} {word}{'' if n == 1 else 's'}"
 
 
 def _icon_image(on: bool, logo_color=OFF_LOGO_COLOR):

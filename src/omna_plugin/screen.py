@@ -32,6 +32,11 @@ def colours(on: bool) -> tuple[str, ...]:
             if on else ("",) * 8)
 
 
+def count(n: int, word: str, many: str = "") -> str:
+    """"1 message", "2,344 messages"."""
+    return f"{n:,} {word if n == 1 else many or word + 's'}"
+
+
 class Screen:
     """Collects the blocks of one screen; ``show`` prints them."""
 
@@ -47,16 +52,22 @@ class Screen:
     def _paint(self, text: str) -> str:
         return _COMMAND.sub(lambda m: f"{self.C}{m[1]}{self.R}", text).replace(_HARD, " ")
 
+    def _wrap(self, text: str, indent: int) -> list[str]:
+        if not self.wrap:
+            return [text]
+        return textwrap.wrap(text, WIDTH - indent, break_long_words=False, break_on_hyphens=False) or [""]
+
     def _put(self, text: str, indent: int, first: str = "") -> None:
         """``text`` after ``first`` (already ``indent`` wide), wrapped under itself."""
         text = _COMMAND.sub(lambda m: "`" + m[1].replace(" ", _HARD) + "`", str(text))
-        if self.wrap:
-            rows = textwrap.wrap(text, WIDTH - indent, break_long_words=False, break_on_hyphens=False) or [""]
-        else:
-            rows = [text]
-        for i, row in enumerate(rows):
+        for i, row in enumerate(self._wrap(text, indent)):
             lead = first if first and i == 0 else " " * indent
             self.lines.append((lead + self._paint(row)).rstrip())
+
+    def mark(self, kind: str) -> str:
+        """The coloured mark of ``ok``, ``off``, ``bad`` or ``note``."""
+        sign, colour = {"ok": ("✓", self.G), "off": ("○", self.D), "bad": ("✗", self.X), "note": ("!", self.Y)}[kind]
+        return f"{colour}{sign}{self.R}"
 
     # ---- blocks
 
@@ -65,28 +76,27 @@ class Screen:
             self.lines.append("")
         return self
 
-    def _block(self, mark: str, colour: str, title: str, under: tuple) -> "Screen":
+    def _block(self, kind: str, title: str, under: tuple) -> "Screen":
         self.gap()
-        first, indent = (f"  {colour}{mark}{self.R} ", 4) if mark else ("  ", 2)
-        rows = textwrap.wrap(title, WIDTH - indent, break_long_words=False, break_on_hyphens=False) if self.wrap else [title]
-        for i, row in enumerate(rows):
+        first, indent = (f"  {self.mark(kind)} ", 4) if kind else ("  ", 2)
+        for i, row in enumerate(self._wrap(title, indent)):
             self.lines.append(f"{first if i == 0 else ' ' * indent}{self.B}{row}{self.R}")
         return self.under(*under)
 
     def ok(self, title: str, *under: str) -> "Screen":
-        return self._block("✓", self.G, title, under)
+        return self._block("ok", title, under)
 
     def off(self, title: str, *under: str) -> "Screen":
-        return self._block("○", self.D, title, under)
+        return self._block("off", title, under)
 
     def bad(self, title: str, *under: str) -> "Screen":
-        return self._block("✗", self.X, title, under)
+        return self._block("bad", title, under)
 
     def note(self, title: str, *under: str) -> "Screen":
-        return self._block("!", self.Y, title, under)
+        return self._block("note", title, under)
 
     def topic(self, title: str, *under: str) -> "Screen":
-        return self._block("", "", title, under)
+        return self._block("", title, under)
 
     def alarm(self, title: str, more: str = "") -> "Screen":
         """The first line when masking is off: red, then plain."""
@@ -112,20 +122,21 @@ class Screen:
         return self
 
     def rows(self, pairs, width: int = 0, indent: int = 6, mark: str = "") -> "Screen":
-        """Two columns; the second one wraps under itself (a new line in it starts a new row there)."""
+        """Two columns; the second one wraps under itself (a new line in it starts a new row there).
+        ``mark``: "ok", "off" or "bad" in front of each."""
         pairs = [(str(a), str(b)) for a, b in pairs]
         plain = [_COMMAND.sub(r"\1", a) for a, _ in pairs]
         width = max([width] + [len(p) + 2 for p in plain])
         for (a, b), p in zip(pairs, plain):
-            first = " " * indent + (mark + " " if mark else "") + self._paint(a) + " " * (width - len(p))
+            first = " " * indent + (self.mark(mark) + " " if mark else "") + self._paint(a) + " " * (width - len(p))
             for part in b.split("\n"):
                 self._put(part, indent + width + (2 if mark else 0), first)
                 first = ""
         return self
 
-    def columns(self, cells: list[str], last: str, colour: str = "") -> "Screen":
-        """One line of a table: fixed cells, then a last one that wraps under itself."""
-        lead = "  " + "".join(cells)
+    def columns(self, lead: str, last: str, colour: str = "") -> "Screen":
+        """One line of a table: fixed cells (``lead``), then a last one that wraps under itself."""
+        lead = "  " + lead
         at = len(self.lines)
         self._put(last, len(lead), lead)
         if colour:

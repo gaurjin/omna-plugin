@@ -17,6 +17,7 @@ from datetime import datetime, time, timedelta, timezone
 
 from . import config, pause, receipts, ruleset, shared
 from .engine import engine_version
+from .screen import count as _n
 
 SECRET_KINDS_HINT = ("KEY", "TOKEN", "SECRET", "PASSWORD", "JWT", "CONNECTION_STRING", "CREDENTIAL", "WEBHOOK")
 WHAT_LEFT_THE_MACHINE = "masked requests only, to the AI provider you were already using; nothing to Omna"
@@ -250,7 +251,7 @@ def build(days: int = 7) -> dict:
 
 def _masking_line(d: dict) -> str:
     m = d.get("by_masking") or {}
-    parts = [f"{what} for {_n(m[k], 'request')}" for k, what in (("smart", "smart"), ("fast", "fast")) if m.get(k)]
+    parts = [f"{k} for {_n(m[k], 'request')}" for k in ("smart", "fast") if m.get(k)]
     line = f"Masking used: {', '.join(parts)}." if parts else ""
     if m.get("fast-smart-not-ready"):
         line += (f"{' ' if line else ''}FAST ONLY for {_n(m['fast-smart-not-ready'], 'request')}: smart masking was on, "
@@ -322,19 +323,19 @@ def _off_periods(control: list[tuple[datetime, dict]], since: datetime, now: dat
     return out
 
 
-def _off_total(seconds: int, words: bool = False) -> str:
-    """"under a minute", or "about N min(utes)" — a 4-second stop is never "about 1 min" (B29)."""
+def _off_total(seconds: int) -> str:
+    """"under a minute", or "about N minutes" — a 4-second stop is never "about 1 min" (B29)."""
     if seconds < 60:
         return "under a minute"
     mins = (int(seconds) + 30) // 60
-    return f"about {mins} minute{'s' if mins != 1 else ''}" if words else f"about {mins} min"
+    return f"about {_n(mins, 'minute')}"
 
 
 def _protection_off_line(d: dict) -> str:
     n = d.get("protection_off_times", 0)
     if not n:
         return "Masking was never paused or stopped in this time."
-    return (f"PROTECTION OFF: paused or stopped {_n(n, 'time')}, {_off_total(d.get('protection_off_seconds', 0), words=True)} in total. "
+    return (f"PROTECTION OFF: paused or stopped {_n(n, 'time')}, {_off_total(d.get('protection_off_seconds', 0))} in total. "
             "In that time browsers and desktop apps went to the AI unmasked.")
 
 
@@ -366,7 +367,7 @@ def _why_failed(status: int) -> str:
 
 def _ai_service(why: str) -> str:
     """"provider" is our word; people read "AI service"."""
-    return re.sub(r"(the )?provider", lambda m: (m[1] or "") + "AI service", why)
+    return why.replace("provider", "AI service")
 
 
 def why_failed_words(status: int) -> str:
@@ -749,9 +750,8 @@ def render_merge_text(m: dict) -> str:
     s.rows([("Requests to AI", f"{c['requests']:,}"), ("Secrets hidden", f"{c['secrets_caught']:,}"),
             ("Personal details hidden", f"{c['pii_caught']:,}")])
     s.topic("By department")
-    for dept, t in m["departments"].items():
-        s.rows([(dept, f"{_n(t['devices'], 'computer')}, {_n(t['requests'], 'request')}, {_n(t['secrets_caught'], 'secret')}, "
-                       f"{_n(t['pii_caught'], 'personal detail')}")], width=max(map(len, m["departments"])) + 2)
+    s.rows([(dept, f"{_n(t['devices'], 'computer')}, {_n(t['requests'], 'request')}, {_n(t['secrets_caught'], 'secret')}, "
+                   f"{_n(t['pii_caught'], 'personal detail')}") for dept, t in m["departments"].items()])
     s.say("Counts only: no messages, no real values, no names of people.")
     return s.text()
 
@@ -1019,10 +1019,6 @@ def _so_far(p: dict, lead: str = "") -> str:
     return f"{lead}{_duration(p['seconds'])} so far" if not p["end"] and p["seconds"] else ""
 
 
-def _n(n: int, word: str) -> str:
-    return f"{n:,} {word}{'' if n == 1 else 's'}"
-
-
 def list_lines(d: dict) -> list[str]:
     """The person's two lists, side by side (owner item 53, 2026-12-09): how
     many words each holds now and how often they were used in this period.
@@ -1054,7 +1050,7 @@ def _notes(d: dict) -> list[str]:
     p, out = d["plain"], []
     n = d.get("protection_off_times", 0)
     if n:
-        out.append(f"Omna was paused or stopped {_n(n, 'time')}, {_off_total(d.get('protection_off_seconds', 0), words=True)} in total. "
+        out.append(f"Omna was paused or stopped {_n(n, 'time')}, {_off_total(d.get('protection_off_seconds', 0))} in total. "
                    "In that time, messages went to AI without masking.")
     m = p["masking_used"]
     if m.get("smart") or m.get("fast"):

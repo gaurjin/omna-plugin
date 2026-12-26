@@ -11,9 +11,10 @@ plain text (``PLAIN=1`` forces that).
 
 from __future__ import annotations
 
-import os
 import sys
 import time
+
+from . import screen
 
 CHROME_LINK = "https://chromewebstore.google.com/detail/omna/nnkjconloimokalfdghmhifcangdbmnc"
 
@@ -26,8 +27,8 @@ def show(commands, *, mac: bool = True, chrome: bool = False, claude_code: bool 
     ``smart`` / ``privacy_filter``: already on (an update): never call them off."""
     out = out or sys.stdout
     computer = "Mac" if mac else "computer"
-    fancy = out.isatty() and not os.environ.get("PLAIN")
-    B, G, C, U, D, R = ("\033[1m", "\033[32m", "\033[36m", "\033[4m", "\033[2m", "\033[0m") if fancy else ("",) * 6
+    fancy = screen.fancy(out)
+    B, G, C, _, _, U, D, R = screen.colours(fancy)
 
     def say(text: str = "", wait: float = 0) -> None:
         out.write(text + "\n")
