@@ -18,14 +18,21 @@
       Also catches names and addresses written in sentences.
       Good for work about people: legal, health, HR, clients.
       For coding: leave it off.
-      Turn it on:  omna smart on
+      It has two AI models. Both run on this Mac.
+
+      1. Kiji, a small open source model. Fast.
+         Turn it on:  omna smart on
+
+      2. OpenAI privacy filter. Better at names, but slower.
+         Needs a Mac with 16 GB of memory.
+         Turn on 1 first, then:  omna privacy-filter on
 
   Two things to do once
       1. Quit Chrome and open it again.
       2. Restart your open Claude Code windows.
          (claude --resume keeps the chat)
 
-  Next step: add Omna for Chrome
+  Next step: add the Omna Chrome extension
       It masks inside the chat box, before you press Send.
 
   https://chromewebstore.google.com/detail/omna/nnkjconloimokalfdghmhifcangdbmnc

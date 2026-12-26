@@ -180,7 +180,7 @@ def register() -> list[str]:
     os.chmod(launcher, 0o700)
     manifest = json.dumps({
         "name": HOST_NAME,
-        "description": "Omna: lets Omna for Chrome prove it is talking to the curl command",
+        "description": "Omna: lets the Omna Chrome extension prove it is talking to the curl command",
         "path": str(launcher),
         "type": "stdio",
         "allowed_origins": [f"chrome-extension://{i}/" for i in allowed_extension_ids()],

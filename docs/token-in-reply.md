@@ -16,7 +16,7 @@ the stand-in everywhere, which is the safe default: an answer you can read is al
 share, a screenshot or a support bundle can show without your client's address in it.
 
 Turn it on in the menu bar: **Settings…** (⌘,) → **Restore on reply**. It is one switch for every
-app. In Omna for Chrome it is the same switch, **Restore on reply (shield mode)**.
+app. In the Omna Chrome extension it is the same switch, **Restore on reply (shield mode)**.
 
 The switch covers every door: browsers, desktop apps and coding tools (the API and deep doors
 too). What goes back into a tool's commands and files is a separate rule, below.

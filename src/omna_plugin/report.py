@@ -466,7 +466,7 @@ _HOST_TOOLS = {"chatgpt.com": "ChatGPT (web)", "chat.openai.com": "ChatGPT (web)
 def _tool_name(r: dict) -> str:
     """The AI tool a record belongs to, in plain words."""
     if r.get("door") == "chrome":
-        return f"{_site_words(str(r.get('host') or r.get('site') or ''))} (Omna for Chrome)"
+        return f"{_site_words(str(r.get('host') or r.get('site') or ''))} (Omna Chrome extension)"
     host = str(r.get("host") or r.get("upstream") or "")
     app = str(r.get("app") or "")
     if r.get("door", "api") == "api":
@@ -858,7 +858,7 @@ def tool_words(r: dict) -> tuple[str, str]:
     host = str(r.get("host") or r.get("upstream") or r.get("site") or "")
     site = _site_words(host)
     if r.get("door") == "chrome":
-        return f"{site} in Chrome", "Omna for Chrome"
+        return f"{site} in Chrome", "Omna Chrome extension"
     app = app_words(r.get("app"))
     if r.get("door", "api") == "api" or host in ("api.anthropic.com", "api.openai.com") or host in _LOCAL_HOSTS:
         if app is None and r.get("door", "api") != "api":
@@ -1174,6 +1174,7 @@ def render_html(d: dict) -> str:
 <section><span class="sec-tag s4">4 · TRUST — WHAT LEAVES THE DEVICE</span><h2>Don't take our word for it — check</h2>
 <p class=h-sub>The exact list of what Omna sends to omna.dev, and what never leaves this Mac.</p>
 <table><tr><th style='width:34%'>Sent to omna.dev</th><td>Once a day: how many of each kind of private detail were hidden, plus a random install ID. Counts only. Turn it off with <code>OMNA_NO_TELEMETRY=1</code>.</td></tr>
+<tr><th>Only read, never sent</th><td>Once a day Omna reads the newest version number from GitHub, so it can say "Update available". Nothing about you or this Mac is sent. The same setting turns it off.</td></tr>
 <tr><th>Never leaves this Mac</th><td>Your messages and files, the hidden values themselves, the masked text, the AI's replies, and the list that maps a stand-in back to its value.</td></tr></table></section>
 <section><span class="sec-tag s5">5 · SAVE — COMING LATER</span><h2>Token savings</h2>
 <p class=h-sub>Not part of this version. When it arrives, this section will show the saving.</p></section>

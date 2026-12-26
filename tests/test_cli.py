@@ -434,7 +434,7 @@ def test_status_shows_extension_not_connected_when_stale(capsys, monkeypatch):
 
     assert main(["status", "--details"]) == 0
     out, _ = capsys.readouterr()
-    assert "extension:    not connected yet  → already have Omna for Chrome?" in out
+    assert "extension:    not connected yet  → already have the Omna Chrome extension?" in out
 
 
 def test_status_shows_extension_not_connected_when_never_seen(capsys, monkeypatch):
@@ -444,7 +444,7 @@ def test_status_shows_extension_not_connected_when_never_seen(capsys, monkeypatc
 
     assert main(["status", "--details"]) == 0
     out, _ = capsys.readouterr()
-    assert "extension:    not connected yet  → already have Omna for Chrome?" in out
+    assert "extension:    not connected yet  → already have the Omna Chrome extension?" in out
 
 
 def test_mappings_command_refuses_when_proxy_not_running(capsys, monkeypatch):

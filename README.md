@@ -43,11 +43,11 @@ like `[EMAIL_1]` until you turn it on. Then real values come back in browsers, d
   signed out), the ChatGPT desktop app, Codex, gemini.google.com, Antigravity CLI and grok.com.
 - **Nothing you type is sent to Omna.** Your requests go only to the provider you were already using.
   Omna counts installs, uninstalls and, once a day, how many of each kind of value were hidden (a random id + version + counts, never the text — [details](#what-omna-sends-and-to-whom); off with `OMNA_NO_TELEMETRY=1`).
-  A local receipt log (no values, hash-chained) shows what was caught — Omna for Chrome's too.
+  A local receipt log (no values, hash-chained) shows what was caught — the Omna Chrome extension's too.
 - **You will not feel it.** Masking runs on top of a call that already takes seconds, and `omna status`
   shows your own average. ([Speed](#speed).)
 
-Same compiled engine as Omna for Chrome and the `omna` Python library. New to Omna? Read the [FAQ](docs/faq.md).
+Same compiled engine as the Omna Chrome extension and the `omna` Python library. New to Omna? Read the [FAQ](docs/faq.md).
 
 ## Install (macOS Apple Silicon, Linux x86_64/aarch64)
 
@@ -119,7 +119,7 @@ browser) are masked too — not just Claude Code. That's one `sudo` password pro
 it runs. Pass `--no-system` to skip it and wire Claude Code only. `omna uninstall` reverts it.
 
 On a Mac, `omna init` also starts a menu-bar icon (`omna menubar`). Click it for today's three counts
-(Fields masked, Uploads protected, Sent as-is — the same words as Omna for Chrome), a Recent list, the
+(Fields masked, Uploads protected, Sent as-is — the same words as the Omna Chrome extension), a Recent list, the
 on/off switch (pause for 15 minutes, 1 hour, or until you resume), Settings (File uploads, Restore on
 reply, Launch at login, Never hide, Always mask) and Export Proof Report (today, 7 or 30 days, as PDF, CSV or JSON,
 saved where you choose). **A pause switches masking off:** Omna keeps running but masks nothing, so
@@ -216,7 +216,7 @@ For a simple prompt-level before-and-after example, see
 | `omna enroll [--org NAME] [--dept NAME] [--forget]` | Tag this machine so its exports can be grouped. With no arguments, shows the current tags. Nothing is sent anywhere — see below. |
 | `omna mask [TEXT or -]` | Mask a string or stdin. |
 | `omna style [tokens\|realistic]` | How a masked value is written: a numbered token (the default, every door) or a realistic fake value (your browser only — refused for anything that writes files). Prints what changed and which doors it affects. |
-| `omna allow VALUE` | **Never hide**: leave this exact word or value visible from now on (a false alarm). Same list as Never hide in the menu bar and Omna for Chrome. Worked example: [docs/allow-false-positive.md](docs/allow-false-positive.md). |
+| `omna allow VALUE` | **Never hide**: leave this exact word or value visible from now on (a false alarm). Same list as Never hide in the menu bar and the Omna Chrome extension. Worked example: [docs/allow-false-positive.md](docs/allow-false-positive.md). |
 | `omna mask-always VALUE [--label NAME]` | Always mask this value (a client or project name). The stand-in uses the label: `--label CLIENT` gives `[CLIENT_1]` (default `CLIENT`; capital letters and `_` only). `VALUE` needs at least 2 characters. |
 | `omna tls [strict\|default\|pin HOST\|unpin HOST]` | How Omna verifies the AI provider on the way out. With no argument it shows the current mode and pinned hosts. `strict` checks providers against the certifi bundle instead of this machine's trust store. `pin HOST` shows the live keys; add `--save` to store them (a pinned host stops working if its certificate rotates). |
 | `omna version` | Print the plugin and engine versions. |
@@ -268,7 +268,7 @@ The proxy relays the stream as it arrives (pings included), forwards `anthropic-
 | File (`~/.omna/`) | Contents | Permissions |
 |---|---|---|
 | `registry.json` | token → real value for reversible PII (needed to restore replies), for this session only: it is deleted when you quit Omna, uninstall or reinstall it, or restart your Mac. Secrets are never in it; they live in the running proxy's memory only. For each secret it keeps only its stand-in **number** against a keyed fingerprint (never the secret), so the same secret gets the same stand-in after a restart. | 0600 + **encrypted** |
-| `receipts.jsonl`, then one `receipts-YYYY-MM.jsonl` each month | one hash-chained record per request: route, status, ms, and what was found (kind, layer, what was done, a keyed fingerprint of each value). No values. Omna for Chrome's records join the same chain while the curl command runs, so `omna report` covers both. | 0600 + **encrypted** |
+| `receipts.jsonl`, then one `receipts-YYYY-MM.jsonl` each month | one hash-chained record per request: route, status, ms, and what was found (kind, layer, what was done, a keyed fingerprint of each value). No values. The Omna Chrome extension's records join the same chain while the curl command runs, so `omna report` covers both. | 0600 + **encrypted** |
 | `fingerprint.key` | only on a machine without a Keychain: the secret that keys the value fingerprints (on a Mac it comes from the Keychain). | 0600 |
 | `models/` | the smart masking models (`kiji-pii`, `privacy-filter`). Everything Omna makes lives in this one folder; a copy left in `~/Library/Caches/omna` by an older version is moved here once, never downloaded again. | |
 | `ruleset.json` | your two lists — **Never hide** (`allowlist`, `omna allow`) and **Always mask** (`custom_rules`, `omna mask-always`) — (`{"allowlist": [...], "custom_rules": [{"label": "CUSTOMER_ID", "pattern": "ACME-\\d{6}"}]}`). Created with loopback addresses (`127.0.0.1`, `0.0.0.0`, `::1`, `localhost`) allowlisted. An allowlist **pattern** never spares a secret (only an entry naming one exact value does, e.g. via `omna allow`), and a pattern that matches everything (`.+`) is refused and named in `omna status`. The file's fingerprint is on every receipt, so a change to what is not masked shows in `omna report`. | 0600 |
@@ -304,7 +304,7 @@ The proxy relays the stream as it arrives (pings included), forwards `anthropic-
 
 Your requests go to one place: the AI provider you were already using, with your own key.
 
-To us, small counts, the same ones Omna for Chrome sends, to `https://omna.dev/api/public/telemetry`:
+To us, small counts, the same ones the Omna Chrome extension sends, to `https://omna.dev/api/public/telemetry`:
 
 - one on the first `omna init` and one on `omna uninstall`:
   `{"device_id": <random id from ~/.omna/install_id>, "event": "install" or "uninstall", "version", "source": "cli"}`;
@@ -417,11 +417,11 @@ receipt records which style that request actually used.
 
 ### How the Chrome extension knows it is talking to Omna
 
-Omna for Chrome sends text to the curl command on `127.0.0.1:7788` for smart
+The Omna Chrome extension sends text to the curl command on `127.0.0.1:7788` for smart
 masking, and pictures to read their text. Before it sends anything, the curl
 command must prove it holds a secret that only it and the extension know; a
 program squatting the port cannot, so the extension sends it nothing and keeps
-masking in the browser. Chrome itself hands the secret to Omna for Chrome and
+masking in the browser. Chrome itself hands the secret to the Omna Chrome extension and
 to no one else (native messaging). `omna init` sets this up — **quit and reopen
 Chrome once afterwards**, because Chrome only reads it at start-up. `omna status`
 shows it as `chrome link`. Testing an unpacked build of the extension? Add its
@@ -429,7 +429,7 @@ ID to `~/.omna/dev_extension_ids` (one per line) and run `omna init` again.
 
 ### The Chrome extension and the style
 
-Omna for Chrome asks the curl command which style to use, on the same 60-second check-in it was already
+The Omna Chrome extension asks the curl command which style to use, on the same 60-second check-in it was already
 making, and does what it is told. It never decides for itself: with the curl command not running, or
 answering anything other than "realistic", it uses numbered tokens.
 
@@ -486,7 +486,7 @@ same as `omna forget` — it also resets your encryption key.
 **Restore on reply** is one switch for every app (menu bar → Settings), off by default. It changes only
 what comes *back*: with it off you read the stand-ins (`[EMAIL_1]`) that were actually sent; with it on
 the real values come back in every browser, desktop app and agent. **Restore on reply does not change
-masking.** In Omna for Chrome the same switch is also off by default, on purpose, so people
+masking.** In the Omna Chrome extension the same switch is also off by default, on purpose, so people
 learn the stand-ins first.
 
 A reply only ever gets back the real values that request itself sent: a value you typed into claude.ai
@@ -496,7 +496,7 @@ is never put into a ChatGPT page.
 WRITTEN, in the browser. What goes back into an agent's tool calls is a separate setting,
 `omna tool-calls`: personal data yes, secrets no, by default.
 
-A browser that has Omna for Chrome is masked **only** by the extension: the curl command lets that
+A browser that has the Omna Chrome extension is masked **only** by the extension: the curl command lets that
 browser's traffic through untouched on the extension's own sites, while the extension's check-in is
 fresh (under 5 minutes). If the extension goes away, the curl command takes over again. So there is
 always exactly one masker per message, and the two never swap each other's values.
@@ -533,7 +533,7 @@ it makes long pastes several times slower and needs ~2 GB more memory. It is kep
 turns it off, and `omna status` shows which.
 
 Where both run, **both read every text** and their finds are merged, because each catches things the
-other misses. One exception keeps the browser quick: when Omna for Chrome asks for a message
+other misses. One exception keeps the browser quick: when the Omna Chrome extension asks for a message
 **over 8 KB**, the compact model reads it alone.
 
 The models download **in the background**: starting Omna never waits on a download, and until a model
@@ -557,7 +557,7 @@ mask goes as it is, `omna log` says `NOT masked: ...`, and `omna report` counts 
 | PDF | **Mac only** — a page holding a value becomes a picture with black boxes (the text under it is removed); clean pages untouched | 2,000 pages; locked PDFs are not masked | goes as it is, logged |
 | Old `.doc` / `.xls`, PowerPoint | Not yet | — | goes as it is, logged |
 | Linux: pictures and PDFs | Not yet | — | goes as it is, logged |
-| Smart masking through Omna for Chrome | Yes, when smart masking is on | 64 KB of text per message | longer text gets fast masking |
+| Smart masking through the Omna Chrome extension | Yes, when smart masking is on | 64 KB of text per message | longer text gets fast masking |
 
 **A value written in disguise.** An agent that sees a stand-in where it expected a value may try
 another way to read it: one character at a time (`od -c`), as hex (`xxd`, `hexdump -C`), backwards.

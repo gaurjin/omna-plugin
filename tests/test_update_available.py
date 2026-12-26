@@ -124,3 +124,9 @@ def test_a_homebrew_install_is_told_to_update_with_homebrew(home, monkeypatch, c
     monkeypatch.setattr(menupanel.sys, "platform", "darwin")
     menupanel.update_now()
     assert "brew upgrade omna" in ran[0][2] and "curl" not in ran[0][2]
+
+
+def test_the_proof_report_names_the_version_check():
+    from importlib.resources import files
+    page = files("omna_plugin").joinpath("report.py").read_text(encoding="utf-8")
+    assert "Only read, never sent" in page and "reads the newest version number from GitHub" in page

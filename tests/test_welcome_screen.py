@@ -75,7 +75,7 @@ def test_off_a_mac_it_says_only_what_is_true_there():
 
 
 def test_no_line_is_wider_than_80_characters():
-    for text in (_show(chrome=True, claude_code=True, new_window=True), _show(mac=False)):
+    for text in (_show(chrome=True, claude_code=True, new_window=True), _show(mac=False), _show(smart=True)):
         assert max(len(ln) for ln in text.splitlines()) <= 80
 
 
@@ -83,5 +83,27 @@ def test_smart_masking_that_is_on_is_never_called_off():
     # Code review 2026-12-25: an update of a Mac with smart masking on said "OFF".
     text = _show(smart=True)
     assert "Smart masking is OFF" not in text
-    assert "  ✓ Smart masking is ON\n" in text and "      Turn it off:  omna smart off\n" in text
+    assert "  ✓ Smart masking is ON\n" in text and "         Turn it off:  omna smart off\n" in text
+    assert "2. OpenAI privacy filter:  OFF" in text and "omna privacy-filter on\n" in text
+    both = _show(smart=True, privacy_filter=True)
+    assert "2. OpenAI privacy filter:  ON\n" in both and "OFF" not in both
     assert _show(smart=False) == _show()                # off: the approved screen
+
+
+def test_people_see_omna_chrome_extension_never_our_internal_name():
+    # Owner 2026-12-25: "Omna for Chrome" is internal; the public sees "Omna Chrome extension".
+    import ast
+
+    import omna_plugin
+
+    root = Path(omna_plugin.__file__).parent
+    for f in [*root.rglob("*.py")]:
+        tree = ast.parse(f.read_text(encoding="utf-8"))
+        docs = {id(n.body[0].value) for n in ast.walk(tree)
+                if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                and n.body and isinstance(n.body[0], ast.Expr)}
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs:
+                assert "Omna for Chrome" not in n.value or n.value.startswith("#!/bin/sh"), f"{f.name}:{n.lineno}"
+    for name in ("install.sh", "README.md"):
+        assert "Omna for Chrome" not in (root.parents[1] / name).read_text(encoding="utf-8"), name

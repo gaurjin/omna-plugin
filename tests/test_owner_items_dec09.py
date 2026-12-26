@@ -358,8 +358,8 @@ def test_58_chrome_sends_and_uploads_count_as_messages():
     rows = {t["tool"] + " / " + t["checked_by"]: t for t in p["tools"]}
     # One send = one message: the ChatGPT records made within
     # seconds of each other are one send; Gemini's background call is none.
-    assert rows["Gemini in Chrome / Omna for Chrome"]["messages"] == 1
-    assert rows["ChatGPT in Chrome / Omna for Chrome"]["messages"] == 1
+    assert rows["Gemini in Chrome / Omna Chrome extension"]["messages"] == 1
+    assert rows["ChatGPT in Chrome / Omna Chrome extension"]["messages"] == 1
     assert p["messages_checked"] == sum(t["messages"] for t in p["tools"]) == 2
 
 

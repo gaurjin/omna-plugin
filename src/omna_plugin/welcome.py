@@ -19,12 +19,13 @@ CHROME_LINK = "https://chromewebstore.google.com/detail/omna/nnkjconloimokalfdgh
 
 
 def show(commands, *, mac: bool = True, chrome: bool = False, claude_code: bool = False,
-         new_window: bool = False, smart: bool = False, out=None) -> None:
+         new_window: bool = False, smart: bool = False, privacy_filter: bool = False, out=None) -> None:
     """``commands``: the 9 main commands, the same list `omna help` prints.
     ``chrome`` / ``claude_code``: the things to do once, shown only when they
     apply. ``new_window``: this Terminal window cannot find `omna` yet.
-    ``smart``: smart masking is already on (an update): never call it off."""
+    ``smart`` / ``privacy_filter``: already on (an update): never call them off."""
     out = out or sys.stdout
+    computer = "Mac" if mac else "computer"
     fancy = out.isatty() and not os.environ.get("PLAIN")
     B, G, C, U, D, R = ("\033[1m", "\033[32m", "\033[36m", "\033[4m", "\033[2m", "\033[0m") if fancy else ("",) * 6
 
@@ -71,13 +72,31 @@ def show(commands, *, mac: bool = True, chrome: bool = False, claude_code: bool 
         say(f"  {G}✓{R} {B}Smart masking is ON{R}")
         say("      Also catches names and addresses written in sentences.")
         say("      Good for work about people: legal, health, HR, clients.")
-        say(f"      Turn it off:  {C}omna smart off{R}")
+        say(f"      It has two AI models. Both run on this {computer}.")
+        say()
+        say(f"      1. Kiji, a small open source model:  {G}ON{R}")
+        say(f"         Turn it off:  {C}omna smart off{R}")
+        say()
+        if privacy_filter:
+            say(f"      2. OpenAI privacy filter:  {G}ON{R}")
+            say(f"         Turn it off:  {C}omna privacy-filter off{R}")
+        else:
+            say("      2. OpenAI privacy filter:  OFF. Better at names, but slower.")
+            say(f"         Needs a {computer} with 16 GB of memory.")
+            say(f"         Turn it on:  {C}omna privacy-filter on{R}")
     else:
         say(f"  {D}○{R} {B}Smart masking is OFF{R}  (optional)")
         say("      Also catches names and addresses written in sentences.")
         say("      Good for work about people: legal, health, HR, clients.")
         say("      For coding: leave it off.")
-        say(f"      Turn it on:  {C}omna smart on{R}")
+        say(f"      It has two AI models. Both run on this {computer}.")
+        say()
+        say("      1. Kiji, a small open source model. Fast.")
+        say(f"         Turn it on:  {C}omna smart on{R}")
+        say()
+        say("      2. OpenAI privacy filter. Better at names, but slower.")
+        say(f"         Needs a {computer} with 16 GB of memory.")
+        say(f"         Turn on 1 first, then:  {C}omna privacy-filter on{R}")
     say(wait=0.4)
 
     todo = ([("Quit Chrome and open it again.", None)] if chrome else []) + (
@@ -90,7 +109,7 @@ def show(commands, *, mac: bool = True, chrome: bool = False, claude_code: bool 
                 say(f"         {note}")
         say(wait=0.4)
 
-    say(f"  {B}Next step: add Omna for Chrome{R}")
+    say(f"  {B}Next step: add the Omna Chrome extension{R}")
     say("      It masks inside the chat box, before you press Send.")
     say()
     say(f"  {C}{U}{CHROME_LINK}{R}")

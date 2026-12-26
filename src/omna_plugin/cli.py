@@ -107,10 +107,10 @@ def _pair_chrome(quiet: bool = False) -> None:
         written = extension_auth.register()
     except OSError as e:
         if not quiet:
-            print(f"omna: WARNING — could not register Omna for Chrome's channel ({e}); smart masking in Chrome stays off")
+            print(f"omna: WARNING — could not connect the Omna Chrome extension ({e}); smart masking in Chrome stays off")
         return
     if written and not quiet:
-        print("omna: Omna for Chrome can now prove it is talking to Omna — quit and reopen Chrome once to pick this up")
+        print("omna: the Omna Chrome extension can now prove it is talking to Omna — quit and reopen Chrome once to pick this up")
 
 
 
@@ -888,7 +888,7 @@ def _status_details(a) -> int:
         if last and (time.time() - last) < 120:
             print(f"extension:    connected (v{h.get('extension_version') or '?'})")
         else:
-            print("extension:    not connected yet  → already have Omna for Chrome? it connects within a minute (quit and reopen Chrome once after installing Omna); don't have it? chromewebstore.google.com/detail/omna/nnkjconloimokalfdghmhifcangdbmnc")
+            print("extension:    not connected yet  → already have the Omna Chrome extension? it connects within a minute (quit and reopen Chrome once after installing Omna); don't have it? chromewebstore.google.com/detail/omna/nnkjconloimokalfdghmhifcangdbmnc")
     if shutil.which("aider"):
         ast = aider.status()
         aw = ast["openai_base"] == f"{config.base_url(a.port)}/v1" or ast["anthropic_base"] == config.base_url(a.port)
@@ -921,7 +921,7 @@ def _status_details(a) -> int:
     print(_style_line(pol))
     print(tool_calls_line(pol))
     reg = extension_auth.registered()
-    print(f"chrome link:  {'registered for ' + str(len(reg)) + ' browser(s) — Omna for Chrome proves who it talks to' if reg else 'not registered → `omna init` (then quit and reopen Chrome once)'}")
+    print(f"chrome link:  {'registered for ' + str(len(reg)) + ' browser(s) — the Omna Chrome extension proves who it talks to' if reg else 'not registered → `omna init` (then quit and reopen Chrome once)'}")
     print(_registry_line())
     recs_today = _today_receipts()
     print(_doors_line(h))
@@ -1267,10 +1267,10 @@ def cmd_status(a) -> int:
         fixes.append(_skipping_fix(n, a.port, "\n" + IND))
     last = h.get("extension_last_seen")
     if last and (time.time() - last) < 120:
-        rows.append(("✓", "Chrome", [f"Omna for Chrome {h.get('extension_version') or ''}".rstrip()]))
+        rows.append(("✓", "Chrome", [f"Omna Chrome extension {h.get('extension_version') or ''}".rstrip()]))
     else:
-        rows.append(("○", "Chrome", ["Not connected yet. Have Omna for Chrome? Quit and",
-                                     "reopen Chrome once. Don't have it? Get it here:",
+        rows.append(("○", "Chrome", ["Not connected yet. Have the Omna Chrome extension? Quit",
+                                     "and reopen Chrome once. Don't have it? Get it here:",
                                      "@chromewebstore.google.com/detail/omna/nnkjconloimokalfdghmhifcangdbmnc"]))
     if sys.platform == "darwin":
         doors = h.get("doors") or {}
@@ -1900,7 +1900,7 @@ def cmd_uninstall(a) -> int:
         print(f"omna: removed Codex CLI's Omna setting from {codex.settings_file()}")
     gone = extension_auth.unregister()
     if gone:
-        print(f"omna: removed Omna for Chrome's channel from {len(gone)} browser(s)")
+        print(f"omna: removed the Omna Chrome extension's link from {len(gone)} browser(s)")
     xch = continue_dev.uninstall()
     if xch["models_unwired"]:
         print(f"omna: removed Continue's Omna setting from {', '.join(xch['models_unwired'])}")
@@ -2439,10 +2439,12 @@ def cmd_tls(a) -> int:
 
 
 def cmd_welcome(a) -> int:
+    from . import smart as smart_models
     from . import welcome
 
     welcome.show(MAIN_COMMANDS, mac=sys.platform == "darwin", chrome=a.chrome, claude_code=a.claude_code,
-                 new_window=a.new_window, smart=Policy.load().smart == "on")
+                 new_window=a.new_window, smart=Policy.load().smart == "on",
+                 privacy_filter=smart_models.PRIVACY_FILTER in smart_models.models_here())
     return 0
 
 
