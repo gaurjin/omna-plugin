@@ -21,6 +21,7 @@ from typing import Callable
 from mitmproxy import ctx, http, tls
 from mitmproxy.certs import CertStore
 from mitmproxy.options import Options
+from mitmproxy.proxy.mode_specs import ProxyMode
 from mitmproxy.tools.dump import DumpMaster
 
 from . import clippy, config, hands_off, onemasker, pause, protobuf, sites, turns, while_typing
@@ -195,6 +196,10 @@ class OmnaAddon:
         self.paused_conns: dict[str, object] = {}
         self._conn_app: dict[str, str | None] = {}   # connection id -> app (issue 20)
         self._pause_watch: asyncio.Task | None = None
+        self.ready = asyncio.Event()           # the door is open (mitmproxy's running hook)
+
+    def running(self) -> None:
+        self.ready.set()
 
     # ------------------------------------------------------------ live policy
     def _fresh(self) -> Policy:
@@ -1013,12 +1018,9 @@ def _ws_chat(flow: http.HTTPFlow) -> bool:
 
 
 def build_master(policy: Policy, addon: OmnaAddon, *, port: int, ca_dir: Path,
-                 upstream_ca: str | None = None, deep_apps: list[str] | None = None) -> DumpMaster:
+                 upstream_ca: str | None = None) -> DumpMaster:
     ensure_ca(ca_dir)
-    modes = [f"regular@{port}"]
-    if deep_apps:
-        modes.append("local:" + ",".join(deep_apps))
-    opts = Options(listen_host="127.0.0.1", mode=modes, confdir=str(ca_dir),
+    opts = Options(listen_host="127.0.0.1", mode=[f"regular@{port}"], confdir=str(ca_dir),
                    allow_hosts=policy.allow_hosts(), websocket=True, http2=True)
     if upstream_ca:
         opts.update(ssl_verify_upstream_trusted_ca=upstream_ca)
@@ -1026,4 +1028,18 @@ def build_master(policy: Policy, addon: OmnaAddon, *, port: int, ca_dir: Path,
     # Registered by the proxyserver addon, so it can only be set once the addons are loaded.
     master.options.update(store_streamed_bodies=False)
     master.addons.add(addon)
+    master.addons.get("errorcheck").repeat_errors_on_stderr = True      # proxy.log says WHY it quit
     return master
+
+
+async def start_deep(master: DumpMaster, apps: list[str]) -> str:
+    """Also capture ``apps``; "" or why it did not work. Only after the start: until then
+    mitmproxy quits on any error, and macOS may have the capture helper switched off."""
+    check = master.addons.get("errorcheck").logger
+    while check in logging.getLogger().handlers:
+        await asyncio.sleep(0.1)
+    servers = master.addons.get("proxyserver").servers
+    mode = ProxyMode.parse("local:" + ",".join(apps))
+    if await servers.update([*(s.mode for s in servers), mode]):
+        return ""
+    return next((str(s.last_exception) for s in servers if s.mode == mode and s.last_exception), "") or "it did not start"

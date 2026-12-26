@@ -254,6 +254,7 @@ def create_app(
     pipeline: Pipeline | None = None,
     policy: Policy | None = None,
     doors_state: dict[str, bool] | None = None,
+    live: dict | None = None,       # what the daemon knows about its own parts (door_ready, deep_error)
     system_port: int = config.SYSTEM_PORT,
 ) -> Starlette:
     # When a Pipeline is given, its MaskingSession is the one source of truth
@@ -367,6 +368,7 @@ def create_app(
                 "registry_entries": session.registry_size,
                 "registry_at_rest": session.at_rest,  # encrypted | plaintext | locked (#131)
                 "doors": doors,
+                **(live or {}),
                 # Paused from the menu bar: running, but masking nothing (issue 16).
                 "paused": pause.masking_off(),
                 # The style the BROWSER may write (#143). The Chrome extension

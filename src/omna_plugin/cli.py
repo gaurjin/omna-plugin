@@ -49,7 +49,7 @@ import signal
 import subprocess
 import sys
 import time
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import httpx
@@ -150,10 +150,41 @@ def _wait_healthy(port: int, seconds: float) -> dict | None:
     deadline = time.time() + seconds
     while time.time() < deadline:
         h = _health(port)
-        if h:
+        if h and h.get("door_ready", True):     # not only the part that answers here: browsers and apps too
             return h
         time.sleep(0.2)
     return None
+
+
+START_WAIT_S = 10.0
+READY_WAIT_S = 3.0      # a door opens in under a second; this long = something is wrong
+
+
+def _broken(h: dict | None, port: int) -> str:
+    """Why Omna is not to be trusted right now although it was started, or ""."""
+    if pause.masking_off():
+        return ""
+    recent = 0
+    for row in crashlog.tail():
+        try:
+            age = time.time() - datetime.fromisoformat(row["ts"]).timestamp()
+        except (KeyError, TypeError, ValueError):
+            continue
+        recent += row.get("where") == "daemon" and age < 40     # restarted about every 10 s
+    if recent >= 2:
+        return "Omna keeps stopping and starting again."
+    if h and h.get("door_ready") is False and not _wait_healthy(port, READY_WAIT_S):
+        return "Omna runs, but browsers and Mac apps cannot reach it."
+    return ""
+
+
+def _status_broken(why: str) -> int:
+    s = Screen()
+    s.alarm(why, "You are NOT protected.")
+    s.under("What you send to AI may go out unmasked, or not at all.", f"The reason is written here:  {_tilde(config.log_path())}",
+            "", "Turn it off, so everything else works:  `omna stop`", "Then try again:  `omna start -d`")
+    s.show()
+    return 1
 
 
 def _wait_exited(pid: int, seconds: float) -> bool:
@@ -445,7 +476,9 @@ def cmd_start(a) -> int:
             if not up:
                 _pair_chrome()
                 _spawn(a.port, a.smart, a.no_restore_secrets)
-                up = _wait_healthy(a.port, 60 if a.smart else 10)
+                up = _wait_healthy(a.port, 60 if a.smart else START_WAIT_S)
+            elif (_health(a.port) or {}).get("door_ready") is False:
+                up = _wait_healthy(a.port, START_WAIT_S)
         if up:
             pause.end("start")      # protection is back: written down with how long it was off
             return _on_screen(who == "busy")
@@ -843,6 +876,8 @@ def _status_details(a) -> int:
     from .style import style_for_door
 
     h = _health(a.port, timeout=5.0)
+    if why := _broken(h, a.port):
+        return _status_broken(why)
     pol = Policy.load()
     mac = sys.platform == "darwin"
     s = Screen()
@@ -865,7 +900,8 @@ def _status_details(a) -> int:
                     *([("Speed", f"{h['avg_mask_ms_this_run']} ms on average to mask")] if h.get("avg_mask_ms_this_run") else []),
                     ("Coding tools", "covered" if doors.get("api") else "not covered (off)"),
                     ("Browsers, Mac apps" if mac else "Browsers, apps", "covered" if doors.get("system") else "not covered (off)"),
-                    ("Apps that ignore the settings", "covered" if doors.get("deep") else "not covered (off)")])
+                    ("Apps that ignore the settings", "covered" if doors.get("deep") else
+                     f"NOT covered: {h['deep_error']}" if h.get("deep_error") else "not covered (off)")])
             s.ok("Fast masking is ON", "Hides secrets and personal IDs before any AI sees them.")
             _smart_block(s, bool(h.get("smart")), h.get("smart_models") or [], h.get("smart_failed") or {},
                          pol.privacy_filter == "on")
@@ -1324,6 +1360,8 @@ def cmd_status(a) -> int:
 
     h = _health(a.port)
     pol = Policy.load()
+    if why := _broken(h, a.port):
+        return _status_broken(why)
     if not h or pause.masking_off():
         return _status_off(a, h)
 
@@ -1361,6 +1399,10 @@ def cmd_status(a) -> int:
             fixes += [INIT, *(["If this stays: turn the VPN off."] if route[0] == VPN else [])]
         else:
             good.append("Mac apps and browsers")
+    if h.get("deep_error"):
+        for app in pol.deep_apps:
+            wrong.append((app, "Omna could not add this app. macOS may have its helper switched off. The rest is not affected."))
+            fixes.append(f"`omna capture app {_quoted(app)} --off`")
     if shutil.which("aider"):
         ast = aider.status()
         aw = ast["openai_base"] == f"{config.base_url(a.port)}/v1" or ast["anthropic_base"] == config.base_url(a.port)
@@ -2212,6 +2254,11 @@ def cmd_bypass(a) -> int:
 
 def cmd_capture(a) -> int:
     pol = Policy.load()
+    if a.off:
+        pol.deep_apps = [n for n in pol.deep_apps if n != a.name]
+        pol.doors["deep"] = bool(pol.deep_apps)
+        return _say("off", f'Omna no longer adds "{a.name}" by itself', "If it follows the Mac's settings, it is still checked.",
+                    _save_policy(pol, a))
     if a.name not in pol.deep_apps:
         pol.deep_apps.append(a.name)
     pol.doors["deep"] = True
@@ -2688,7 +2735,8 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("bypass", help="Let an app skip Omna"); add_port(s)
     s.add_argument("kind", choices=["app"]); s.add_argument("name"); s.set_defaults(fn=cmd_bypass)
     s = sub.add_parser("capture", help="Also check an app that goes around Omna"); add_port(s)
-    s.add_argument("kind", choices=["app"]); s.add_argument("name"); s.set_defaults(fn=cmd_capture)
+    s.add_argument("kind", choices=["app"]); s.add_argument("name")
+    s.add_argument("--off", action="store_true", help="undo it"); s.set_defaults(fn=cmd_capture)
     s = sub.add_parser("hosts", help="The AI websites Omna checks; add or take out one"); add_port(s)
     s.add_argument("action", nargs="?", choices=["add", "remove"]); s.add_argument("host", nargs="?")
     s.set_defaults(fn=cmd_hosts)

@@ -93,7 +93,7 @@ The same three numbers as in the O menu:
 | Number | What it means |
 |---|---|
 | **Fields masked** | How many private details Omna hid. The same key in two messages you typed is 2. What an AI tool sends again by itself (the chat's history) is hidden too, but not counted. |
-| **Uploads protected** | How many files you added were sent with something hidden in them. |
+| **Uploads protected** | How many files and pictures you added were checked, even if nothing private was found in them. |
 | **Sent as-is** | How many times something went out as it was: a file Omna could not read, or one you chose to send. |
 
 ### What Omna hid

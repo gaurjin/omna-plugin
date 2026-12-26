@@ -3,12 +3,14 @@ welcome screen: an empty line first, everything set in from the edge, one topic
 per block, commands in colour, nothing wider than 80 characters, no "omna:" in
 front of a sentence and no backticks. Saved to a file or piped: no colour codes."""
 import io
+import os
+import pwd
 import re
 import time
 
 import pytest
 
-from omna_plugin import cli, receipts
+from omna_plugin import cli, config, receipts
 from omna_plugin.cli import main
 
 ANSI = re.compile(r"\033\[[0-9;]*m")
@@ -22,6 +24,8 @@ class Tty(io.StringIO):
 @pytest.fixture
 def machine(monkeypatch):
     """A Mac with Omna on; nothing here restarts, opens or changes anything real."""
+    real = pwd.getpwuid(os.getuid()).pw_dir     # a copy of this outside tests/ has no throwaway home (2026-12-25)
+    assert not str(config.home()).startswith(real), "this would run on the real Omna"
     monkeypatch.delenv("PLAIN", raising=False)
     monkeypatch.setattr(cli, "_health", lambda port, **k: {
         "ok": True, "smart": False, "smart_models": [], "requests_this_run": 2344, "plugin": None, "engine": "1.22.0",

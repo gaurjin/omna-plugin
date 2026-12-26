@@ -30,7 +30,7 @@ from .pipeline import Pipeline
 from .policy import Policy
 from .procs import ProcessResolver
 from .proxy import create_app
-from .system_door import OmnaAddon, build_master
+from .system_door import OmnaAddon, build_master, start_deep
 
 
 def _notify(text: str) -> None:
@@ -105,7 +105,9 @@ async def serve(api_port: int = config.DEFAULT_PORT, system_port: int = config.S
     pipeline = Pipeline(session)
     stop = stop or asyncio.Event()
 
-    app = create_app(session, pipeline=pipeline, policy=policy, doors_state=policy.doors, system_port=system_port)
+    doors = dict(policy.doors)
+    live = {"door_ready": not doors.get("system", True), "deep_error": ""}
+    app = create_app(session, pipeline=pipeline, policy=policy, doors_state=doors, live=live, system_port=system_port)
     api = api_server(app, api_port)
     api.install_signal_handlers = lambda: None   # one handler for the whole process, below
 
@@ -138,9 +140,21 @@ async def serve(api_port: int = config.DEFAULT_PORT, system_port: int = config.S
     tasks: list[asyncio.Task] = []
     if policy.doors.get("system", True):
         addon = OmnaAddon(pipeline, policy, door="system", resolver=ProcessResolver(door_port=system_port).resolve)
-        master = build_master(policy, addon, port=system_port, ca_dir=config.ca_dir(),
-                              deep_apps=policy.deep_apps if policy.doors.get("deep") else None)
+        master = build_master(policy, addon, port=system_port, ca_dir=config.ca_dir())
         tasks.append(asyncio.create_task(master.run()))
+
+        async def _parts() -> None:
+            await addon.ready.wait()
+            live["door_ready"] = True
+            if doors.get("deep") and policy.deep_apps:
+                try:
+                    live["deep_error"] = await start_deep(master, policy.deep_apps)
+                except Exception as e:  # noqa: BLE001 — one extra app never costs the rest its protection
+                    live["deep_error"] = str(e) or type(e).__name__
+                if live["deep_error"]:
+                    doors["deep"] = False
+                    print(f"omna: could not capture {', '.join(policy.deep_apps)}: {live['deep_error']}", flush=True)
+        parts = asyncio.create_task(_parts())
 
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -164,6 +178,7 @@ async def serve(api_port: int = config.DEFAULT_PORT, system_port: int = config.S
     await stop.wait()
     api.should_exit = True
     if master:
+        parts.cancel()
         master.shutdown()
     await asyncio.gather(*tasks, return_exceptions=True)
     await asyncio.to_thread(api_thread.join, 10)
@@ -230,7 +245,11 @@ def run(**kw) -> None:
     crashlog.install_excepthook("daemon")
     try:
         asyncio.run(serve(**kw))
-    except (KeyboardInterrupt, SystemExit):
+    except KeyboardInterrupt:
+        raise
+    except SystemExit as e:
+        if e.code:      # mitmproxy or the web server gave up: `omna status` counts these
+            crashlog.record(RuntimeError("Omna quit while starting. The reason is in proxy.log."), where="daemon")
         raise
     except BaseException as e:
         crashlog.record(e, where="daemon")
