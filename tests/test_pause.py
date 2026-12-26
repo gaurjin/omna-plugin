@@ -135,7 +135,7 @@ def test_the_report_counts_the_time_protection_was_off_and_not_as_requests(cli_c
     assert d["requests"] == 1, "a pause is not an AI request"
     assert d["protection_off_times"] == 1 and d["protection_off_seconds"] == 9 * 60
     text = report.render_text(d)
-    assert "PROTECTION OFF: paused or stopped 1 time, about 9 minutes in total" in " ".join(text.split())
+    assert "Protection was off 1 time, about 9 minutes in total" in " ".join(text.split())
     assert "Omna was paused or stopped 1 time, about 9 minutes in total." in report.render_html(d)
     assert receipts.verify()[0]
 

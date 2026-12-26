@@ -266,3 +266,52 @@ def test_two_apps_with_one_shown_name_each_get_their_command(machine, monkeypatc
     main(["status", "--details"])
     lines = [x.strip() for x in capsys.readouterr().out.splitlines()]
     assert "omna bypass app python" in lines and "omna bypass app python3" in lines
+
+
+# ---- read on the installed copy, screen by screen
+
+def _restore(on):
+    from omna_plugin.policy import Policy
+    p = Policy.load()
+    p.restore_browser = on
+    p.save()
+
+
+def test_nothing_is_called_put_back_while_restore_on_reply_is_off(machine, capsys):  # noqa: F811
+    said = _out(capsys, "tool-calls")
+    assert "always gets" not in said and "Nothing is put back now" in said and "Restore on reply is OFF" in said
+    assert "Restore on reply is OFF" in _out(capsys, "status --details")
+    _restore(True)
+    said = _out(capsys, "tool-calls")
+    assert "Nothing is put back now" not in said and "Personal data is put back" in said
+    assert "Restore on reply is OFF" not in _out(capsys, "status --details")
+
+
+def test_time_without_protection_has_its_own_warning(machine, capsys):  # noqa: F811
+    receipts.append({"ts": NOW, "door": "control", "note": "protection-paused", "status": 0, "masked": {}})
+    receipts.append({"ts": NOW, "door": "control", "note": "protection-resumed", "status": 0, "masked": {}})
+    main(["report"])
+    out = capsys.readouterr().out
+    assert "! Protection was off" in out and "PROTECTION OFF" not in out
+
+
+def test_the_models_have_one_name_on_every_screen(machine, monkeypatch, capsys):  # noqa: F811
+    from omna_plugin import smart
+    monkeypatch.setattr(smart, "verify_models", lambda: [
+        {"file": "a", "model": smart.SHOWN_AS[m], "ok": True, "detail": "ok"} for m in (smart.COMPACT, smart.PRIVACY_FILTER)])
+    said = _out(capsys, "verify-model")
+    assert "Kiji: right" in said and "OpenAI privacy filter: right" in said and "compact" not in said
+
+
+@pytest.mark.parametrize("line,words", [("allow", "A word is missing: VALUE."), ("log --nosuch", "Omna does not know: --nosuch")])
+def test_a_typing_mistake_is_explained_in_plain_words(line, words, capsys):
+    with pytest.raises(SystemExit):
+        main(line.split())
+    got = capsys.readouterr()
+    said = " ".join((got.out + got.err).split())
+    assert words in said and "argument" not in said.lower()
+
+
+def test_a_sentence_starts_with_a_capital(machine, monkeypatch, capsys):  # noqa: F811
+    monkeypatch.setattr(cli, "_health", lambda port, **k: {"doors": {"api": True, "system": True}, "plugin": "x"})
+    assert "Not connected. quit" not in _out(capsys, "status --details")

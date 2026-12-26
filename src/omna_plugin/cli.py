@@ -676,7 +676,11 @@ def cmd_tool_calls(a) -> int:
     secrets_on, personal_on = bool(pol.tool_calls.get("secrets")), bool(pol.tool_calls.get("personal", True))
     s = Screen()
     s.topic("When an AI agent runs a command or writes a file",
-            "Omna can put your real values back there. The text you read always gets them back.")
+            "Omna can put your real values back there.")
+    if not pol.restore_browser:
+        s.note("Nothing is put back now: Restore on reply is OFF", "The agent and you both see the stand-ins, like [EMAIL_" + "1].",
+               *(["Turn it on:  the O in the menu bar, Settings, Restore on reply."] if sys.platform == "darwin" else []),
+               "When it is on, this applies:")
     if secrets_on:
         s.note("Secrets are put back  (API keys, passwords, tokens)",
                "WARNING: a web page with a hidden trick could make the agent send your real key to a stranger.",
@@ -877,7 +881,8 @@ def _status_details(a) -> int:
                        f"in the browser {words[web]}; in coding tools {words[api]}") + ".\nChange:  `omna style`"),
         ("Files", "Text, code, Word, Excel, RTF and ODT are masked."),
         ("Pictures, PDFs", "Private values are blacked out." if both else "They go as they are (Omna can read them only on a Mac)."),
-        ("Agent commands", f"Secrets {'are put back' if tc.get('secrets') else 'stay hidden'}, personal data "
+        ("Agent commands", "The stand-ins stay, because Restore on reply is OFF.\nMore:  `omna tool-calls`" if not pol.restore_browser else
+                           f"Secrets {'are put back' if tc.get('secrets') else 'stay hidden'}, personal data "
                            f"{'is put back' if tc.get('personal', True) else 'stays hidden'} in commands and files an "
                            "agent writes.\nChange:  `omna tool-calls`")])
 
@@ -889,7 +894,7 @@ def _status_details(a) -> int:
         last = h.get("extension_last_seen")
         on = bool(last and (time.time() - last) < 120)
         tools.append(("Omna Chrome extension", on,
-                      f"version {h.get('extension_version') or '?'}" if on else "quit Chrome and open it again", None))
+                      f"version {h.get('extension_version') or '?'}" if on else "Quit Chrome and open it again.", None))
     if shutil.which("aider"):
         ast = aider.status()
         aw = ast["openai_base"] == f"{config.base_url(a.port)}/v1" or ast["anthropic_base"] == config.base_url(a.port)
@@ -2411,6 +2416,7 @@ def cmd_verify_model(a) -> int:
         rows = smart_models.verify_models()
     except TypeError:  # an engine wheel older than the two-model one (< 0.2.17)
         rows = [{**r, "model": "openai-privacy-filter"} for r in omna_pii_mask.verify_model()]
+    names = {"compact": "Kiji", "openai-privacy-filter": "OpenAI privacy filter"}
     missing = [r for r in rows if r["detail"] == "not downloaded"]
     bad = [r for r in rows if not r["ok"] and r not in missing]
     s = Screen()
@@ -2424,7 +2430,7 @@ def cmd_verify_model(a) -> int:
         s.ok("The smart masking models are the right ones", "Every downloaded file is exactly the one Omna was built with.")
     if len(missing) != len(rows):
         for r in rows:
-            s.rows([(r["file"], f"{r['model']}: {'right' if r['ok'] else r['detail']}")], width=26,
+            s.rows([(r["file"], f"{names.get(r['model'], r['model'])}: {'right' if r['ok'] else r['detail']}")], width=26,
                    mark="ok" if r["ok"] else "off" if r in missing else "bad")
     s.show()
     return 1 if bad else 0
@@ -2569,6 +2575,11 @@ class _Parser(argparse.ArgumentParser):
     def error(self, message: str):
         """A wrong option or a missing word: what is wrong and where to look."""
         name = self.prog.removeprefix("omna").strip()
+        for theirs, ours in (("the following arguments are required: ", "A word is missing: "),
+                             ("unrecognized arguments: ", "Omna does not know: ")):
+            if message.startswith(theirs):
+                rest = message.removeprefix(theirs)
+                message = ours + (rest.upper() if ours.startswith("A word") else rest)
         _oops("Omna did not understand that", message[:1].upper() + message[1:] + ".",
               f"How to use it:  `omna help{' ' + name if name else ''}`")
         raise SystemExit(2)

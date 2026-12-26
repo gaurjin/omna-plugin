@@ -22,7 +22,7 @@ Secrets live strictly in the running proxy's memory and are never written to dis
 
 ## Why do secret tokens like `[SECRET_AWS_KEY_1]` stay inside agent tool calls?
 
-By default, Omna restores real secrets only in the text replies you read — not inside commands an agent runs or files it writes — so a prompt-injected web page or file cannot trick the model into leaking your real key. Reference environment variables (such as `$GITHUB_TOKEN`) in commands, or opt in with `omna tool-calls secrets on` if you accept the risk. See [Omna — Mask it. Prove it.](../README.md#omna--mask-it-prove-it) and [Commands](../README.md#commands).
+Omna puts real values back only when **Restore on reply** is on (it is off by default). Even then, secrets come back only in the text you read, not inside commands an agent runs or files it writes, so a prompt-injected web page or file cannot trick the model into leaking your real key. Reference environment variables (such as `$GITHUB_TOKEN`) in commands, or opt in with `omna tool-calls secrets on` if you accept the risk. See [Omna — Mask it. Prove it.](../README.md#omna--mask-it-prove-it) and [Commands](../README.md#commands).
 
 ## Why does an answer say `[EMAIL_1]` instead of the email address?
 

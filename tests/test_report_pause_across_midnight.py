@@ -78,7 +78,7 @@ def test_today_shows_the_part_of_a_pause_that_began_before_midnight(monkeypatch)
     assert d["pauses"] == [{"start": "2026-12-18 00:00", "end": "2026-12-18 00:05", "seconds": 300,
                             "how": "Paused", "began": "2026-12-17 23:55"}]
     assert "never paused" not in text.lower()
-    assert "PROTECTION OFF: paused or stopped 1 time, about 5 minutes in total" in " ".join(text.split())
+    assert "Protection was off 1 time, about 5 minutes in total" in " ".join(text.split())
     assert "began 2026-12-17 23:55" in " ".join(text.split())
     assert "Protection was off" in page and "Omna was paused or stopped 1 time, about 5 minutes in total." in page
     assert report.export_dict(d)["protection_was_off"] == d["pauses"]

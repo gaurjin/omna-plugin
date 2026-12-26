@@ -19,7 +19,7 @@ be your own.
 - At least one AI request must have gone through Omna in the period. With no receipts, the
   report still runs, but every number is zero.
 - If **Keep Local Reports** is off, or masking was paused, the report has nothing or has gaps.
-  A pause is shown in the report as **PROTECTION OFF**, and the report page lists every pause with when it began, when it ended and how long it lasted.
+  A pause is shown in the report as **Protection was off**, and the report page lists every pause with when it began, when it ended and how long it lasted.
 
 ## Step 1 — Run `omna report`
 
@@ -120,7 +120,7 @@ One line per tool and AI service, with the number of messages. In this demo they
 - **none changed**: every record still matches the one before it. If a record was edited, deleted, reordered
   or cut off, the report says so. Do not rely on it then: run `omna log --verify` to find the first bad line,
   or `omna log --verify --json` to list every bad line (see Step 4).
-- **Masking was never paused or stopped**: the clean case. Otherwise the report says **PROTECTION OFF**, how many
+- **Masking was never paused or stopped**: the clean case. Otherwise the report says **Protection was off**, how many
   times and for how long. In that time, messages went to the AI unmasked.
 - **The same rules were in force the whole time**: nobody changed what is *not* masked. Otherwise it says
   **YOUR RULES CHANGED**; `omna log --json` shows which request used which.
@@ -505,7 +505,7 @@ are theirs to see. If you would not share your calendar, do not publish the expo
 - **Sent as-is** above zero: read what could not be read, and the limits in the
   [main README](../README.md#where-masking-stops).
 - **YOUR RULES CHANGED**: check that the allowlist or custom rules changed when you expected it.
-- **PROTECTION OFF**: some traffic went unmasked during the pause or stop. The report says how long.
+- **Protection was off**: some traffic went unmasked during the pause or stop. The report says how long.
 - A record was changed: do not trust the report; run `omna log --verify` to find the first bad line, or
   `omna log --verify --json` to list every bad line.
 - An app that refused Omna: the app rejected Omna's certificate and was not forwarded. Use the

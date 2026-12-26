@@ -332,14 +332,6 @@ def _off_total(seconds: int) -> str:
     return f"about {_n(mins, 'minute')}"
 
 
-def _protection_off_line(d: dict) -> str:
-    n = d.get("protection_off_times", 0)
-    if not n:
-        return "Masking was never paused or stopped in this time."
-    return (f"PROTECTION OFF: paused or stopped {_n(n, 'time')}, {_off_total(d.get('protection_off_seconds', 0))} in total. "
-            "In that time browsers and desktop apps went to the AI unmasked.")
-
-
 def _ruleset_line(d: dict) -> str:
     """One ruleset for the whole period is the calm case; more than one means
     somebody changed what is NOT masked, and when is in the receipts."""
@@ -452,12 +444,16 @@ def render_text(d: dict) -> str:
         else f"A record was changed or is missing: {d['chain']['message']}")
     if p["records_not_written"]:
         s.under(f"{_n(p['records_not_written'], 'record')} could not be written.")
-    s.under(_protection_off_line(d))
+    off = d.get("protection_off_times", 0)
+    s.under(*([] if off else ["Masking was never paused or stopped in this time."]),
+            *(line for line in (_ruleset_line(d), _masking_line(d)) if line))
+    if off:
+        s.note(f"Protection was off {_n(off, 'time')}, {_off_total(d.get('protection_off_seconds', 0))} in total",
+               "You paused or stopped Omna. In that time browsers and desktop apps went to the AI unmasked.")
     for x in d.get("pauses", []):
         began = f" (began {x['began']})" if x.get("began") else ""
         end = f"back on {x['end']}, {_duration(x['seconds'])}" if x["end"] else "not back on in this time" + _so_far(x, ", ")
         s.under(f"    {x['how']} {x['start']}{began}, {end}")
-    s.under(*(line for line in (_ruleset_line(d), _masking_line(d)) if line))
 
     if d["avg_mask_ms"] or d["avg_ms"]:
         s.topic("Speed", f"Masking took {d['avg_mask_ms']:,} ms per message on average, on {config.this_computer()}.",
