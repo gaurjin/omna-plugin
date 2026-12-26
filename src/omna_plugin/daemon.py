@@ -18,6 +18,7 @@ import os
 import subprocess
 import sys
 import signal
+import socket
 import threading
 import time
 
@@ -148,7 +149,7 @@ async def serve(api_port: int = config.DEFAULT_PORT, system_port: int = config.S
         except (NotImplementedError, RuntimeError):
             pass
 
-    tasks.append(asyncio.create_task(_pause_watch(stop)))
+    tasks.append(asyncio.create_task(_pause_watch(stop, api_port=api_port, door=system_port if master else None)))
     tasks.append(asyncio.create_task(_reminder_loop(stop)))
 
     from . import installping
@@ -173,13 +174,41 @@ async def serve(api_port: int = config.DEFAULT_PORT, system_port: int = config.S
 PAUSE_WATCH_S = 5.0
 
 
-async def _pause_watch(stop: asyncio.Event, every: float = PAUSE_WATCH_S) -> None:
+APPS_BACK_GAP_S = 2.0
+
+
+def _call_apps_back(api_port: int, door: int | None) -> None:
+    """Apps that went around Omna while it was away come back (netproxy.call_apps_back)."""
+    from . import pause
+    from .mac import netproxy
+
+    if sys.platform != "darwin" or pause.masking_off():
+        return
+    for _ in range(50 if door else 0):         # the door must answer first, or they leave again
+        try:
+            socket.create_connection((config.DEFAULT_HOST, door), 1).close()
+            break
+        except OSError:
+            time.sleep(0.2)
+    else:
+        if door:
+            return                             # nothing to come back to
+    netproxy.call_apps_back(config.base_url(api_port) + netproxy.OMNA_PAC_PATH, gap=APPS_BACK_GAP_S)
+
+
+async def _pause_watch(stop: asyncio.Event, every: float = PAUSE_WATCH_S, api_port: int | None = None,
+                       door: int | None = None) -> None:
     """Issue 17: while paused, the Mac-wide setting no longer sends anything
     here, so Omna must notice the end of a Pause on its own and switch it back
     on (pause.keep_mac_wide_in_step) — also right after a start, for a Pause
     a crashed process left behind."""
     from . import pause
 
+    if api_port:
+        try:
+            await asyncio.to_thread(_call_apps_back, api_port, door)
+        except Exception:  # noqa: BLE001 — never let this kill the daemon
+            pass
     while not stop.is_set():
         try:
             await asyncio.to_thread(pause.keep_mac_wide_in_step)

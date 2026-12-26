@@ -145,3 +145,56 @@ def test_the_menu_never_shows_an_old_not_covered_line_after_resume(monkeypatch):
     menubar._resume({"paused": True}, "click")
     route["val"] = ("Wi-Fi", True)                   # switched back on
     assert getattr(menubar, "mac_" + "apps_route")() == ("Wi-Fi", True)
+
+
+def _watch_once(monkeypatch, port=7788):
+    monkeypatch.setattr(daemon, "APPS_BACK_GAP_S", 0.01, raising=False)
+
+    async def go():
+        stop = asyncio.Event()
+        t = asyncio.create_task(daemon._pause_watch(stop, every=0.01, api_port=port))
+        await asyncio.sleep(0.3)
+        stop.set()
+        await asyncio.wait_for(t, 2)
+
+    asyncio.run(go())
+
+
+def _switches(mac):
+    return [(c[2], c[3]) for c in mac.calls if c[1] == "-setautoproxystate"]
+
+
+def test_every_start_calls_open_apps_back(mac, monkeypatch):
+    # 2026-12-25: Omna was away for a second; the open Claude app went direct and
+    # stayed direct after Omna was back. Only a changed setting makes it look again.
+    _watch_once(monkeypatch)
+    assert _switches(mac) == [("Wi-Fi", "off"), ("iPhone USB", "off"), ("Wi-Fi", "on"), ("iPhone USB", "on")]
+    assert mac.net["Wi-Fi"] == [PAC, True] and mac.net["Ethernet"] == ["http://corp/proxy.pac", True]
+    assert netproxy.stepped_aside() == []
+
+
+def test_a_start_leaves_alone_what_is_off_paused_or_another_omnas(mac, monkeypatch):
+    _watch_once(monkeypatch, port=7999)            # a second copy on another port
+    assert _switches(mac) == []
+    mac.net["Wi-Fi"][1] = mac.net["iPhone USB"][1] = False      # the person switched it off
+    _watch_once(monkeypatch)
+    assert _switches(mac) == []
+    mac.net["Wi-Fi"][1] = True
+    pause.begin("menubar")
+    mac.calls.clear()
+    _watch_once(monkeypatch)                       # started again during a Pause
+    assert _switches(mac) == [] and mac.net["Wi-Fi"][1] is False
+
+
+def test_a_start_that_dies_halfway_is_repaired_by_the_next(mac):
+    class Died(Exception):
+        pass
+
+    def die(_s):
+        raise Died
+
+    with pytest.raises(Died):
+        netproxy.call_apps_back(PAC, sleep=die)
+    assert mac.net["Wi-Fi"][1] is False
+    pause.keep_mac_wide_in_step()
+    assert mac.net["Wi-Fi"] == [PAC, True] and mac.net["iPhone USB"] == [PAC, True]

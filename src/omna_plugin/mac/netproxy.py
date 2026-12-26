@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import time
 
 
 def _dq(value: str) -> str:
@@ -192,4 +193,28 @@ def come_back(unless=None) -> list[str]:
                 continue                  # already on, or no longer ours: leave it
             (back if _set_state(s, "on") else left).append(s)
         _save_aside(left)
+    return back
+
+
+def call_apps_back(pac_url: str, *, gap: float = 2.0, sleep=time.sleep) -> list[str]:
+    """After a start: switch Omna's auto-proxy off and on once. While Omna was
+    away (update, changed setting, crash), open apps took the "; DIRECT" way and
+    stay on it for minutes; only a changed setting makes them ask again (the
+    owner's Claude app, 2026-12-25). ``gap``: macOS tells apps about a change
+    late, and off-on in one moment looks like no change. The lock is held
+    throughout, so nobody switches it back early; the saved list lets the next
+    start repair a death halfway. Only services that are ON and point at THIS
+    copy's address."""
+    back = []
+    with _Locked():
+        before = stepped_aside()
+        ours = [s for s in list_services() if current_pac(s) == (pac_url, True)]
+        if not ours:
+            return []
+        _save_aside(before + ours)
+        off = [s for s in ours if _set_state(s, "off")]
+        if off:
+            sleep(gap)
+        back = [s for s in off if _set_state(s, "on")]
+        _save_aside(before + [s for s in off if s not in back])
     return back
