@@ -214,13 +214,12 @@ def test_without_internet_there_is_no_alarm(machine, monkeypatch, capsys):  # no
     assert "Your whole Mac is protected" not in said
 
 
-def test_on_a_vpn_nobody_is_sent_to_a_command_that_cannot_help(machine, monkeypatch, capsys):  # noqa: F811
-    from omna_plugin import menubar
+def test_on_a_vpn_both_ways_out_are_named(machine, monkeypatch, capsys):  # noqa: F811
+    """`omna init` covers a VPN that macOS lists (added after the install); for any other, only turning it off helps."""
     answer = _network(monkeypatch, "  interface: utun4\n")
     assert answer[1] is False
     said = _out(capsys, "status")
-    assert "unmasked" in said and "VPN" in said and "omna init" not in said
-    assert "omna init" not in str(menubar.menu_view({"doors": {"system": True}}, (1, 1), answer))
+    assert "unmasked" in said and "omna init" in said and "turn the VPN off" in said
 
 
 def test_uninstall_finishes_when_nobody_reads_its_screen(monkeypatch, tmp_path):
@@ -315,3 +314,36 @@ def test_a_typing_mistake_is_explained_in_plain_words(line, words, capsys):
 def test_a_sentence_starts_with_a_capital(machine, monkeypatch, capsys):  # noqa: F811
     monkeypatch.setattr(cli, "_health", lambda port, **k: {"doors": {"api": True, "system": True}, "plugin": "x"})
     assert "Not connected. quit" not in _out(capsys, "status --details")
+
+
+# ---- the second re-check
+
+def test_no_report_says_everything_was_read_when_it_was_not(machine):  # noqa: F811
+    from omna_plugin import report
+    _rec(note="websocket-binary-not-masked", status=101)
+    d = report.build(days=7)
+    page = report.render_html(d)
+    assert "Every message and file was read" not in page and "data Omna cannot read" in page
+    assert "nothing,0" not in report.to_csv(d).lower()
+    assert "Omna could not check" in report.render_text(d)
+
+
+def test_an_open_connection_is_a_failure_in_no_report(machine):  # noqa: F811
+    from omna_plugin import report
+    before = report.build(days=7)
+    _rec(route="websocket", status=101)
+    after = report.build(days=7)
+    assert after["requests_failed"] == before["requests_failed"] and after["requests_ok"] == before["requests_ok"] + 1
+
+
+def test_a_network_with_only_the_new_addresses_is_not_called_offline(monkeypatch):
+    def run(cmd, **k):
+        out = "  interface: en0\n" if cmd[0] == "route" and "-inet6" in cmd else ""
+        if cmd[0] == "networksetup":
+            out = "(1) Wi-Fi\n(Hardware Port: Wi-Fi, Device: en0)\n" if "order" in cmd[1] else "Enabled: No\n"
+        return argparse.Namespace(stdout=out, returncode=0)
+    from omna_plugin.mac import netproxy
+    monkeypatch.setattr("sys.platform", "darwin")
+    monkeypatch.setattr(cli.subprocess, "run", run)
+    monkeypatch.setattr(netproxy, "current_pac", lambda s: ("", False))
+    assert REAL_ROUTE() == ("Wi-Fi", False)

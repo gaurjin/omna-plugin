@@ -993,7 +993,8 @@ def _status_details(a) -> int:
 # today in plain words, the proof, and a fix next to anything that is off.
 # Everything technical stays in `omna status --details`.
 
-# What `_mac_apps_route` calls a connection macOS does not list. `omna init` cannot set it up.
+# What `_mac_apps_route` calls a connection it cannot find in macOS's list by its device.
+# `omna init` covers a VPN added in System Settings, not one that an app brings along.
 VPN = "this network (a VPN?)"
 
 
@@ -1006,10 +1007,13 @@ def _mac_apps_route() -> tuple[str, bool] | None:
 
     try:
         dev = ""
-        r = subprocess.run(["route", "-n", "get", "default"], capture_output=True, text=True, timeout=5)
-        for line in r.stdout.splitlines():
-            if line.strip().startswith("interface:"):
-                dev = line.split(":", 1)[1].strip()
+        for family in ([], ["-inet6"]):         # a network may have only the newer kind of address
+            r = subprocess.run(["route", "-n", "get", *family, "default"], capture_output=True, text=True, timeout=5)
+            for line in r.stdout.splitlines():
+                if line.strip().startswith("interface:"):
+                    dev = line.split(":", 1)[1].strip()
+            if dev:
+                break
         order = subprocess.run(["networksetup", "-listnetworkserviceorder"], capture_output=True, text=True, timeout=5).stdout
     except (OSError, subprocess.SubprocessError):
         return None
@@ -1349,7 +1353,7 @@ def cmd_status(a) -> int:
             unsure = True
         elif not route[1]:
             wrong.append(("Mac apps", f"Not connected on {route[0]}. Desktop AI apps (Claude, ChatGPT) go out unmasked."))
-            fixes.append(INIT if route[0] != VPN else "Turn the VPN off, then look again:  `omna status`")
+            fixes += [INIT, *(["If this stays: turn the VPN off."] if route[0] == VPN else [])]
         else:
             good.append("Mac apps and browsers")
     if shutil.which("aider"):

@@ -135,7 +135,7 @@ def build(days: int = 7) -> dict:
         st = int(r.get("status", 0) or 0)
         if note in ("unparseable", "mask-failed"):
             refused += 1
-        elif 200 <= st < 400:
+        elif st == 101 or 200 <= st < 400:      # 101 = an open connection (WebSocket), no failure
             ok += 1
         else:
             failed += 1
@@ -421,7 +421,7 @@ def render_text(d: dict) -> str:
     elif not p["partly_checked"]:
         s.ok("Sent as-is: nothing")
     if p["partly_checked"]:
-        s.note("Checked, except one part:", *(f"{x['what']}: {x['count']:,}" for x in p["partly_checked"]))
+        s.note("Omna could not check:", *(f"{x['what']}: {x['count']:,}" for x in p["partly_checked"]))
 
     s.topic("Where your messages went")
     if p["tools"]:
@@ -1076,7 +1076,7 @@ def _notes(d: dict) -> list[str]:
         out.append(f"{_n(total, 'connection')} {'was' if total == 1 else 'were'} closed by the app before any message was sent ({who}). This happens "
                    "for a few seconds when Omna restarts. An app that does it every time does not let Omna check it.")
     if p["partly_checked"]:
-        out.append("Read, with one part not checked: " + ", ".join(f"{u['what']} ×{u['count']}" for u in p["partly_checked"]) + ".")
+        out.append("Omna could not check: " + ", ".join(f"{u['what']} ×{u['count']}" for u in p["partly_checked"]) + ".")
     if _health_caught(d):
         out.append("Health data: Omna hid who the patient is. Illnesses, medicines, lab results and visit dates "
                    "stay visible on purpose.")
@@ -1127,7 +1127,8 @@ def render_html(d: dict) -> str:
     unread = "".join(
         f"<tr><td>{e(u['what'][0].upper() + u['what'][1:])}</td><td class=num>{u['count']}</td>"
         f"<td><span class='pill open'>SENT AS-IS</span></td></tr>" for u in p["sent_as_is_detail"]
-    ) or "<tr><td colspan=3>Nothing. Every message and file was read.</td></tr>"
+    ) or ("<tr><td colspan=3>Nothing whole. One part was not checked: see Good to know.</td></tr>" if p["partly_checked"]
+          else "<tr><td colspan=3>Nothing. Every message and file was read.</td></tr>")
     ex_rows = _example_rows(d.get("example"))
     example = ("<table>" + "".join(f"<tr><th style='width:34%'>{e(a)}</th><td>{e(b)}</td></tr>" for a, b in ex_rows)
                + "</table>") if ex_rows else "<p class=h-sub>No record with something hidden in this period yet.</p>"
@@ -1243,7 +1244,8 @@ def to_csv(d: dict) -> str:
         w.writerow([k["kind"], k["category"], k["fields_masked"]])
     w.writerow([])
     w.writerow(["Sent as-is", "Times"])
-    for u in x["sent_as_is"] or [{"what": "nothing", "count": 0}]:
+    nothing = "nothing whole; one part was not checked, see Good to know" if d["plain"]["partly_checked"] else "nothing"
+    for u in x["sent_as_is"] or [{"what": nothing, "count": 0}]:
         w.writerow([u["what"], u["count"]])
     if x["good_to_know"]:
         w.writerow([])
