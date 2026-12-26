@@ -31,3 +31,21 @@ jobs:
           uv pip install -p .venv/bin/python -e '.[dev]'
       - name: Run tests
         run: .venv/bin/pytest -q
+
+  wheel-imports-on-older-glibc:
+    # #235: the published omna-pii-mask wheel has to import on the oldest glibc
+    # its manylinux tag promises. The 1.23 x86_64 wheel is tagged
+    # manylinux_2_28 but needs glibc 2.38 symbols, and ubuntu-latest (24.04,
+    # glibc 2.39) cannot see that, so this job uses 22.04 (glibc 2.35) instead.
+    # It installs the newest published wheel on purpose, so a bad release fails
+    # here before users meet it.
+    name: omna-pii-mask wheel imports (Ubuntu 22.04)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: astral-sh/setup-uv@v5
+      - name: Install the published wheel and import it
+        run: |
+          uv venv -p 3.12 .venv-wheel
+          uv pip install -p .venv-wheel/bin/python omna-pii-mask
+          .venv-wheel/bin/python -c 'import omna_pii_mask'
