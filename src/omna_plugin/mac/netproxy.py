@@ -212,9 +212,10 @@ def call_apps_back(pac_url: str, *, gap: float = 2.0, sleep=time.sleep) -> list[
         if not ours:
             return []
         _save_aside(before + ours)
-        off = [s for s in ours if _set_state(s, "off")]
-        if off:
+        if any([_set_state(s, "off") for s in ours]):
             sleep(gap)
-        back = [s for s in off if _set_state(s, "on")]
-        _save_aside(before + [s for s in off if s not in back])
+        # All of them, not only those that answered "off" in time; and only where
+        # the address is still Omna's. The rest stays on the list for come_back.
+        back = [s for s in ours if current_pac(s)[0] == pac_url and _set_state(s, "on")]
+        _save_aside(before + [s for s in ours if s not in back])
     return back

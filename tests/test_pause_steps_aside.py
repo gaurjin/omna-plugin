@@ -198,3 +198,61 @@ def test_a_start_that_dies_halfway_is_repaired_by_the_next(mac):
     assert mac.net["Wi-Fi"][1] is False
     pause.keep_mac_wide_in_step()
     assert mac.net["Wi-Fi"] == [PAC, True] and mac.net["iPhone USB"] == [PAC, True]
+
+
+def test_a_slow_mac_never_leaves_the_setting_off(mac, monkeypatch):
+    # Review 2026-12-25: "off" worked but did not answer in time, so it counted
+    # as failed and nobody switched it back on.
+    real = netproxy.subprocess.run
+
+    def run(cmd, **k):
+        r = real(cmd, **k)
+        if cmd[1:] == ["-setautoproxystate", "Wi-Fi", "off"]:
+            raise subprocess.TimeoutExpired(cmd, 5)
+        return r
+
+    monkeypatch.setattr(netproxy.subprocess, "run", run)
+    netproxy.call_apps_back(PAC, sleep=lambda s: None)
+    pause.keep_mac_wide_in_step()
+    assert mac.net["Wi-Fi"] == [PAC, True] and netproxy.stepped_aside() == []
+
+
+@pytest.mark.parametrize("changed", [["http://corp/proxy.pac", False], ["", False]])
+def test_a_setting_changed_or_uninstalled_meanwhile_is_left_alone(mac, changed):
+    netproxy.call_apps_back(PAC, sleep=lambda s: mac.net.__setitem__("Wi-Fi", list(changed)))
+    pause.keep_mac_wide_in_step()
+    assert mac.net["Wi-Fi"] == changed and mac.net["iPhone USB"] == [PAC, True]
+    assert netproxy.stepped_aside() == []
+
+
+def test_a_copy_that_is_stopping_or_has_no_door_leaves_the_setting_alone(mac):
+    import socket
+    import time
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        closed = s.getsockname()[1]
+
+    async def go():
+        stop = asyncio.Event()
+        stop.set()
+        t0 = time.monotonic()
+        await daemon._pause_watch(stop, every=0.01, api_port=7788, door=closed)
+        return time.monotonic() - t0
+
+    assert asyncio.run(go()) < 2
+    assert _switches(mac) == []
+
+
+def test_status_waits_for_the_two_seconds_after_a_start(monkeypatch):
+    from omna_plugin import cli
+
+    answers = [(PAC, False), (PAC, True)]
+    monkeypatch.setattr(cli.sys, "platform", "darwin")
+    monkeypatch.setattr(netproxy, "current_pac", lambda s: answers.pop(0))
+    monkeypatch.setattr(netproxy, "stepped_aside", lambda: ["Wi-Fi"])
+    monkeypatch.setattr(cli.time, "sleep", lambda s: None)
+    out = {"route": "interface: en0\n", "networksetup": "(1) Wi-Fi\n(Hardware Port: Wi-Fi, Device: en0)\n"}
+    monkeypatch.setattr(cli.subprocess, "run",
+                        lambda cmd, **k: types.SimpleNamespace(returncode=0, stdout=out[cmd[0]], stderr=""))
+    assert cli._mac_apps_route() == ("Wi-Fi", True)

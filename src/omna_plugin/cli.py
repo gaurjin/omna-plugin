@@ -1032,6 +1032,11 @@ def _mac_apps_route() -> tuple[str, bool] | None:
             now = subprocess.run(["scutil", "--proxy"], capture_output=True, text=True, timeout=5).stdout
             return VPN, "ProxyAutoConfigEnable : 1" in now and "/omna/proxy.pac" in now
         url, enabled = netproxy.current_pac(service)
+        for _ in range(8):      # just started: off for 2 seconds on purpose (netproxy.call_apps_back)
+            if enabled or service not in netproxy.stepped_aside() or pause.masking_off():
+                break
+            time.sleep(0.5)
+            url, enabled = netproxy.current_pac(service)
     except (OSError, subprocess.SubprocessError):
         return None
     return service, bool(enabled and "/omna/proxy.pac" in url)

@@ -177,7 +177,7 @@ PAUSE_WATCH_S = 5.0
 APPS_BACK_GAP_S = 2.0
 
 
-def _call_apps_back(api_port: int, door: int | None) -> None:
+def _call_apps_back(api_port: int, door: int | None, stop: asyncio.Event) -> None:
     """Apps that went around Omna while it was away come back (netproxy.call_apps_back)."""
     from . import pause
     from .mac import netproxy
@@ -185,6 +185,8 @@ def _call_apps_back(api_port: int, door: int | None) -> None:
     if sys.platform != "darwin" or pause.masking_off():
         return
     for _ in range(50 if door else 0):         # the door must answer first, or they leave again
+        if stop.is_set():
+            return
         try:
             socket.create_connection((config.DEFAULT_HOST, door), 1).close()
             break
@@ -193,6 +195,8 @@ def _call_apps_back(api_port: int, door: int | None) -> None:
     else:
         if door:
             return                             # nothing to come back to
+    if stop.is_set():
+        return
     netproxy.call_apps_back(config.base_url(api_port) + netproxy.OMNA_PAC_PATH, gap=APPS_BACK_GAP_S)
 
 
@@ -206,7 +210,7 @@ async def _pause_watch(stop: asyncio.Event, every: float = PAUSE_WATCH_S, api_po
 
     if api_port:
         try:
-            await asyncio.to_thread(_call_apps_back, api_port, door)
+            await asyncio.to_thread(_call_apps_back, api_port, door, stop)
         except Exception:  # noqa: BLE001 — never let this kill the daemon
             pass
     while not stop.is_set():
