@@ -54,7 +54,10 @@ main() {
   # Only uv's own Python: one the Mac already has (python.org, Homebrew) starts
   # another program in its place, and macOS then shows no menu bar icon.
   export UV_PYTHON_PREFERENCE=only-managed
-  uv tool install --force --python 3.12 "$SOURCE" >>"$LOG" 2>&1 || fail "could not install the omna command"
+  # --refresh-package: uv keeps the list of versions for 10 minutes, and would
+  # say a release that just came out does not exist.
+  uv tool install --force --python 3.12 --refresh-package omna-plugin --refresh-package omna-pii-mask \
+    "$SOURCE" >>"$LOG" 2>&1 || fail "could not install the omna command"
   export PATH="$HOME/.local/bin:$PATH"
 
   if [ -n "$ORG" ] || [ -n "$DEPT" ]; then

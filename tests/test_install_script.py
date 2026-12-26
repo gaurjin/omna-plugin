@@ -43,7 +43,9 @@ def test_it_installs_the_pinned_version_and_passes_the_company_tags(tmp_path):
                    capture_output=True)
     calls = log.read_text()
     version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
-    assert f"uv tool install --force --python 3.12 omna-plugin=={version}" in calls
+    # A saved list of versions (uv keeps it 10 minutes) must not hide a release that just came out.
+    assert ("uv tool install --force --python 3.12 --refresh-package omna-plugin --refresh-package omna-pii-mask "
+            f"omna-plugin=={version}") in calls
     assert "omna enroll --org Acme Inc --dept eng" in calls
     assert "curl" not in calls            # uv already there: nothing fetched
 
