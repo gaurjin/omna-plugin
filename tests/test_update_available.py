@@ -73,6 +73,8 @@ def test_a_broken_saved_file_shows_nothing(home):
     assert updatecheck.available() is None
     (home / "update.json").write_text(json.dumps({"latest": "; rm -rf ~"}))
     assert updatecheck.available() is None
+    (home / "update.json").write_text(json.dumps({"latest": "9" * 5000 + ".1"}))     # Python refuses such a number
+    assert updatecheck.available() is None
 
 
 def _status(monkeypatch, capsys) -> str:

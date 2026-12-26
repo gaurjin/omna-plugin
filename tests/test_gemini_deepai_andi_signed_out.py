@@ -109,6 +109,13 @@ def test_deepai_and_andi_other_addresses_are_left_alone(tmp_path, monkeypatch, s
     assert sent == body and not meta.get("omna_checked")
 
 
+@pytest.mark.parametrize("host,path", [("api.deepai.org", "/chat"), ("andisearch.com", "/api/chat")])
+def test_a_chat_address_never_recorded_still_gets_the_usual_message_fields_masked(tmp_path, monkeypatch, host, path):
+    # As before these two sites had a row of their own (security review 2026-12-25).
+    sent, _ = _send(tmp_path, monkeypatch, host, path, "application/json", json.dumps({"prompt": MSG, "id": "a1"}).encode())
+    assert MAIL not in sent.decode() and TEL not in sent.decode() and json.loads(sent)["id"] == "a1"
+
+
 def _numbers(tmp_path, monkeypatch, site, messages):
     """Send each message the way the site does (every request it makes for one
     message) and read the three numbers: (Fields masked, Uploads protected, Sent as-is)."""

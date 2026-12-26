@@ -69,9 +69,9 @@ def available() -> str | None:
     """The newer version to offer, or None: on the newest version, or nothing known."""
     try:
         latest = json.loads(_path().read_text()).get("latest")
+        new, mine = _numbers(latest), _numbers(installed())
     except (OSError, ValueError, AttributeError):
         return None
-    new, mine = _numbers(latest), _numbers(installed())
     return latest if new and mine and new > mine else None
 
 

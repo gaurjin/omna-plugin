@@ -93,6 +93,16 @@ class Site:
 
 _COPILOT = ("copilot.com", "copilot.microsoft.com")
 
+# Rebuild 2026-12-07 (owner decisions 1 + 8): a listed website whose chat
+# send was never recorded live. Its guessed chat send (a POST whose address
+# says chat/message/prompt…) is opened, but only these fields — the usual names
+# for "what the person typed" — are masked; ids, settings and every other
+# field of the site go as they are. Any other request of the site: untouched.
+DEFAULT_PERSON_TEXT: frozenset[str] = frozenset({
+    "prompt", "message", "messages", "content", "text", "query", "question", "input", "parts", "chatInput",
+    "userMessage", "user_message", "body",
+})
+
 SITES: tuple[Site, ...] = (
     # ---- the public APIs: the API door already covers tools that use base
     # URLs; these are for apps that call the APIs directly through the system door
@@ -372,10 +382,10 @@ SITES: tuple[Site, ...] = (
     # counted once. Its copies are masked as the person's fields wherever they
     # are and count nothing: the saved chat at /save_chat_session ("messages")
     # and the one posted to /gravity-display-proxy (JSON, messages[].content).
-    Site("DeepAI", ("deepai.org",), person_text=("chatHistory", "messages", "content"),
+    Site("DeepAI", ("deepai.org",), person_text=("chatHistory", *DEFAULT_PERSON_TEXT),
          sends=(("api.deepai.org", r"^/hacking_is_a_serious_crime$"),)),
     # Recorded the same day: POST /api/search (JSON), the message in "inputTranscript".
-    Site("Andi", ("andisearch.com",), person_text=("inputTranscript",),
+    Site("Andi", ("andisearch.com",), person_text=("inputTranscript", *DEFAULT_PERSON_TEXT),
          sends=(("andisearch.com", r"^/api/search$"),)),
 )
 
@@ -484,16 +494,6 @@ def site_of(host: str) -> str:
     h = _bare(host)
     return next((e for e in OTHER_HOSTS if on(h, e)), h)
 
-
-# Rebuild 2026-12-07 (owner decisions 1 + 8): a listed website whose chat
-# send was never recorded live. Its guessed chat send (a POST whose address
-# says chat/message/prompt…) is opened, but only these fields — the usual names
-# for "what the person typed" — are masked; ids, settings and every other
-# field of the site go as they are. Any other request of the site: untouched.
-DEFAULT_PERSON_TEXT: frozenset[str] = frozenset({
-    "prompt", "message", "messages", "content", "text", "query", "question", "input", "parts", "chatInput",
-    "userMessage", "user_message", "body",
-})
 
 # Keys that are the site's own LABELS even inside the person's field: a file's
 # name, its id, its type, the picture pointer ChatGPT packs next to the typed
