@@ -142,7 +142,7 @@ def test_row_7_in_chrome_a_message_and_its_file_are_one_line():
     chrome(t + timedelta(seconds=100), "sent")
     chrome(t + timedelta(seconds=130), "sent")
     chrome(t + timedelta(seconds=131), "sent", site="claude.ai")
-    d = everything()
+    d = everything(7)       # just after midnight, 10 minutes ago is yesterday
     assert [(r["tool"], r["fields"], r["small"]) for r in lines(d)] == [
         ("Claude in Chrome", 0, ""), ("ChatGPT in Chrome", 0, ""), ("ChatGPT in Chrome", 3, "1 you typed, 2 from a file, 1 file checked")]
     assert d["total"] == {"messages": 3, "fields": 3, "uploads": 1, "as_is": 0}
@@ -189,11 +189,11 @@ def test_filters_and_search():
     rec(t, "m1", [("EMAIL", 1, "typed")])
     rec(t, "m2", app="Codex", host="chatgpt.com", upstream="chatgpt.com", route="/backend-api/codex/responses")
     chrome(t, "picture")
-    assert len(lines(everything())) == 3
-    assert [r["fields"] for r in lines(everything(only="fields"))] == [1]
-    assert [r["uploads"] for r in lines(everything(only="uploads"))] == [1]
-    assert [r["tool"] for r in lines(everything(q="codex"))] == ["Codex"]
-    assert [r["fields"] for r in lines(everything(q="Email"))] == [1] and lines(everything(q="nothing")) == []
+    assert len(lines(everything(7))) == 3
+    assert [r["fields"] for r in lines(everything(7, only="fields"))] == [1]
+    assert [r["uploads"] for r in lines(everything(7, only="uploads"))] == [1]
+    assert [r["tool"] for r in lines(everything(7, q="codex"))] == ["Codex"]
+    assert [r["fields"] for r in lines(everything(7, q="Email"))] == [1] and lines(everything(7, q="nothing")) == []
 
 
 def test_a_changed_receipt_shows(home):

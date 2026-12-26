@@ -79,7 +79,8 @@ def test_on_linux_the_welcome_does_not_talk_about_a_mac_or_apps_it_cannot_cover(
 
 def test_on_a_mac_the_welcome_says_why_the_password_is_asked(tmp_path):
     out = _run_installer(tmp_path, "Darwin")
-    assert "Mac will ask for your password" in out and "Desktop AI apps" in out
+    # The list of what is protected comes from the program: tests/test_welcome_screen.py.
+    assert "Mac will ask for your password" in out and "Welcome to Omna." in out
 
 
 # Row 37 (1.18 review): the install screen hid what `omna init` prints. These are
