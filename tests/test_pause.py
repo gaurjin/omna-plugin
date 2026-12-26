@@ -235,3 +235,23 @@ def test_a_four_second_stop_is_never_reported_as_about_a_minute(home):
     assert "about 1 min" not in report.render_text(d) and "under a minute in total" in report.render_text(d)
     html = report.render_html(d)
     assert "about 1 minute" not in html and "under a minute in total" in html
+
+
+def test_one_hour_pause_writes_3600_to_receipt(monkeypatch):
+    monkeypatch.setattr(pause, "_mac_wide", lambda step: None)
+    pause.begin("menubar", seconds=60 * 60)
+    rec = receipts.tail(1)[0]
+    assert rec["note"] == "protection-paused"
+    assert rec["auto_end_seconds"] == 3600
+    assert "forever" not in rec
+    assert receipts.verify()[0]
+
+
+def test_until_resumed_pause_writes_forever_to_receipt(monkeypatch):
+    monkeypatch.setattr(pause, "_mac_wide", lambda step: None)
+    pause.begin("menubar", seconds=None)
+    rec = receipts.tail(1)[0]
+    assert rec["note"] == "protection-paused"
+    assert rec["auto_end_seconds"] == 0
+    assert rec["forever"] is True
+    assert receipts.verify()[0]

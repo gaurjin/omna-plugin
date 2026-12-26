@@ -148,7 +148,11 @@ def begin(by: str = "menubar", now: float | None = None, seconds: int | None = P
         _record(NOTE_STOPPED)
         return st
     aside = _mac_wide("step_aside") or {}
-    extra = {"auto_end_seconds": PAUSE_SECONDS}
+    extra: dict[str, object] = (
+        {"auto_end_seconds": 0, "forever": True}
+        if forever
+        else {"auto_end_seconds": int(seconds)}
+    )
     if aside.get("failed"):
         # Pause could not take Omna out of the Mac-wide setting: traffic still
         # passes through Omna, unread. Written down, never silent (reviewer).
