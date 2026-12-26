@@ -1,6 +1,6 @@
 cask "omna" do
-  version "1.22"
-  sha256 "5dfd20149465407a6aa2e235a02c475365a7469e5230735f3c4f08a19d7aec80"
+  version "1.23"
+  sha256 "603aaee27666876090a0cd7de16962e13fa85d02110a6531f843563ab168bf66"
 
   url "https://github.com/gaurjin/omna-plugin/releases/download/v#{version}/omna-#{version}-macos-arm64.zip",
       verified: "github.com/gaurjin/omna-plugin/"
@@ -31,15 +31,16 @@ cask "omna" do
       omna uninstall
 
     It un-wires your tools, removes the certificate and system proxy, and
-    deletes the encryption keys from your Keychain. Homebrew cannot reach the
-    Keychain, so "brew uninstall" alone would leave those two keys behind.
+    deletes the key of your hidden-values list from your Keychain. One key
+    stays there, so your records continue if you install Omna again.
+    "brew uninstall" alone does none of this.
   EOS
 
   # Everything Omna writes on disk lives in one directory. Verified 2026-09-20:
-  # `brew uninstall --zap` does remove it — but it canNOT remove the two
-  # Keychain items (the registry key and the receipts key), because a zap
-  # stanza only trashes files. Hence the caveat above telling people to run
-  # `omna uninstall` first, which does.
+  # `brew uninstall --zap` does remove it — but it canNOT touch the Keychain,
+  # because a zap stanza only trashes files. Hence the caveat above telling
+  # people to run `omna uninstall` first. That removes the registry key; the
+  # receipts key stays on purpose, so the record chain continues.
   zap trash: [
     "~/.omna",
   ]
