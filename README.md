@@ -1,5 +1,3 @@
-> **Want to help? Good first issues are open. Read [CONTRIBUTING.md](CONTRIBUTING.md), then pick one from [the issues](https://github.com/gaurjin/omna-plugin/issues).**
-
 # Omna — Mask it. Prove it.
 
 [![Tests](https://github.com/gaurjin/omna-plugin/actions/workflows/tests.yml/badge.svg)](https://github.com/gaurjin/omna-plugin/actions/workflows/tests.yml)
