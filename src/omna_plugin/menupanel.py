@@ -74,6 +74,10 @@ def warnings(health: dict | None) -> list[str]:
                    "model did not download. Fast masking still works.")
     if "doors" in health and not (health.get("doors") or {}).get("system"):
         out.append("Browsers and Mac apps are not covered: Omna's Mac-wide setting is turned off.")
+    elif health.get("door_ready") is False:
+        out.append("Browsers and Mac apps cannot reach Omna right now. See: omna status")
+    if health.get("deep_error"):
+        out.append("One app you added is not covered. See: omna status")
     return out
 
 

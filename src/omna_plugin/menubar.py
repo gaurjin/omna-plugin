@@ -472,6 +472,8 @@ def menu_view(h: dict | None, today: tuple[int, int] | None = None, route=None,
     panel = [(count, "text")]
     if not doors.get("system"):
         panel.append(("Browsers and Mac AI apps are NOT covered (turned off)", "alert"))
+    elif h.get("door_ready") is False:
+        panel.append(("Browsers and Mac AI apps cannot reach Omna — see omna status", "alert"))
     elif route and not route[1]:
         from . import cli
 

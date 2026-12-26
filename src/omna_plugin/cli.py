@@ -162,8 +162,10 @@ READY_WAIT_S = 3.0      # a door opens in under a second; this long = something 
 
 def _broken(h: dict | None, port: int) -> str:
     """Why Omna is not to be trusted right now although it was started, or ""."""
-    if pause.masking_off():
+    if pause.masking_off() or (not h and pause.state()):      # paused, or stopped by the person
         return ""
+    if h and h.get("door_ready") and time.time() - h.get("started_at", time.time()) > 15:
+        return ""               # it did stop, and it runs again
     recent = 0
     for row in crashlog.tail():
         try:
@@ -1401,7 +1403,7 @@ def cmd_status(a) -> int:
             good.append("Mac apps and browsers")
     if h.get("deep_error"):
         for app in pol.deep_apps:
-            wrong.append((app, "Omna could not add this app. macOS may have its helper switched off. The rest is not affected."))
+            wrong.append((app, f"Omna cannot check this app yet ({clean(h['deep_error'])}). The rest is not affected."))
             fixes.append(f"`omna capture app {_quoted(app)} --off`")
     if shutil.which("aider"):
         ast = aider.status()
@@ -2255,6 +2257,8 @@ def cmd_bypass(a) -> int:
 def cmd_capture(a) -> int:
     pol = Policy.load()
     if a.off:
+        if a.name not in pol.deep_apps:
+            return _oops(f'Omna does not add "{a.name}"', "It adds: " + (", ".join(pol.deep_apps) or "no app"), rc=1)
         pol.deep_apps = [n for n in pol.deep_apps if n != a.name]
         pol.doors["deep"] = bool(pol.deep_apps)
         return _say("off", f'Omna no longer adds "{a.name}" by itself', "If it follows the Mac's settings, it is still checked.",
@@ -2262,8 +2266,8 @@ def cmd_capture(a) -> int:
     if a.name not in pol.deep_apps:
         pol.deep_apps.append(a.name)
     pol.doors["deep"] = True
-    return _say("ok", f'Omna now checks "{a.name}" too', "Even though this app ignores the Mac's network settings.",
-                _save_policy(pol, a))
+    return _say("note", f'Omna will also try to check "{a.name}"', "macOS may ask you to allow it first.",
+                "See if it worked:  `omna status`", _save_policy(pol, a))
 
 
 def cmd_hosts(a) -> int:

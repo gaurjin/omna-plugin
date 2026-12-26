@@ -106,7 +106,7 @@ async def serve(api_port: int = config.DEFAULT_PORT, system_port: int = config.S
     stop = stop or asyncio.Event()
 
     doors = dict(policy.doors)
-    live = {"door_ready": not doors.get("system", True), "deep_error": ""}
+    live = {"door_ready": not doors.get("system", True), "deep_error": "", "started_at": time.time()}
     app = create_app(session, pipeline=pipeline, policy=policy, doors_state=doors, live=live, system_port=system_port)
     api = api_server(app, api_port)
     api.install_signal_handlers = lambda: None   # one handler for the whole process, below
@@ -147,12 +147,13 @@ async def serve(api_port: int = config.DEFAULT_PORT, system_port: int = config.S
             await addon.ready.wait()
             live["door_ready"] = True
             if doors.get("deep") and policy.deep_apps:
+                doors["deep"], live["deep_error"] = False, "waiting for macOS to allow it"
                 try:
                     live["deep_error"] = await start_deep(master, policy.deep_apps)
                 except Exception as e:  # noqa: BLE001 — one extra app never costs the rest its protection
                     live["deep_error"] = str(e) or type(e).__name__
+                doors["deep"] = not live["deep_error"]
                 if live["deep_error"]:
-                    doors["deep"] = False
                     print(f"omna: could not capture {', '.join(policy.deep_apps)}: {live['deep_error']}", flush=True)
         parts = asyncio.create_task(_parts())
 
@@ -245,12 +246,7 @@ def run(**kw) -> None:
     crashlog.install_excepthook("daemon")
     try:
         asyncio.run(serve(**kw))
-    except KeyboardInterrupt:
-        raise
     except SystemExit as e:
         if e.code:      # mitmproxy or the web server gave up: `omna status` counts these
             crashlog.record(RuntimeError("Omna quit while starting. The reason is in proxy.log."), where="daemon")
-        raise
-    except BaseException as e:
-        crashlog.record(e, where="daemon")
-        raise
+        raise                   # any other error: the hook above writes it down, once
