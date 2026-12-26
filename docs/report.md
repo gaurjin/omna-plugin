@@ -32,14 +32,14 @@ omna report
       Last 7 days (since 2026-12-19)
 
   The three numbers
-      4   Fields masked
+      6   Fields masked
       0   Uploads protected
       1   Sent as-is
 
   ✓ What Omna hid
-      1 secret and 3 personal details
-          Email address 1           Name 1
-          Phone number 1            Secret generic secret 1
+      1 secret and 5 personal details
+          Email address 2         Name 2
+          Phone number 1          Secret (other kind) 1
 
   ! Sent as-is: 1 time
       Omna could not read these, or you chose to send them as they are:
@@ -98,7 +98,7 @@ The same three numbers as in the O menu:
 
 ### What Omna hid
 
-The same details by kind. `Secret generic secret` is a secret Omna recognised but could not name more
+The same details by kind. `Secret (other kind)` is a secret Omna recognised but could not name more
 precisely. It is a count, never the secret itself.
 
 ### Sent as-is
@@ -180,7 +180,7 @@ record in the window that contained a catch:
  "finds": [
   {
    "action": "tokenized",
-   "entity": "SECRET_GENERIC_SECRET",
+   "entity": "GENERIC_SECRET",
    "fp": [
     "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
    ],
@@ -213,8 +213,8 @@ record in the window that contained a catch:
  "host": "api.example-ai.test",
  "masked": {
   "EMAIL": 1,
-  "PERSON": 1,
-  "SECRET_GENERIC_SECRET": 1
+  "GENERIC_SECRET": 1,
+  "PERSON": 1
  },
  "pii": 2,
  "prev": "99b55b50e73245a78175ea18dc62d46d1bd5a83fcf31af4824548f28eb557b58",
@@ -345,7 +345,7 @@ omna enroll --org "Acme Examples Ltd" --dept "Support"
   ✓ This computer is enrolled
       Company     Acme Examples Ltd
       Department  Support
-      Device      974b87a0217e76d3
+      Device      d65c4c7597280646
 
       Nothing is sent anywhere. To make a file with counts only, for your
       company:
@@ -389,16 +389,16 @@ omna report --export machine.json
   },
   "sessions": 0,
   "secrets_caught": 1,
-  "pii_caught": 3,
+  "pii_caught": 5,
   "distinct_secrets": 1,
-  "distinct_pii": 3,
+  "distinct_pii": 5,
   "avg_mask_ms": 10,
   "avg_ms": 738,
   "by_kind": {
-    "EMAIL": 1,
+    "EMAIL": 2,
+    "PERSON": 2,
     "PHONE": 1,
-    "PERSON": 1,
-    "SECRET_GENERIC_SECRET": 1
+    "GENERIC_SECRET": 1
   },
   "by_day": {
     "2026-12-19": 1,
@@ -416,9 +416,9 @@ omna report --export machine.json
   "bypassed": 0,
   "org": "Acme Examples Ltd",
   "dept": "Support",
-  "device_id": "974b87a0217e76d3",
-  "generated": "2026-12-25 20:23 EST",
-  "generated_at": "2026-12-26T01:23:28.720541Z",
+  "device_id": "d65c4c7597280646",
+  "generated": "2026-12-25 20:33 EST",
+  "generated_at": "2026-12-26T01:33:29.938673Z",
   "format": "omna-share-1"
 }
 ```
