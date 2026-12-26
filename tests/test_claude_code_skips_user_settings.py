@@ -159,6 +159,9 @@ def test_a_real_running_session_is_found_and_read(tmp_path):
         time.sleep(0.5)
         if bare.poll() is not None or sent.poll() is not None:
             pytest.skip("this Python cannot be started under another name")
+        shown = claude_code._ps("-ww", "-o", "command=", "-p", str(bare.pid))
+        if shown and not shown.startswith(str(exe)):
+            pytest.skip("this Python cannot be started under another name")
         found = {s["pid"]: s for s in claude_code.unprotected_sessions(claude_code._ps("-xww", "-o", "pid=,command="))}
         assert bare.pid in found and found[bare.pid]["sources"] == "project"
         assert sent.pid not in found
