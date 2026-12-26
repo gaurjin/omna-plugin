@@ -141,7 +141,7 @@ request rather than sending it unmasked, and names the app in `omna status --det
 
       ...
       If an app keeps refusing, let it skip Omna:
-          omna bypass app "SomeApp"
+          omna bypass app SomeApp
 ```
 
 Run that `omna bypass` command if you would rather that app's traffic go straight out untouched.

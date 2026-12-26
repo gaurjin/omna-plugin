@@ -17,6 +17,7 @@ from datetime import datetime, time, timedelta, timezone
 
 from . import config, pause, receipts, ruleset, shared
 from .engine import engine_version
+from .screen import clean
 from .screen import count as _n
 
 SECRET_KINDS_HINT = ("KEY", "TOKEN", "SECRET", "PASSWORD", "JWT", "CONNECTION_STRING", "CREDENTIAL", "WEBHOOK")
@@ -426,7 +427,7 @@ def render_text(d: dict) -> str:
         s.note(f"Sent as-is: {_n(p['sent_as_is'], 'time')}", "Omna could not read these, or you chose to send them as they are:",
                *(f"    {x['what']}: {x['count']:,}" for x in p["sent_as_is_detail"]))
     else:
-        s.ok("Sent as-is: nothing", "Omna read every message and file.")
+        s.ok("Sent as-is: nothing")
     if p["partly_checked"]:
         s.under("Checked, except one part:", *(f"    {x['what']}: {x['count']:,}" for x in p["partly_checked"]))
 
@@ -744,13 +745,13 @@ def render_merge_text(m: dict) -> str:
 
     c = m["company"]
     s = Screen()
-    s.topic(f"Omna company report: {m['org']}", f"{_n(m['devices'], 'computer')}"
+    s.topic(f"Omna company report: {clean(m['org'])}", f"{_n(m['devices'], 'computer')}"
             + (f" ({_n(m['duplicates_dropped'], 'duplicate file')} left out)" if m["duplicates_dropped"] else ""))
     s.ok("The whole company")
     s.rows([("Requests to AI", f"{c['requests']:,}"), ("Secrets hidden", f"{c['secrets_caught']:,}"),
             ("Personal details hidden", f"{c['pii_caught']:,}")])
     s.topic("By department")
-    s.rows([(dept, f"{_n(t['devices'], 'computer')}, {_n(t['requests'], 'request')}, {_n(t['secrets_caught'], 'secret')}, "
+    s.rows([(clean(dept), f"{_n(t['devices'], 'computer')}, {_n(t['requests'], 'request')}, {_n(t['secrets_caught'], 'secret')}, "
                    f"{_n(t['pii_caught'], 'personal detail')}") for dept, t in m["departments"].items()])
     s.say("Counts only: no messages, no real values, no names of people.")
     return s.text()
@@ -846,7 +847,7 @@ _CODING_TOOLS = ("Claude Code", "Codex", "Cursor", "VS Code")
 
 def app_words(raw: str | None) -> str | None:
     """An app's name in plain words; None when Omna could not tell which app."""
-    raw = str(raw or "")
+    raw = clean(raw or "")
     if not raw or raw == "unknown app":
         return None
     if raw in _APP_WORDS:

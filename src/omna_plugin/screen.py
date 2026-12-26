@@ -20,6 +20,13 @@ import textwrap
 WIDTH = 80
 _COMMAND = re.compile(r"`([^`\n]+)`")
 _HARD = "\x00"          # stands in for a space that must not become a line break
+_CONTROL = re.compile(r"[\x01-\x1f\x7f-\x9f]+")     # colour codes, line breaks, bells: never from a text we print
+
+
+def clean(text) -> str:
+    """A text from outside (an app's name, a crash, a file someone sent): one
+    line, no terminal codes, no backticks, so it can never pass for ours."""
+    return _CONTROL.sub(" ", str(text)).replace(_HARD, " ").replace("`", "'")
 
 
 def fancy(out) -> bool:
@@ -53,9 +60,10 @@ class Screen:
         return _COMMAND.sub(lambda m: f"{self.C}{m[1]}{self.R}", text).replace(_HARD, " ")
 
     def _wrap(self, text: str, indent: int) -> list[str]:
+        text = _CONTROL.sub(" ", text)
         if not self.wrap:
             return [text]
-        return textwrap.wrap(text, WIDTH - indent, break_long_words=False, break_on_hyphens=False) or [""]
+        return textwrap.wrap(text, max(20, WIDTH - indent), break_long_words=False, break_on_hyphens=False) or [""]
 
     def _put(self, text: str, indent: int, first: str = "") -> None:
         """``text`` after ``first`` (already ``indent`` wide), wrapped under itself."""
@@ -124,7 +132,7 @@ class Screen:
     def rows(self, pairs, width: int = 0, indent: int = 6, mark: str = "") -> "Screen":
         """Two columns; the second one wraps under itself (a new line in it starts a new row there).
         ``mark``: "ok", "off" or "bad" in front of each."""
-        pairs = [(str(a), str(b)) for a, b in pairs]
+        pairs = [(_CONTROL.sub(" ", str(a)), str(b)) for a, b in pairs]
         plain = [_COMMAND.sub(r"\1", a) for a, _ in pairs]
         width = max([width] + [len(p) + 2 for p in plain])
         for (a, b), p in zip(pairs, plain):

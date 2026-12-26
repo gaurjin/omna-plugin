@@ -287,7 +287,7 @@ def test_the_report_counts_what_was_sent_unread(tmp_path, monkeypatch):
 def test_the_report_says_so_when_nothing_was_sent_unread(tmp_path, monkeypatch):
     monkeypatch.setenv("OMNA_HOME", str(tmp_path))
     receipts.append({"door": "api", "route": "/v1/messages", "host": "x", "status": 200, "masked": {}, "ms": 5})
-    assert "Omna read every message and file." in report.render_text(report.build(7))
+    assert "Sent as-is: nothing" in report.render_text(report.build(7))
 
 
 def test_every_word_a_receipt_can_carry_has_plain_words():
