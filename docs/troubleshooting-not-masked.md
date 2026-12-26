@@ -18,7 +18,7 @@ Omna is running, but a tool's requests are not being masked at all. Usually the 
    omna status
    ```
 
-   If it says the proxy is not running, start it with `omna start -d` and run `omna status` again.
+   If it says "Omna is OFF", start it with `omna start -d` and run `omna status` again.
 
 3. **Send one test request and check it shows up in the log.** Send a short message from the tool, using a made-up value such as `test@example.com`, never a real secret. Then run:
 
@@ -54,11 +54,11 @@ Check these in order. For aider setup, run `omna enable aider` (or `omna init`);
    omna status
    ```
 
-   A good result says the proxy is running. If it is stopped, run `omna start -d` and check `omna status` again.
+   A good result starts with "Omna is on." If it says "Omna is OFF", run `omna start -d` and check `omna status` again.
 
 ## Claude Code started with `--setting-sources`
 
-`omna status` says "1 Claude Code session is not protected". That session was started with
+`omna status` says "Not protected: 1 Claude Code session". That session was started with
 `--setting-sources` and a list that leaves out `user` (for example `claude --setting-sources project`).
 Claude Code then never reads `~/.claude/settings.json`, where `omna init` puts the lines that send it
 through Omna, so what that session sends goes to the AI as it is. An app built on the Claude Agent SDK
@@ -84,4 +84,4 @@ If the requests themselves are being masked and one particular value came back a
 omna mask --explain "mail a@example.com, card 4111 1111 1111 1111"
 ```
 
-The masked text prints as usual, and one line per catch follows on the error stream: the kind, the layer that found it (`L1` the rules, `L2` secrets, `L3` the on-device model), and `checksum-validated` when a checksum proved it. When nothing was caught, or a value you expected to be hidden was left alone, it says why: an entry of yours in the Never hide list (`omna allow`) matches it, a category is switched off (`omna categories`), the entry was refused by the masking engine because it would hide everything, or nothing in the text looks like a secret or a personal detail. Values inside a file or a picture are a different case: those are named on the Sent as-is line of `omna report`.
+The masked text prints as usual, and one line per catch follows on the error stream: what it is, whether fast or smart masking found it, and `its check digits are right` when a checksum proved it. When nothing was caught, or a value you expected to be hidden was left alone, it says why: an entry of yours in the Never hide list (`omna allow`) matches it, a category is switched off (`omna categories`), the entry was refused by the masking engine because it would hide everything, or nothing in the text looks like a secret or a personal detail. Values inside a file or a picture are a different case: those are named on the Sent as-is line of `omna report`.

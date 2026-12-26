@@ -112,11 +112,6 @@ def test_a_broken_settings_file_never_blocks_a_pause():
     assert cc.settings_file().read_text() == "{not json"
 
 
-def test_status_line_says_claude_code_goes_direct():
-    pause.begin("menubar")
-    assert "Claude Code" in pause.status_line()
-
-
 # Fresh reviewer 2026-12-03.
 def test_resume_keeps_the_note_when_the_file_cannot_be_read():
     cc.init(cc.settings_file(), system=True)

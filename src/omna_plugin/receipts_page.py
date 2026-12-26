@@ -44,7 +44,7 @@ def count_words(kind: str, n: int) -> str:
         word = word[0].lower() + word[1:]
     word, paren, rest = word.partition(" (")
     if n != 1:
-        word += "es" if word.endswith("s") else "s"
+        word = word[:-1] + "ies" if re.search(r"[^aeiou]y$", word) else word + ("es" if word.endswith("s") else "s")
     return f"{n:,} {word}{paren}{rest}"
 
 

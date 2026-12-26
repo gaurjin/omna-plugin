@@ -219,5 +219,5 @@ def test_the_install_line_still_fails_on_a_mac_that_was_never_set_up(running, mo
     rc, screen, calls = _install_line(tmp_path, init_out, init_rc)
     assert rc == 1 and "omna welcome" not in calls
     assert "nothing is masked yet" in screen
-    assert screen.count("Open the Terminal app, run `omna init`") == 1
+    assert screen.count("Open the Terminal app, type omna init") == 1
     assert "omna ensure" not in calls

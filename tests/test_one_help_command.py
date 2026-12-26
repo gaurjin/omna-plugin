@@ -29,9 +29,9 @@ def _out(capsys, *args) -> str:
 def test_help_shows_the_nine_main_commands_and_points_at_help_all(capsys):
     out = _out(capsys, "help")
     assert [c for c, _ in cli.MAIN_COMMANDS] == NINE
-    shown = [ln.strip() for ln in out.splitlines() if ln.startswith("  omna ")]
+    shown = [ln.strip() for ln in out.splitlines() if ln.startswith("      omna ")]
     assert shown == [f"{c:<25}{what}" for c, what in cli.MAIN_COMMANDS]
-    assert out.strip().splitlines()[-1] == "Every command: omna help all"
+    assert out.strip().splitlines()[-1] == "      Every command:  omna help all"
 
 
 @pytest.mark.parametrize("args", [("--help",), ("-h",), ()])
@@ -41,7 +41,7 @@ def test_the_old_ways_print_the_same_screen_as_help(capsys, args):
 
 def test_help_all_shows_every_command(capsys):
     out = _out(capsys, "help", "all")
-    listed = re.findall(r"^  omna ([a-z][a-z-]+)", out, re.M)
+    listed = re.findall(r"^      omna ([a-z][a-z-]+)", out, re.M)
     assert sorted(listed) == sorted(cli.all_commands()) and len(listed) > 30
     for old in (("--help", "--all"), ("help", "--all"), ("-h", "--all")):
         assert _out(capsys, *old) == out

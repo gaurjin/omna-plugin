@@ -9,7 +9,7 @@ Follow these steps in order. They match the commands and file locations in the R
    omna status
    ```
 
-   `omna status` should say the proxy is not running.
+   `omna status` should say "Omna is OFF."
 
 2. **Remove Omna.** One command undoes Omna's changes to your AI tools and editor, deletes its data and removes the program:
 

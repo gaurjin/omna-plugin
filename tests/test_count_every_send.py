@@ -211,7 +211,7 @@ def test_the_dashboard_cards_and_the_text_report_use_the_same_rule(pipe):
     assert '<b class="ok">6</b><span>personal values masked' in html
     assert d["validated"] == r["validated"] == 1, "the card was sent once"
     assert r["pii_caught"] == 6 and sum(r["by_kind"].values()) == 6 and sum(r["by_layer"].values()) == 6
-    assert "6 personal values masked" in report.render_text(r) and "occurrences" not in report.render_text(r)
+    assert "6 personal details" in report.render_text(r) and "occurrences" not in report.render_text(r)
     assert report.merge([report.share(r)])["company"]["pii_caught"] == 6
 
 

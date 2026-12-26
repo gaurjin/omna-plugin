@@ -1,6 +1,6 @@
 #!/bin/sh
 # Omna plugin installer — macOS (Apple Silicon) and Linux (x86_64 / aarch64).
-#   curl -fsSL https://omna.dev/cli/install.sh | sh
+#   curl -fsSL https://omna.dev/cli/install.sh | bash
 # What it does: installs uv if missing, installs the `omna` command with uv,
 # wires Claude Code (ANTHROPIC_BASE_URL + a SessionStart hook), starts the proxy.
 # Nothing is sent to Omna. Set OMNA_SOURCE to install from a git URL or a local path.

@@ -55,6 +55,7 @@ import httpx
 
 from . import aider, claude_code, codex, config, continue_dev, crashlog, extension_auth, pause, receipts
 from .policy import Policy
+from .screen import Screen
 from .style import STYLES
 
 
@@ -94,12 +95,6 @@ def _who_answers(port: int) -> str:
     return "omna" if isinstance(got, str) and secrets.compare_digest(got, extension_auth.proof(token, nonce)) else "stranger"
 
 
-def _stranger_message(port: int) -> str:
-    return (f"omna: something that is NOT Omna is answering on port {port} — it did not prove it holds "
-            f"this machine's secret. Nothing was sent to it. Find it with `lsof -nP -iTCP:{port} -sTCP:LISTEN`. "
-            f"Just updated Omna? The old version may still be running: `omna stop`, then `omna start -d`.")
-
-
 def _pair_chrome(quiet: bool = False) -> None:
     """Register Omna for Chrome's trusted channel (finding 6). Chrome reads it
     only at start-up, so a first registration needs one Chrome restart."""
@@ -107,10 +102,10 @@ def _pair_chrome(quiet: bool = False) -> None:
         written = extension_auth.register()
     except OSError as e:
         if not quiet:
-            print(f"omna: WARNING — could not connect the Omna Chrome extension ({e}); smart masking in Chrome stays off")
+            _one_line("note", f"WARNING: the Omna Chrome extension could not be connected ({e}). Smart masking in Chrome stays off.")
         return
     if written and not quiet:
-        print("omna: the Omna Chrome extension can now prove it is talking to Omna — quit and reopen Chrome once to pick this up")
+        _one_line("note", "The Omna Chrome extension is linked. Quit Chrome and reopen it once.")
 
 
 
@@ -232,7 +227,7 @@ def _restart_daemon(a=None, smart: bool | None = None) -> bool:
     p = config.pid_path()
     if not p.exists():
         if _health(port):
-            print(f"omna: a proxy is running in the foreground on {config.base_url(port)}; restart it yourself to apply the new policy")
+            _say("note", "Omna runs in the foreground, in a Terminal window you opened", "This change does not count yet: restart it yourself, in that window.")
         return False
     h = _health(port)
     if smart is None:
@@ -292,7 +287,7 @@ def _hand_off_restart(port: int, smart: bool, no_restore_secrets: bool) -> None:
     # Never stop the helper here, even when this command is being killed: it
     # is the only thing that brings the service back.
     if not _wait_healthy(port, 5):
-        print(f"omna: policy saved, but the proxy did not come back up; see {config.log_path()}", file=sys.stderr)
+        _oops("Saved, but Omna did not come back up, so nothing is masked", "Turn it on:  `omna start -d`", f"What happened is written here: {_tilde(config.log_path())}")
 
 
 def cmd_restart_worker(a) -> int:
@@ -326,7 +321,7 @@ def _replace_running_copy(p, port: int, smart: bool, no_restore_secrets: bool) -
     p.unlink(missing_ok=True)
     _spawn(port, smart, no_restore_secrets)
     if not _wait_healthy(port, 60 if smart else 10):
-        print(f"omna: policy saved, but the proxy did not come back up; see {config.log_path()}", file=sys.stderr)
+        _oops("Saved, but Omna did not come back up, so nothing is masked", "Turn it on:  `omna start -d`", f"What happened is written here: {_tilde(config.log_path())}")
 
 
 def _version_numbers(v) -> tuple[int, ...] | None:
@@ -365,10 +360,28 @@ def _replace_older_service(a) -> bool:
         return bool(_restart_daemon(a, smart=bool(h.get("smart", False))))
 
 
-def _save_policy(pol: Policy, a=None) -> None:
+def _stranger(port: int) -> int:
+    """Something that is not Omna answers on Omna's address."""
+    return _oops("Another program is using Omna's address",
+                 f"Something that is NOT Omna answers on port {port}. It could not prove it is this computer's Omna, "
+                 "so nothing was sent to it.",
+                 "Just updated Omna? The old version may still be running:", "    `omna stop`  then  `omna start -d`",
+                 "To find the program:", f"    `lsof -nP -iTCP:{port} -sTCP:LISTEN`", rc=1)
+
+
+def _say(mark: str, title: str, *under: str) -> int:
+    """One short screen: a mark (ok, off, bad, note, topic), a title, the lines under it."""
+    s = Screen()
+    getattr(s, mark)(title, *under)
+    s.show()
+    return 0
+
+
+def _save_policy(pol: Policy, a=None) -> str:
+    """Save, restart, and say in one line when the change counts."""
     pol.save()
-    print("omna: saved. Omna restarted, so this applies now." if _restart_daemon(a)
-          else "omna: saved. It applies the next time Omna starts.")
+    return ("Saved. Omna restarted, so this applies now." if _restart_daemon(a)
+            else "Saved. It applies the next time Omna starts.")
 
 
 def _smart_wanted(a) -> bool:
@@ -390,16 +403,32 @@ def _no_restore_secrets_wanted(a) -> bool:
     if want != pol.restore_secrets:
         pol.restore_secrets = want
         pol.save()
-        print("omna: saved — secrets are " + ("put back locally again" if want else
-              "redacted for good from now on, also after a restart (undo: omna start --restore-secrets)"))
+        _say("ok", *(("Saved: secrets are put back in the answers you read",) if want else
+                     ("Saved: secrets stay hidden for good", "Also after a restart.  Undo:  `omna start --restore-secrets`")))
     return not want
+
+
+def _one_line(mark: str, title: str, *under: str) -> None:
+    """Like ``_say``, but piped each sentence stays on one line: install.sh
+    saves what `omna init` prints and picks lines out of it by their words."""
+    s = Screen(wrap=sys.stdout.isatty())
+    getattr(s, mark)(title, *under)
+    s.show()
+
+
+def _on_screen(a) -> int:
+    """Omna is running: say so, and only what is true about what it covers."""
+    route = _mac_apps_route() if sys.platform == "darwin" else None
+    whole = bool(route and route[1])
+    return _say("ok", "Omna is on.", "Everything you send to AI from this Mac is masked." if whole else
+                "Your messages to AI are masked in the tools Omna is connected to.", "", "Check any time:  `omna status`")
 
 
 def cmd_start(a) -> int:
     a.smart = _smart_wanted(a)
     a.no_restore_secrets = _no_restore_secrets_wanted(a)
     if not _restart_is_mine() and _restart_in_progress():   # #33b: let that restart finish, then look again
-        print("omna: a restart is in progress; waiting for it to finish")
+        _say("note", "Omna is restarting. One moment.")
         end = time.monotonic() + 90
         while _restart_in_progress() and time.monotonic() < end:
             time.sleep(0.5)
@@ -408,28 +437,23 @@ def cmd_start(a) -> int:
             who = _who_answers(a.port)
             if who in ("omna", "busy"):
                 pause.end("start")      # a menu-bar Pause keeps Omna running (issue 16): start = resume
-                print(f"omna: already running on {config.base_url(a.port)}")
-                return 0
+                return _on_screen(a)
             if who == "stranger":
-                print(_stranger_message(a.port), file=sys.stderr)
-                return 1
+                return _stranger(a.port)
             _pair_chrome()
-            pid = _spawn(a.port, a.smart, a.no_restore_secrets)
+            _spawn(a.port, a.smart, a.no_restore_secrets)
             h = _wait_healthy(a.port, 60 if a.smart else 10)
         if h:
             pause.end("start")      # protection is back: written down with how long it was off
-            print(f"omna: running in the background on {config.base_url(a.port)} (pid {pid}, engine {h['engine']})")
-            return 0
-        print(f"omna: failed to start; see {config.log_path()}", file=sys.stderr)
-        return 1
+            return _on_screen(a)
+        return _oops("Omna did not start, so nothing is masked", f"What happened is written here: {_tilde(config.log_path())}",
+                     "Try again:  `omna start -d`", rc=1)
     who = _who_answers(a.port)
     if who in ("omna", "busy"):
         pause.end("start")
-        print(f"omna: already running on {config.base_url(a.port)}")
-        return 0
+        return _on_screen(a)
     if who == "stranger":
-        print(_stranger_message(a.port), file=sys.stderr)
-        return 1
+        return _stranger(a.port)
     _pair_chrome()
     from . import daemon
 
@@ -487,8 +511,7 @@ def cmd_ensure(a) -> int:
                 pause.end("auto")   # a Pause whose 15 minutes are over, with no menu bar to end it
             return 0
         if who == "stranger":
-            print(_stranger_message(a.port), file=sys.stderr)
-            return 1
+            return _stranger(a.port)
         st = pause.state()
         if st and st["by"] != "menubar" and not _claude_code_points_at_omna():
             # Row 38: Quit / `omna stop` = off until the person starts it, like the
@@ -508,10 +531,9 @@ def cmd_stop(a) -> int:
     p = config.pid_path()
     if not p.exists():
         if _health(a.port):
-            print("omna: a proxy is running but was not started by `omna start -d`; stop it where you started it")
+            _say("bad", "Omna is still running", "It was not started with `omna start -d`, so stop it where you started it.")
             return 1
-        print("omna: not running")
-        return 0
+        return _say("off", "Omna is already off. Nothing is masked.", "Turn it on:  `omna start -d`")
     try:
         pid = int(p.read_text().strip() or 0)
     except ValueError:
@@ -529,8 +551,8 @@ def cmd_stop(a) -> int:
         # #33b(b): omna.pid named a process that had already exited, and a
         # different copy is answering — saying "stopped" would be false.
         p.unlink(missing_ok=True)
-        print(f"omna: a copy of Omna is still running on {config.base_url(a.port)}, but it is not the one omna.pid named, "
-              f"so it was not stopped. Find it with `lsof -nP -iTCP:{a.port} -sTCP:LISTEN`")
+        _say("bad", "Omna is still running", f"Another copy answers on {config.base_url(a.port)}. It is not the one `omna start -d` started, "
+             "so it was not stopped.", "Find it:", f"    `lsof -nP -iTCP:{a.port} -sTCP:LISTEN`")
         return 1
     # Written down BEFORE it goes off (finding 16). The menu bar's Pause has
     # already recorded itself (with its 15-minute end); this is a plain stop.
@@ -545,7 +567,11 @@ def cmd_stop(a) -> int:
     # values is emptied. Omna's own restarts never come through here.
     _wait_gone(pid)
     config.end_session()
-    print("omna: stopped — browsers, desktop apps and Claude Code now go to the AI UNMASKED; other coding tools cannot connect. `omna start -d` to protect again")
+    s = Screen()
+    s.alarm("Omna is OFF.", "Nothing is masked.")
+    s.under(("Browsers, desktop apps and Claude Code" if sys.platform == "darwin" else "Claude Code") + " now reach AI unmasked.",
+            "Other coding tools cannot connect until Omna is back on.")
+    s.say("Turn it back on:  `omna start -d`").show()
     return 0
 
 
@@ -565,197 +591,68 @@ def _today_receipts() -> list[dict]:
     return [r for r in receipts.tail(0) if str(r.get("ts", "")).startswith(today)]
 
 
-def _today_counts() -> dict[str, int]:
-    return receipts.summary(_today_receipts())
-
-
-def _fmt_counts(c: dict[str, int]) -> str:
-    return " ".join(f"{k}×{v}" for k, v in sorted(c.items())) or "-"
-
-
-def _doors_line(h: dict | None) -> str:
-    # Deliberately simple: on/off per door from /omna/health's `doors` dict.
-    # A "(PAC on Wi-Fi)" style detail from mac.setup.status() was considered but
-    # dropped — that reads real network state via `networksetup` on every
-    # `omna status`, which is unnecessary work for a status line (see report).
-    doors = (h or {}).get("doors") or {"api": False, "system": False, "deep": False}
-    return "doors:        api {} · system {} · deep {}".format(
-        *("on" if doors.get(k) else "off" for k in ("api", "system", "deep"))
-    )
-
-
-def _apps_today_line(pol: Policy, recs_today: list[dict]) -> str:
-    counts: dict[str, int] = {}
-    for r in recs_today:
-        app = r.get("app")
-        if app:
-            counts[app] = counts.get(app, 0) + 1
-    parts = []
-    for app in sorted(counts):
-        suffix = " (bypassed)" if pol.app_action(app) == "bypass" else ""
-        parts.append(f"{app} ×{counts[app]}{suffix}")
-    for app in sorted(pol.apps):
-        if app not in counts:
-            parts.append(f"{app} — not seen")
-    return "apps today:   " + (" · ".join(parts) if parts else "none seen yet")
-
-
-def _refused_line(recs_today: list[dict]) -> str:
-    counts: dict[tuple[str, str], int] = {}
-    for r in recs_today:
-        if r.get("note") == "tls-refused":
-            key = (r.get("app") or "unknown app", r.get("host") or "?")
-            counts[key] = counts.get(key, 0) + 1
-    if not counts:
-        return "refused:      none today"
-    parts = [f'{app} → {host} ×{n} (pinned)  → omna bypass app "{app}"' for (app, host), n in sorted(counts.items())]
-    return "refused:      " + " · ".join(parts)
-
-
-def _registry_line() -> str:
-    """The one line that answers "where do my real values live, encrypted?".
-
-    This is the first question a security-minded buyer asks, so it never hides
-    behind a word like "exists" — it names the protection, or says plainly that
-    there isn't any.
-    """
-    from .engine import registry_status
-
-    r = registry_status()
-    path, n, state = r["path"], r["entries"], r["at_rest"]
-    if state == "empty":
-        return f"registry:     {path} (empty — no values stored yet)"
-    held = f"{n} value{'' if n == 1 else 's'}"
-    if state == "encrypted":
-        return f"registry:     {path} ({held}, encrypted — the key is in your macOS Keychain)"
-    if state == "locked":
-        return (f"registry:     {path} (encrypted, but the key is GONE from your Keychain — masking still\n"
-                f"              works, tokens are renumbering, and nothing new is being saved."
-                f"  → `omna forget` to start fresh)")
-    soon = "  (the proxy will encrypt it the next time it starts)" if r["keychain"] else \
-           "  (no macOS Keychain here, so file permissions are the only protection — turn FileVault on)"
-    return f"registry:     {path} ({held}, NOT ENCRYPTED){soon}"
-
-
-def _style_line(pol: Policy) -> str:
-    """What a masked value looks like at each door — they can differ, and the
-    difference is a safety rule, so `omna status` says so out loud."""
-    from .style import style_for_door
-
-    api = style_for_door("api", pol.style).style
-    system = style_for_door("system", pol.style).style
-    if api == system:
-        return f"style:        {api} (every door)"
-    return (f"style:        {system} in the browser, {api} for coding tools "
-            f"(they write files, where a fake value would look real)")
-
-
-SMART_ON_TEXT = ("Smart masking is on: Omna also catches names and addresses written in sentences. "
-                 "Code only, no personal data? `omna smart off` saves a little memory and speed.")
 # Owner's words, 2026-12-15 (the 10 categories are CATEGORIES below).
-SMART_FOR_PEOPLE = ("Smart masking is encouraged for work about people (legal, health, HR, clients). "
-                    "For coding, leave it off. Fast masking still hides 700 kinds of secrets and 10 categories "
-                    "of personal IDs like emails, phone numbers, card and bank numbers and government IDs.")
-SMART_OFF_TEXT = ("Smart masking is off: names, home addresses and birth dates written in sentences "
-                  "go to the AI as they are. " + SMART_FOR_PEOPLE + " Turn it on: `omna smart on`.")
-
-
-def _smart_word(h: dict) -> str:
-    """"on" / "off" / "FAILED (fast only)" for the proxy line of `omna status`."""
-    if not h.get("smart"):
-        return "off"
-    return "FAILED (fast only)" if h.get("smart_failed") and not h.get("smart_models") else "on"
-
-
-def smart_message(on: bool, ready: list[str], failed: dict[str, str] | None = None) -> list[str]:
-    """The two lines `omna status` shows about smart masking — the benefit, both
-    ways — and the truth when a model did not download (Muse QA B4, 2026-11-17)."""
-    if not on:
-        return ["smart:        OFF", "              " + SMART_OFF_TEXT]
-    failed = failed or {}
-    why = "; ".join(f"{name}: {err}" for name, err in failed.items())
-    if not ready and failed:
-        return [f"smart:        FAILED — the smart model did not download ({why}); fast masking only (rules)",
-                "              Names and addresses written in sentences go to the AI as they are. "
-                "Retry: `omna stop && omna start -d`."]
-    if not ready:
-        return ["smart:        on, model still downloading (fast masking meanwhile)", "              " + SMART_ON_TEXT]
-    line = f"smart:        on ({', '.join(ready)})"
-    if failed:
-        line += f" — {', '.join(failed)} failed to download ({why}); retry: `omna stop && omna start -d`"
-    return [line, "              " + SMART_ON_TEXT]
-
-
 def cmd_smart(a) -> int:
     """`omna smart [on|off]` — the saved smart-masking setting."""
+    from . import smart as smart_models
+
     pol = Policy.load()
+    s = Screen()
     if a.state is None:
-        h = _health(a.port) if pol.smart == "on" else None
-        if h and h.get("smart") and h.get("smart_failed") and not (h.get("smart_models") or []):
-            # Saved "on" is not the same as working: say what is true (B17).
-            print("Smart masking is NOT working: its model did not download, so names and addresses "
-                  "written in sentences go to the AI as they are. Fast masking (rules) still works. "
-                  "Retry: `omna stop && omna start -d`.")
-            return 0
-        print(SMART_ON_TEXT if pol.smart == "on" else SMART_OFF_TEXT)
+        h = (_health(a.port) if pol.smart == "on" else None) or {}
+        # Saved "on" is not the same as working: say what is true (B17).
+        failed = h.get("smart_failed") or {}
+        ready = h.get("smart_models") or ([] if failed or h.get("smart") else models_shown(smart_models))
+        _smart_block(s, pol.smart == "on", ready, failed, pol.privacy_filter == "on")
+        s.show()
         return 0
     pol.smart = a.state
     pol.save()
-    print(SMART_ON_TEXT if a.state == "on" else SMART_OFF_TEXT)
-    if a.state == "on":
-        from . import smart as smart_models
-
-        names = " + ".join(smart_models.SHOWN_AS[m] for m in smart_models.models_here())
-        print(f"omna: models for this machine: {names} (downloaded once, in the background)")
+    if a.state == "off":
+        s.off("Smart masking is OFF", "Names and addresses written in sentences go to the AI as they are.")
+        s.ok("Fast masking stays ON", "Secrets and personal IDs are still hidden.", "", "Turn it back on:  `omna smart on`")
+    else:
+        _smart_block(s, True, [], {}, pol.privacy_filter == "on")
+        s.say("A model downloads only once. After that it starts by itself.")
+    s.show()
     _restart_daemon(a, smart=a.state == "on")
     return 0
 
 
-PRIVACY_FILTER_OFF_TEXT = ("the OpenAI privacy-filter model is off: faster masking and less memory; "
-                           "the compact model + fast rules still mask secrets and personal data. "
-                           "Turn it on: `omna privacy-filter on`")
-PRIVACY_FILTER_ON_TEXT = ("the OpenAI privacy-filter model is on: it also catches more names and addresses "
-                          "written in sentences, but long pastes are slower and it needs ~2 GB more memory. "
-                          "Turn it off: `omna privacy-filter off`")
-
-
-def privacy_filter_line(pol: Policy) -> str:
-    """The `omna status` line for the opt-in OpenAI privacy-filter model."""
-    from . import smart as smart_models
-
-    if pol.privacy_filter != "on":
-        return "privacy filter: OFF — " + PRIVACY_FILTER_OFF_TEXT
-    if not smart_models.full_model_fits():
-        return (f"privacy filter: ON, but {config.this_computer()} has under {smart_models.FULL_MODEL_MIN_RAM_GB} GB of memory, "
-                "so it does not run here. Turn it off: `omna privacy-filter off`")
-    return "privacy filter: ON — " + PRIVACY_FILTER_ON_TEXT
+def models_shown(smart_models) -> list[str]:
+    return [smart_models.SHOWN_AS[m] for m in smart_models.models_here()]
 
 
 def cmd_privacy_filter(a) -> int:
     """`omna privacy-filter [on|off]` — the opt-in OpenAI privacy-filter model
     (off by default, owner 2026-11-22; kept, never deleted)."""
+    from . import smart as smart_models
+
     pol = Policy.load()
-    if a.state is None:
-        print(privacy_filter_line(pol))
-        return 0
-    pol.privacy_filter = a.state
-    pol.save()
-    print(privacy_filter_line(pol))
-    if a.state == "on" and pol.smart != "on":
-        print("omna: smart masking is off, so no model runs until `omna smart on`")
-    if a.state == "on":
-        print("omna: its model (~809 MB) downloads once, in the background")
-    _restart_daemon(a, smart=pol.smart == "on")
+    if a.state is not None:
+        pol.privacy_filter = a.state
+        pol.save()
+    s = Screen()
+    computer = config.this_computer()
+    if pol.privacy_filter != "on":
+        s.off("The OpenAI privacy filter is OFF",
+              "It is the second model of smart masking. It is better at names, but slower.",
+              f"It runs on {computer} and needs 16 GB of memory.", "", "Turn it on:  `omna privacy-filter on`")
+    elif not smart_models.full_model_fits():
+        s.note("The OpenAI privacy filter is ON, but it does not run here",
+               f"{computer[0].upper() + computer[1:]} has under {smart_models.FULL_MODEL_MIN_RAM_GB} GB of memory.",
+               "", "Turn it off:  `omna privacy-filter off`")
+    else:
+        s.ok("The OpenAI privacy filter is ON", "It also catches more names and addresses written in sentences.",
+             "Long pastes are slower, and it needs about 2 GB more memory.",
+             *(["It downloads once (about 809 MB), in the background."] if a.state == "on" else []),
+             "", "Turn it off:  `omna privacy-filter off`")
+    if pol.privacy_filter == "on" and pol.smart != "on":
+        s.note("Smart masking is OFF, so this model is not used yet", "Turn it on:  `omna smart on`")
+    s.show()
+    if a.state is not None:
+        _restart_daemon(a, smart=pol.smart == "on")
     return 0
-
-
-def tool_calls_line(pol: Policy) -> str:
-    """One line on what goes back into an agent's tool calls (finding 2)."""
-    tc = pol.tool_calls
-    sec = "put back" if tc.get("secrets") else "stay hidden"
-    per = "put back" if tc.get("personal", True) else "stays hidden"
-    return (f"tool calls:   secrets {sec}, personal data {per} in commands and files an agent writes"
-            f" (text you read always gets both)  → `omna tool-calls`")
 
 
 def cmd_tool_calls(a) -> int:
@@ -768,20 +665,29 @@ def cmd_tool_calls(a) -> int:
     calls unless you switch them on. Read live by the running proxy — no
     restart (a restart renumbers secrets)."""
     pol = Policy.load()
-    if a.kind is None:
-        print(tool_calls_line(pol))
-        print("  secrets ON: a task that needs the real key in a command works — and so would a")
-        print("  poisoned page that talks the model into sending your key somewhere.")
-        return 0
-    if a.state is None:
-        print(f"omna: say on or off — `omna tool-calls {a.kind} on|off`", file=sys.stderr)
-        return 2
-    pol.tool_calls = {**pol.tool_calls, a.kind: a.state == "on"}
-    pol.save()
-    print(tool_calls_line(pol))
-    if a.kind == "secrets" and a.state == "on":
-        print("omna: WARNING — real secrets now go into commands and files an agent writes. "
-              "`omna tool-calls secrets off` to undo.")
+    if a.kind is not None and a.state is None:
+        return _oops("Say on or off", f"`omna tool-calls {a.kind} on`", f"`omna tool-calls {a.kind} off`")
+    if a.kind is not None:
+        pol.tool_calls = {**pol.tool_calls, a.kind: a.state == "on"}
+        pol.save()
+    secrets_on, personal_on = bool(pol.tool_calls.get("secrets")), bool(pol.tool_calls.get("personal", True))
+    s = Screen()
+    s.topic("When an AI agent runs a command or writes a file",
+            "Omna can put your real values back there. The text you read always gets them back.")
+    if secrets_on:
+        s.note("Secrets are put back  (API keys, passwords, tokens)",
+               "WARNING: a web page with a hidden trick could make the agent send your real key to a stranger.",
+               "Turn it off:  `omna tool-calls secrets off`")
+    else:
+        s.ok("Secrets stay hidden  (API keys, passwords, tokens)",
+             "This is the safe choice. Turn it on only when a command really needs the key:",
+             "    `omna tool-calls secrets on`")
+    if personal_on:
+        s.ok("Personal data is put back  (names, emails, phone numbers)", "So the files an agent writes are right.",
+             "Turn it off:  `omna tool-calls personal off`")
+    else:
+        s.off("Personal data stays hidden  (names, emails, phone numbers)", "Turn it on:  `omna tool-calls personal on`")
+    s.show()
     return 0
 
 
@@ -820,114 +726,261 @@ def cmd_categories(a) -> int:
             key = raw.strip().upper()
             key = ALIASES.get(key, key)
             if key in ("SECRET", "SECRETS", "CREDENTIAL", "CREDENTIALS", "PASSWORD", "PASSWORDS", "KEYS", "API_KEY"):
-                print("omna: secrets (API keys, passwords, tokens) are always masked — they cannot be switched off.",
-                      file=sys.stderr)
-                return 2
+                return _oops("Secrets cannot be switched off", "API keys, passwords and tokens are always hidden.")
             if key not in CATEGORIES:
-                print(f"omna: unknown category {raw!r}. Categories: {', '.join(CATEGORIES)}", file=sys.stderr)
-                return 2
+                return _oops(f"Omna does not know the category {raw!r}", f"Categories: {', '.join(CATEGORIES)}")
             wanted.append(key)
         if not wanted:
-            print("omna: name at least one category, e.g. `omna categories off PHONE`", file=sys.stderr)
-            return 2
+            return _oops("Name at least one category", "For example:  `omna categories off PHONE`")
         off = sorted(set(off) | set(wanted)) if a.action == "off" else [c for c in off if c not in wanted]
         data["mask_off"] = off
         from . import ruleset as ruleset_file
 
         ruleset_file.write(data)
         _restart_daemon(a)
+    s = Screen()
+    s.topic("What Omna hides")
+    s.rows([("SECRETS", "API keys, passwords, tokens  (always hidden)")], width=13, mark=f"{s.G}✓{s.R}")
     for key, what in CATEGORIES.items():
-        print(f"{'OFF' if key in off else 'on ':<4} {key:<11} {what}")
-    print("on   SECRETS     API keys, passwords, tokens — always masked")
+        s.rows([(key, what + ("  (OFF)" if key in off else ""))], width=13,
+               mark=f"{s.D}○{s.R}" if key in off else f"{s.G}✓{s.R}")
     if off:
-        print("\nomna: switched-off categories go to the AI as they are. `omna categories on NAME` to undo.")
+        s.note("Switched off: these go to the AI as they are", *(f"{k}:  turn it back on with  `omna categories on {k}`" for k in off))
+    else:
+        s.say("Stop hiding one:  `omna categories off PHONE`")
+    s.show()
     return 0
 
 
+def _count(n: int, word: str) -> str:
+    return f"{n:,} {word}{'' if n == 1 else 's'}"
+
+
+def _smart_block(s: Screen, on: bool, ready: list[str], failed: dict[str, str] | None = None,
+                 pf_wanted: bool = False) -> None:
+    """Smart masking and its two models, the same words on every screen (owner
+    2026-12-25): off, on, still downloading, or not working (Muse QA B4)."""
+    from . import smart as smart_models
+
+    computer = config.this_computer()
+    if not on:
+        s.off("Smart masking is OFF  (optional)",
+              "Also catches names and addresses written in sentences.",
+              "Good for work about people: legal, health, HR, clients.",
+              "For coding: leave it off.",
+              f"It has two AI models. Both run on {computer}.", "",
+              "1. Kiji, a small open source model. Fast.",
+              "   Turn it on:  `omna smart on`", "",
+              "2. OpenAI privacy filter. Better at names, but slower.",
+              "   Needs 16 GB of memory.",
+              "   Turn on 1 first, then:  `omna privacy-filter on`")
+        return
+    failed = failed or {}
+    if not ready and failed:
+        why = "; ".join(f"{name}: {err}" for name, err in failed.items())
+        s.bad("Smart masking is NOT working",
+              f"Its model did not download ({why}).",
+              "Names and addresses written in sentences go to the AI as they are.",
+              "Fast masking still works.",
+              "Try again:  `omna stop && omna start -d`")
+        return
+    s.ok("Smart masking is ON", "Also catches names and addresses written in sentences.",
+         f"It has two AI models. Both run on {computer}.", "")
+    if not ready:
+        s.under("1. Kiji, a small open source model: downloading now.",
+                "   Until it is ready, fast masking covers every message.")
+    else:
+        s.under("1. Kiji, a small open source model:  ON")
+    s.under("   Turn it off:  `omna smart off`", "")
+    pf = smart_models.SHOWN_AS[smart_models.PRIVACY_FILTER]
+    if not pf_wanted:
+        s.under("2. OpenAI privacy filter:  OFF. Better at names, but slower.",
+                "   Needs 16 GB of memory.", "   Turn it on:  `omna privacy-filter on`")
+    elif not smart_models.full_model_fits():
+        s.under(f"2. OpenAI privacy filter: does not run here. {computer[0].upper() + computer[1:]} has under "
+                f"{smart_models.FULL_MODEL_MIN_RAM_GB} GB of memory.", "   Turn it off:  `omna privacy-filter off`")
+    elif pf in failed:
+        s.under(f"2. OpenAI privacy filter: did not download ({failed[pf]}).",
+                "   Try again:  `omna stop && omna start -d`")
+    else:
+        s.under("2. OpenAI privacy filter:  " + ("ON" if pf in ready or smart_models.PRIVACY_FILTER in ready
+                                                else "downloading now, or not ready yet"),
+                "   Turn it off:  `omna privacy-filter off`")
+
+
+def _registry_lines() -> list[str]:
+    """Where the real values live, and is that list encrypted? The first
+    question a security-minded buyer asks: it names the protection, or says
+    plainly that there isn't any."""
+    from .engine import registry_status
+
+    r = registry_status()
+    path, n, state = _tilde(Path(r["path"])), r["entries"], r["at_rest"]
+    if state == "empty":
+        return ["none yet (the list is empty)", path]
+    if state == "encrypted":
+        return [f"{n:,}, encrypted on {config.this_computer()}", "(the key is in your macOS Keychain)", path]
+    if state == "locked":
+        return ["encrypted, but the key is GONE from your Keychain.",
+                "Masking still works, but stand-ins get new numbers and nothing new is saved.",
+                "Start fresh:  `omna forget`", path]
+    return [f"{n:,}, NOT ENCRYPTED", "Omna encrypts it the next time it starts." if r["keychain"] else
+            "There is no macOS Keychain here, so only the file's permissions protect it. Turn on disk encryption.", path]
+
+
 def _status_details(a) -> int:
+    from . import pdf as _pdf
+    from . import report, updatecheck
+    from . import ruleset as ruleset_file
     from .engine import engine_version
     from .proxy import __version__
+    from .receipts_page import count_words
+    from .style import style_for_door
 
     h = _health(a.port, timeout=5.0)
-    print(f"omna plugin {__version__}  engine {engine_version()}")
-    if h:
-        speed = f", {h['avg_mask_ms_this_run']} ms average to mask" if h.get("avg_mask_ms_this_run") else ""
-        print(f"proxy:        running on {config.base_url(a.port)}  (smart masking {_smart_word(h)}, secrets {'restored locally, never on disk' if h.get('restore_secrets', True) else 'redacted for good'}, {h['requests_this_run']} requests this run{speed})")
-        if _version_numbers(h.get("plugin")) and _version_numbers(__version__) and h.get("plugin") != __version__:
-            print(f"              WARNING — Omna {h.get('plugin')} is still running; {__version__} is installed  → `omna stop`, then `omna start -d`")
-        if pause.masking_off():
-            print(pause.status_line())
+    pol = Policy.load()
+    mac = sys.platform == "darwin"
+    s = Screen()
+    s.topic(f"Omna {__version__}", f"masking engine {engine_version()}")
+    new = updatecheck.available()
+    if new:
+        s.note(f"Update available: Omna {new}", f"To update:  `{updatecheck.update_line()}`")
+
+    if not h:
+        st = pause.state()
+        s.bad("Omna is OFF. Nothing is masked." if not st or not st.get("until") else "Omna is paused. Nothing is masked.",
+              "Messages go to the AI UNMASKED.", "Turn it on:  `omna start -d`")
     else:
-        print(pause.status_line() or "proxy:        NOT running — nothing is masked  → `omna start -d`")
-    if h:
-        for line in smart_message(bool(h.get("smart")), h.get("smart_models") or [], h.get("smart_failed") or {}):
-            print(line)
-        print(privacy_filter_line(Policy.load()))
-    if h:
-        from . import pdf as _pdf
+        doors = h.get("doors") or {}
+        left = pause.minutes_left()
+        if pause.masking_off():
+            s.note("Omna is PAUSED. Messages go to the AI UNMASKED.",
+                   f"Resumes by itself in {left} min." if left else "Until you resume it in the menu bar.",
+                   "Turn it on now:  `omna start -d`")
+        else:
+            s.ok("Omna is running")
+        s.rows([("Address", config.base_url(a.port)),
+                ("Requests checked", f"{h['requests_this_run']:,} since it started"),
+                *([("Speed", f"{h['avg_mask_ms_this_run']} ms on average to mask")] if h.get("avg_mask_ms_this_run") else []),
+                ("Coding tools", "covered" if doors.get("api") else "not covered (off)"),
+                ("Browsers, Mac apps" if mac else "Browsers, apps", "covered" if doors.get("system") else "not covered (off)"),
+                ("Apps that ignore the settings", "covered" if doors.get("deep") else "not covered (off)")])
+        running = h.get("plugin")
+        if _version_numbers(running) and _version_numbers(__version__) and running != __version__:
+            s.note(f"Omna {running} is still running, but {__version__} is installed",
+                   "To switch:  `omna stop`  then  `omna start -d`")
+        s.ok("Fast masking is ON", "Hides secrets and personal IDs before any AI sees them.")
+        _smart_block(s, bool(h.get("smart")), h.get("smart_models") or [], h.get("smart_failed") or {},
+                     pol.privacy_filter == "on")
 
-        both = h.get("ocr") and _pdf.available()
-        print("files:        text, code, Word, Excel, RTF, ODT masked; pictures and PDFs: "
-              + ("values blacked out" if both else "go as they are (needs macOS)")
-              + "; the receipt says which")
-    from . import ruleset as ruleset_file
+    api, web = style_for_door("api", pol.style).style, style_for_door("system", pol.style).style
+    words = {"tokens": "numbered, like [EMAIL_" + "1]", "realistic": "a made-up value that looks real"}
+    tc = pol.tool_calls
+    both = bool(h and h.get("ocr") and _pdf.available())
+    s.topic("How Omna masks")
+    s.rows([
+        ("Stand-ins", (words[api] + ", everywhere" if api == web else
+                       f"in the browser {words[web]}; in coding tools {words[api]}") + ".\nChange:  `omna style`"),
+        ("Files", "Text, code, Word, Excel, RTF and ODT are masked."),
+        ("Pictures, PDFs", "Private values are blacked out." if both else "They go as they are (Omna can read them only on a Mac)."),
+        ("Agent commands", f"Secrets {'are put back' if tc.get('secrets') else 'stay hidden'}, personal data "
+                           f"{'is put back' if tc.get('personal', True) else 'stays hidden'} in commands and files an "
+                           "agent writes.\nChange:  `omna tool-calls`")])
 
-    for line in ruleset_file.status_lines():
-        print(line)
     cc = claude_code.status(claude_code.settings_file("user"))
-    wired = cc["wired"]
-    print(f"claude code:  {'wired' if wired else 'not wired'} ({cc['file']}){'  hook ok' if cc['hook'] else ''}{'' if wired else '  → `omna init`'}")
-    skipping = claude_code.unprotected_sessions(port=a.port) if h and wired and not pause.masking_off() else []
-    if skipping:
-        n, (flag, who) = len(skipping), _skipping_words(skipping)
-        print(f"claude code:  ⚠ {n} open session{' is' if n == 1 else 's are'} NOT masked: {who} "
-              f"{'was' if n == 1 else 'were'} started with {flag}, which skips the settings that send Claude Code "
-              f"through Omna  → {_skipping_fix(n, a.port, ', ')}")
+    reg = extension_auth.registered()
+    s.topic("Connected")
+    tools = [("Claude Code", bool(cc["wired"]), f"settings in {_tilde(Path(cc['file']))}", "omna init")]
     if h:
         last = h.get("extension_last_seen")
-        if last and (time.time() - last) < 120:
-            print(f"extension:    connected (v{h.get('extension_version') or '?'})")
-        else:
-            print("extension:    not connected yet  → already have the Omna Chrome extension? it connects within a minute (quit and reopen Chrome once after installing Omna); don't have it? chromewebstore.google.com/detail/omna/nnkjconloimokalfdghmhifcangdbmnc")
+        on = bool(last and (time.time() - last) < 120)
+        tools.append(("Omna Chrome extension", on,
+                      f"version {h.get('extension_version') or '?'}" if on else "quit Chrome and open it again", None))
     if shutil.which("aider"):
         ast = aider.status()
         aw = ast["openai_base"] == f"{config.base_url(a.port)}/v1" or ast["anthropic_base"] == config.base_url(a.port)
-        print(f"aider:        {'wired' if aw else 'not wired'}{'' if aw else '  → `omna enable aider`'}")
+        tools.append(("aider", aw, "", "omna enable aider"))
     if shutil.which("codex"):
         # Read the way Codex reads it (finding 8): our address at the top
-        # level AND Codex on the built-in openai provider — not just "our
-        # line is somewhere in the file".
+        # level AND Codex on the built-in openai provider.
         xst = codex.status(codex.settings_file())
-        xw = xst["routed"] and xst["base_url"] == f"{config.base_url(a.port)}/v1"
-        if xw:
-            print("codex cli:    wired")
-        elif xst["routed"]:
-            print(f"codex cli:    NOT through omna — Codex points at {xst['base_url']}  → `omna enable codex`")
-        elif xst["base_url"] and xst["provider"] != codex.BUILTIN_PROVIDER:
-            print(f"codex cli:    NOT through omna — {xst['problem']}")
-        else:
-            print(f"codex cli:    not wired ({xst['problem']})  → `omna enable codex`")
+        xw = bool(xst["routed"] and xst["base_url"] == f"{config.base_url(a.port)}/v1")
+        why = f"it points at {xst['base_url']}" if xst["routed"] else str(xst["problem"])
+        tools.append(("Codex", xw, "" if xw else why, "omna enable codex"))
     if continue_dev.detected():
-        cst = continue_dev.status()
-        print(f"continue:     {'wired' if cst['wired'] else 'not wired'}{'' if cst['wired'] else '  → `omna enable continue`'}")
-    pol = Policy.load()
-    if pol.org or pol.dept:
-        print(f"enrolled:     {pol.org or '(no org)'} / {pol.dept or '(no department)'}  (device {pol.device_id})")
+        tools.append(("Continue", bool(continue_dev.status()["wired"]), "", "omna enable continue"))
+    for name, on, more, fix in tools:
+        mark = f"{s.G}✓{s.R}" if on else f"{s.D}○{s.R}"
+        rest = more if on else ". ".join(x for x in ("Not connected", more) if x) + (f".  Fix:  `{fix}`" if fix else "")
+        s.rows([(name, rest)], width=24, mark=mark)
+    if not reg:
+        s.under("The link to Chrome is not set up. Run `omna init`, then quit and reopen Chrome.")
+    skipping = claude_code.unprotected_sessions(port=a.port) if h and cc["wired"] and not pause.masking_off() else []
+    if skipping:
+        n, (flag, who) = len(skipping), _skipping_words(skipping)
+        s.bad(f"{n} open Claude Code session{' is' if n == 1 else 's are'} NOT masked",
+              f"Started with {flag}, which skips the settings that send Claude Code through Omna ({who}).",
+              "To fix:", *_skipping_fix(n, a.port))
+
+    r = ruleset_file.summary()
+    s.topic("Your lists")
+    s.rows([("Never hide", (", ".join(r["never"]) or "empty") + ".  Add:  `omna allow \"WORD\"`"),
+            ("Always mask", (", ".join(r["always"]) or "empty") + ".  Add:  `omna mask-always \"WORD\"`"),
+            *([("Switched off", ", ".join(CATEGORIES.get(c, c) for c in r["mask_off"]) + ".  See:  `omna categories`")]
+              if r["mask_off"] else []),
+            ("Rules fingerprint", (r["fingerprint"] or "none (built-in rules only)")
+             + ("  (written on every record)" if r["fingerprint"] else ""))])
+    for pat in r["ignored_allowlist"]:
+        s.note(f"IGNORED: your Never hide entry {pat!r}",
+               f"It matches everything, so it would switch masking off. Take it out of {_tilde(config.ruleset_path())}")
+    if r["error"]:
+        s.bad(f"PROBLEM: your lists {r['error']}",
+              f"Messages are refused until this file is fixed or removed: {_tilde(config.ruleset_path())}")
+
     ok, n, msg = receipts.verify()
-    off_note = "  (OFF — nothing new is being logged)" if not pol.reports_enabled else ""
     total, bad = receipts.bad_receipts()
-    print(f"receipts:     {total} total, {msg if ok else f'{len(bad)} don' + chr(39) + f't check out (first at {bad[0][0]}: {msg})'}; today: {_fmt_counts(_today_counts())}{off_note}"
-          + (f"; ⚠ {receipts.missed().get('n', 0)} could not be written" if receipts.missed() else ""))
-    print(_style_line(pol))
-    print(tool_calls_line(pol))
-    reg = extension_auth.registered()
-    print(f"chrome link:  {'registered for ' + str(len(reg)) + ' browser(s) — the Omna Chrome extension proves who it talks to' if reg else 'not registered → `omna init` (then quit and reopen Chrome once)'}")
-    print(_registry_line())
-    recs_today = _today_receipts()
-    print(_doors_line(h))
-    print(_apps_today_line(pol, recs_today))
-    print(_refused_line(recs_today))
-    print("what leaves this machine: the masked request, to the AI provider you were already using. Your content never reaches Omna.")
+    todays = _today_receipts()
+    p = report.plain([x for x in todays if x.get("door") != "control"], (ok, n))
+    s.topic("Records")
+    s.under(f"{_count(total, 'record')} on {config.this_computer()}, none changed ✓" if ok else
+            f"{len(bad)} of {_count(total, 'record')} don't check out (first: number {bad[0][0]}, {msg})")
+    if receipts.missed():
+        s.under(f"{_count(int(receipts.missed().get('n', 0)), 'record')} could not be written")
+    if not pol.reports_enabled:
+        s.under("Records are OFF: nothing new is written down.")
+    if p["kinds"]:
+        s.under("Hidden today, by kind:")
+        s.grid([count_words(k, v) for k, v in receipts.details_once(todays).items()])
+    else:
+        s.under("Nothing was hidden today.")
+    s.rows([("Hidden values", "\n".join(_registry_lines()))])
+    if pol.org or pol.dept:
+        s.topic("Your company")
+        s.rows([("Company", pol.org or "(none)"), ("Department", pol.dept or "(none)"), ("Device", pol.device_id)])
+
+    s.topic("Apps today")
+    skips = [app for app in sorted(pol.apps) if pol.app_action(app) == "bypass"]
+    if p["tools"]:
+        s.rows([(tool, _count(n, "message")) for tool, n in report.messages_by_tool(p)])
+    else:
+        s.under("None yet.")
+    if skips:
+        s.under(f"These apps skip Omna, because you said so: {', '.join(skips)}")
+    refused: dict[tuple[str, str], int] = {}
+    for x in todays:
+        if x.get("note") == "tls-refused":
+            key = (report.app_words(x.get("app")) or "an unknown app", str(x.get("host") or "?"))
+            refused[key] = refused.get(key, 0) + 1
+    if refused:
+        s.note("Apps that refused Omna today")
+        s.rows([(app, f"{_count(c, 'time')}  ({host})") for (app, host), c in sorted(refused.items(), key=lambda kv: -kv[1])])
+        raw = next(str(x.get("app") or "") for x in todays if x.get("note") == "tls-refused")
+        s.under("", "The app closed the connection itself before sending. Nothing was sent those times, so nothing leaked.",
+                "Most often the app only needs to be closed and opened again: it has not learned Omna's certificate yet.",
+                "If an app keeps refusing, let it skip Omna:", f"    `omna bypass app \"{raw or 'NAME'}\"`")
+    s.topic("What leaves this Mac" if mac else "What leaves this computer",
+            "Only the masked message, to the AI you already use.", "Your content never reaches Omna.")
+    s.show()
     return 0
 
 
@@ -1173,210 +1226,189 @@ def _skipping_words(sessions: list[dict]) -> tuple[str, str]:
     return flag, f"process{'' if len(pids) == 1 else 'es'} {', '.join(pids[:3])}{more}"
 
 
-def _skipping_fix(n: int, port: int, join: str) -> str:
-    return (f"restart {'it' if n == 1 else 'each'} as {claude_code.ENV_KEY}={config.base_url(port)} claude ..."
-            f"{join}or add user to its {claude_code.SOURCES_FLAG} list")
+def _skipping_fix(n: int, port: int) -> list[str]:
+    return [f"Restart {'it' if n == 1 else 'each one'} like this:",
+            f"    `{claude_code.ENV_KEY}={config.base_url(port)} claude`",
+            f"Or add user to its {claude_code.SOURCES_FLAG} list."]
+
+
+def _status_off(a, h: dict | None) -> int:
+    """`omna status` while nothing is masked: off, or paused."""
+    st = pause.state()
+    cc_st = claude_code.status(claude_code.settings_file("user"))
+    cc_on = cc_st["wired"]
+    at = lambda ts: time.strftime("%-I:%M %p", time.localtime(ts))   # noqa: E731
+    s = Screen()
+    typed = "What you type goes to AI exactly as you wrote it"
+    dead = ["Claude Code will not work until it is back."] if cc_on and not h else []
+    start = "Turn it on:  `omna start -d`"
+    if st and st.get("until") and (pause.minutes_left() or 0) > 0:
+        s.alarm(f"Omna is paused for {pause.minutes_left()} more minutes.", "Nothing is masked.")
+        s.under(f"{typed} until then.", *dead)
+        # Issue 17: the running service ends a Pause too, not only the menu bar.
+        s.under(f"It turns back on by itself at {at(st['until'])}." if h or _menu_bar_running() else
+                "It will not turn back on by itself (Omna is not running).")
+        start = "Turn it on now:  `omna start -d`"
+    elif pause.masking_off():
+        # "Until resumed" (row 38): Omna keeps running and forwards as-is.
+        s.alarm("Omna is paused until you resume it.", "Nothing is masked.")
+        s.under(f"{typed} until then.", *dead)
+        start = "Turn it on:  Resume in the menu bar, or  `omna start -d`"
+    elif st and st.get("until"):
+        s.alarm(f"Omna's pause ended at {at(st['until'])}, but it did not turn back on.", "")
+        s.under("Omna is not running, so nothing turned it on.", f"{typed}.")
+    else:
+        s.alarm("Omna is OFF.", "Nothing is masked.")
+        s.under(f"{typed}.")
+        if cc_on:
+            # `omna stop` blanks Claude Code's own settings, so a chat goes straight
+            # to the AI: it works, unmasked. Only a Claude Code still pointing at Omna
+            # cannot connect (reviewer F04).
+            s.under("Claude Code still works, but unmasked, until Omna is on." if cc_st.get("paused")
+                    else "Claude Code will not work until it is on.")
+        else:
+            # Never set up, or uninstalled: starting alone would leave Claude Code
+            # unprotected, so name the step that connects it (F20).
+            s.under(f"Omna is not set up on {config.this_computer()} yet. Connect it first:  `omna init`")
+    s.say(start)
+    _status_footer(s)
+    s.show()
+    return 0
+
+
+def _status_new(s: Screen) -> None:
+    from . import updatecheck
+
+    new = updatecheck.available()       # open item 55: a small saved file, never the internet
+    if new:
+        s.note(f"Update available: Omna {new}", f"To update:  `{updatecheck.update_line()}`")
+
+
+def _status_footer(s: Screen) -> None:
+    _status_new(s)
+    s.say("More detail:  `omna status --details`")
 
 
 def cmd_status(a) -> int:
-    """The client screen (#41). Owner 2026-11-22: easy to read, "like Apple,
-    not Windows". Wording from a fresh client read-through of the real screens:
-    never claim protection that is not there, every fix true, fits 80 columns."""
+    """The client screen (#41, owner 2026-11-22 and 2026-12-25): one topic per
+    block, plain words, what is true now first. Never claims protection that
+    is not there, every fix true, fits 80 columns."""
     if getattr(a, "details", False):
         return _status_details(a)
+    from . import welcome
+    from .engine import registry_status
     from .proxy import __version__
 
     h = _health(a.port)
     pol = Policy.load()
-    IND = " " * 19
-    rows: list[tuple[str, str, list[str]]] = []       # (mark, name, lines under it)
-
-    def footer(out: list[str]) -> None:
-        from . import updatecheck
-
-        new = updatecheck.available()       # open item 55: a small saved file, never the internet
-        if new:
-            out += ["", f"  Update available: Omna {new}", f"  To update: {updatecheck.update_line()}"]
-        out += ["", f"  Omna {__version__} · more detail: omna status --details"]
-
     if not h or pause.masking_off():
-        st = pause.state()
-        out: list[str] = []
-        cc_st = claude_code.status(claude_code.settings_file("user"))
-        cc_on = cc_st["wired"]
-        at = lambda ts: time.strftime("%-I:%M %p", time.localtime(ts))   # noqa: E731
-        if st and st.get("until") and (pause.minutes_left() or 0) > 0:
-            out += [f"Omna is paused for {pause.minutes_left()} more minutes — nothing is masked",
-                    "", "  What you type goes to AI exactly as you wrote it until then."]
-            if cc_on and not h:
-                out.append("  Claude Code will not work until it is back.")
-            if h or _menu_bar_running():   # issue 17: the running service ends it too
-                out.append(f"  It turns back on by itself at {at(st['until'])}.")
-            else:
-                out.append("  It will not turn back on by itself (Omna is not running).")
-            out.append("  To turn it on now: omna start -d")
-        elif pause.masking_off():
-            # "Until resumed" (row 38): Omna keeps running and forwards as-is.
-            out += ["Omna is paused until you resume it — nothing is masked", "",
-                    "  What you type goes to AI exactly as you wrote it until then."]
-            if cc_on and not h:
-                out.append("  Claude Code will not work until it is back.")
-            out.append("  To turn it on: Resume in the menu bar, or omna start -d")
-        elif st and st.get("until"):
-            out += [f"Omna's pause ended at {at(st['until'])}, but it did not turn back on", "",
-                    "  (Omna is not running, so nothing turned it on).",
-                    "  What you type goes to AI exactly as you wrote it.",
-                    "  To turn it on: omna start -d"]
-        else:
-            out += ["Omna is OFF — nothing is masked", "",
-                    "  What you type goes to AI exactly as you wrote it."]
-            if cc_on:
-                # `omna stop` blanks Claude Code's own settings, so a chat goes straight
-                # to the AI: it works, unmasked. Only a Claude Code still pointing at Omna
-                # cannot connect (reviewer F04).
-                out.append("  Claude Code still works, but unmasked, until Omna is on."
-                           if cc_st.get("paused")
-                           else "  Claude Code will not work until it is on.")
-            else:
-                # Not connected to anything (never set up, or uninstalled): starting alone
-                # would leave Claude Code unprotected, so name the step that connects it (F20).
-                out.append(f"  Omna is not set up on {config.this_computer()} yet: omna init connects it.")
-            out.append("  To turn it on: omna start -d")
-        footer(out)
-        print("\n".join(out))
-        return 0
+        return _status_off(a, h)
 
-    cc = claude_code.status(claude_code.settings_file("user"))
+    mac = sys.platform == "darwin"
+    good: list[str] = []
+    wrong: list[tuple[str, str]] = []           # (what, why)
     fixes: list[str] = []
-    INIT = "omna init (asks for your Mac password)" if sys.platform == "darwin" else "omna init"
-    rows.append(("✓", "Claude Code", []) if cc["wired"] else ("✗", "Claude Code", ["Not set up"]))
-    if not cc["wired"]:
-        fixes.append(INIT)
-    # Bug 4 (1.20): a session started with `--setting-sources` and no `user`
-    # skips the settings that send Claude Code through Omna (claude_code.py).
-    called: dict[str, str] = {}                       # a row's name -> its name in the headline
-    skipping = claude_code.unprotected_sessions(port=a.port) if cc["wired"] else []
-    if skipping:
-        n, (flag, who) = len(skipping), _skipping_words(skipping)
-        row = f"{n} session{'' if n == 1 else 's'}"
-        called[row] = f"{n} Claude Code session{'' if n == 1 else 's'}"
-        under = [f"Started with {flag}, which skips",
-                 "the settings that send Claude Code through Omna."]
-        under += [f"What it sends is NOT masked ({who})."] if n == 1 else ["What they send is NOT masked", f"({who})."]
-        rows.append(("✗", row, under))
-        fixes.append(_skipping_fix(n, a.port, "\n" + IND))
-    last = h.get("extension_last_seen")
-    if last and (time.time() - last) < 120:
-        rows.append(("✓", "Chrome", [f"Omna Chrome extension {h.get('extension_version') or ''}".rstrip()]))
+    INIT = "`omna init`" + ("   (asks for your Mac password)" if mac else "")
+    if claude_code.status(claude_code.settings_file("user"))["wired"]:
+        good.append("Claude Code")
+        # Bug 4 (1.20): a session started with `--setting-sources` and no `user`
+        # skips the settings that send Claude Code through Omna (claude_code.py).
+        skipping = claude_code.unprotected_sessions(port=a.port)
+        if skipping:
+            n, (flag, who) = len(skipping), _skipping_words(skipping)
+            wrong.append((f"{n} Claude Code session{'' if n == 1 else 's'}",
+                          f"Started with {flag}, which skips the settings that send Claude Code through Omna. "
+                          f"What {'it sends' if n == 1 else 'they send'} is NOT masked ({who})."))
+            fixes += _skipping_fix(n, a.port)
     else:
-        rows.append(("○", "Chrome", ["Not connected yet. Have the Omna Chrome extension? Quit",
-                                     "and reopen Chrome once. Don't have it? Get it here:",
-                                     "@chromewebstore.google.com/detail/omna/nnkjconloimokalfdghmhifcangdbmnc"]))
-    if sys.platform == "darwin":
-        doors = h.get("doors") or {}
+        wrong.append(("Claude Code", "Not set up."))
+        fixes.append(INIT)
+    last = h.get("extension_last_seen")
+    extension = bool(last and (time.time() - last) < 120)
+    if mac:
         route = _mac_apps_route()
-        if not doors.get("system"):
-            rows.append(("✗", "Mac apps", ["Turned off — desktop AI apps go unmasked"]))
-            fixes.append(INIT + ",\n" + IND + "then omna stop && omna start -d")
+        if not (h.get("doors") or {}).get("system"):
+            wrong.append(("Mac apps", "Turned off. Desktop AI apps (Claude, ChatGPT) go out unmasked."))
+            fixes += [INIT, "`omna stop && omna start -d`"]
         elif route and not route[1]:
-            rows.append(("✗", "Mac apps", [f"Not connected on {route[0]} — desktop AI apps",
-                                           "(Claude, ChatGPT) go unmasked"]))
+            wrong.append(("Mac apps", f"Not connected on {route[0]}. Desktop AI apps (Claude, ChatGPT) go out unmasked."))
             fixes.append(INIT)
         else:
-            rows.append(("✓", "Mac apps", ["Claude, ChatGPT and other AI apps"]))
+            good.append("Mac apps and browsers")
     if shutil.which("aider"):
         ast = aider.status()
         aw = ast["openai_base"] == f"{config.base_url(a.port)}/v1" or ast["anthropic_base"] == config.base_url(a.port)
-        rows.append(("✓", "Aider", []) if aw else ("✗", "Aider", ["Not set up"]))
-        aw or fixes.append("omna enable aider")
+        good.append("aider") if aw else (wrong.append(("aider", "Not set up.")), fixes.append("`omna enable aider`"))
     if shutil.which("codex"):
         xst = codex.status(codex.settings_file())
         xw = xst["routed"] and xst["base_url"] == f"{config.base_url(a.port)}/v1"
-        rows.append(("✓", "Codex", []) if xw else ("✗", "Codex", ["Not set up"]))
-        xw or fixes.append("omna enable codex")
+        good.append("Codex") if xw else (wrong.append(("Codex", "Not set up.")), fixes.append("`omna enable codex`"))
     if continue_dev.detected():
         cw = continue_dev.status()["wired"]
-        rows.append(("✓", "Continue", []) if cw else ("✗", "Continue", ["Not set up"]))
-        cw or fixes.append("omna enable continue")
+        good.append("Continue") if cw else (wrong.append(("Continue", "Not set up.")), fixes.append("`omna enable continue`"))
 
-    off = [called.get(name, name) for mark, name, _ in rows if mark == "✗"]
-    if not any(mark == "✓" for mark, _, _ in rows):
-        out = ["Omna is running, but nothing is protected yet"]
-    elif off:
-        names = off[0] if len(off) == 1 else ", ".join(off[:-1]) + " and " + off[-1]
-        verb = "are" if len(off) > 1 or off[0].endswith(("apps", "sessions")) else "is"
-        out = [f"Omna is on — but {names} {verb} not protected"]
+    s = Screen()
+    if not good and not extension:
+        s.topic("Omna is running, but nothing is protected yet.")
+    elif wrong:
+        s.topic(f"Omna is on, but {len(wrong)} thing{' is' if len(wrong) == 1 else 's are'} not protected.")
     else:
-        out = ["Omna is on — protecting everything below"]
-    out.append("")
-    for mark, name, under in rows:
-        first = under[0] if under else ""
-        out.append(f"  {mark}  {name:<14}{first}".rstrip())
-        for more in under[1:]:
-            out.append("     " + more[1:] if more.startswith("@") else IND + more)
-    # One fix line, each step once (read-through 2: "omna init" was said twice).
-    longest = max(fixes, key=len) if fixes else None
-    steps = [longest] if longest else []
-    steps += [f for f in dict.fromkeys(fixes) if f != longest and not longest.startswith(f)]
-    for i, f in enumerate(steps):
-        out.append(("  To fix: " if i == 0 else "          ") + f)
-    out.append("")
+        s.topic("Omna is on.")
+    if wrong:
+        s.bad("Not protected")
+        s.rows(wrong, width=19)
+        s.under("", "To fix:", *("    " + f for f in dict.fromkeys(fixes)))
+        if good or extension:
+            s.ok("Still protected", ", ".join(good + (["AI websites in Chrome (by the Omna extension)"] if extension else [])))
+    elif mac:
+        s.ok("Your whole Mac is protected", "(AI apps, AI websites in your browsers, and coding tools)")
+    else:
+        s.ok("Your coding tools are protected", f"({', '.join(good)})")
+    if extension:
+        s.ok("The Omna Chrome extension is connected", "It also masks inside the chat box, before you press Send.")
+    else:
+        s.off("The Omna Chrome extension is not connected  (optional)",
+              "It also masks inside the chat box, before you press Send.",
+              "Already added it? Quit Chrome and open it again.", "Add it here:")
+        s.link(welcome.CHROME_LINK)
 
-    # Bug 3 (1.20): the last line below is the INSTALLED version. After an
-    # update it showed the new number while the old version was still masking.
+    # Bug 3 (1.20): after an update, say so while the old version is still masking.
     running_v = h.get("plugin")
     if _version_numbers(running_v) and _version_numbers(__version__) and running_v != __version__:
-        out.append(f"  {'Update':<17}⚠ Omna {running_v} is still running — {__version__} is installed")
-        out.append(f"{IND}To switch: omna stop, then omna start -d")
+        s.note(f"Omna {running_v} is still running, but {__version__} is installed",
+               "To switch:  `omna stop`  then  `omna start -d`")
     msgs, refused, details = today_counts()
-    line = f"{_n(msgs)} message{'' if msgs == 1 else 's'} to AI · {_n(details)} private detail{'' if details == 1 else 's'} hidden"
-    out.append(f"  {'Today':<17}{line}")
-    if refused:
-        out.append(f"{IND}{_n(refused)} connection{'' if refused == 1 else 's'} closed by an app before sending (see --details)")
+    s.topic("Today", f"{_count(msgs, 'message')} went to AI",
+            f"{_count(details, 'private detail')} {'was' if details == 1 else 'were'} hidden")
     total, bad = receipts.bad_receipts()
     gap = receipts.missed()
+    if not total and not gap:
+        s.under("Proof: nothing yet. Omna writes a record for every message.")
+    else:
+        s.under(f"Proof: {_count(total, 'record')} on {config.this_computer()}"
+                + (", but see below." if bad or gap else ", none changed ✓"))
     if gap:
         n = int(gap.get("n", 0))
-        out.append(f"  {'Proof':<17}⚠ {_n(n)} receipt{'' if n == 1 else 's'} could not be written "
-                   f"(last: {_when(gap.get('last', ''))}). Masking still works.")
-        out.append(f"{IND}Check that {config.receipts_path()} can be written to")
-    if not total:
-        if not gap:
-            out.append(f"  {'Proof':<17}Nothing yet — a receipt is written for every message")
-    elif not bad:
-        if not gap:
-            out.append(f"  {'Proof':<17}{_n(total)} receipt{'' if total == 1 else 's'} on {config.this_computer()}, none changed ✓")
-    else:
-        out.append(f"  {'Proof':<17}⚠ {_n(len(bad))} of {_n(total)} receipts don't check out")
-        out.append(f"{IND}(first: {_when(bad[0][1])}). All others do. Masking still works.")
+        s.note(f"{_count(n, 'record')} could not be written", f"The last time: {_when(gap.get('last', ''))}. Masking still works.",
+               f"Check that this file can be written to: {_tilde(config.receipts_path())}")
+    if bad:
+        s.note(f"{len(bad):,} of {_count(total, 'record')} don't check out",
+               f"The first one: {_when(bad[0][1])}. All others do. Masking still works.")
     if not pol.reports_enabled:
-        out.append(f"{IND}Receipts are off — nothing new is written down")
-    failed = h.get("smart_failed") or {}
-    if h.get("smart") and not (h.get("smart_models") or []) and failed:
-        out.append(f"  {'Smart masking':<17}⚠ Not working — names in sentences go unmasked.")
-        out.append(f"{IND}To fix: omna stop && omna start -d")
-    elif not h.get("smart"):
-        out.append(f"  {'Smart masking':<17}Off — names in sentences are not caught")
-        out.append(f"{IND}Turn on: omna smart on")
-    if pol.privacy_filter == "on":
-        out.append(f"  {'Privacy filter':<17}On — extra name checks")
-    else:
-        out.append(f"  {'Privacy filter':<17}Off (normal)")
-        out.append(f"{IND}For extra name checks: omna privacy-filter on")
-    from .engine import registry_status
+        s.note("Records are off", "Nothing new is written down.")
 
+    s.ok("Fast masking is ON", "Hides secrets and personal IDs before any AI sees them.")
+    _smart_block(s, bool(h.get("smart")), h.get("smart_models") or [], h.get("smart_failed") or {}, pol.privacy_filter == "on")
     if registry_status().get("at_rest") not in ("encrypted", "empty"):
-        out.append(f"  {'':<17}⚠ Your real values are NOT encrypted on {config.this_computer()}")
-    out += ["", "  Only the masked message goes to the AI you already use.",
-            "  Your content never reaches Omna."]
-    footer(out)
-    print("\n".join(out))
+        s.note(f"Your real values are NOT encrypted on {config.this_computer()}", "See:  `omna status --details`")
+    if refused:
+        s.topic("Good to know", f"{_count(refused, 'time')} today an app closed its connection before sending.",
+                f"Nothing was sent {'that time' if refused == 1 else 'those times'}, so nothing leaked.",
+                "Which app, and what to do:  `omna status --details`")
+    s.say("Only the masked message goes to the AI you already use.", "Your content never reaches Omna.")
+    _status_footer(s)
+    s.show()
     return 0
-
-_CONTROL_WORDS = {"protection-paused": "Omna was paused (nothing masked until it is back on)",
-                  "protection-stopped": "Omna was stopped (nothing masked until it is started)",
-                  "protection-resumed": "Omna was back on"}
-
 
 def _log_date(text: str) -> date:
     """A ``--since``/``--until`` date (#195): YYYY-MM-DD and nothing else, so
@@ -1389,13 +1421,48 @@ def _log_date(text: str) -> date:
         raise argparse.ArgumentTypeError(f"not a real date: {text!r} (use YYYY-MM-DD, e.g. 2026-12-10)") from None
 
 
+def _log_row(r: dict) -> tuple[str, str, str, str]:
+    """(app, where it went, what was hidden, "" or "!" for something to notice) in plain words."""
+    from . import report
+    from .receipts_page import _Book, count_words
+
+    note = str(r.get("note") or "")
+    if note in _CONTROL:
+        return "Omna", "", _CONTROL[note], "" if note.endswith("resumed") else "!"
+    app = "Chrome" if r.get("door") == "chrome" else report.app_words(r.get("app"))
+    host = str(r.get("host") or r.get("upstream") or r.get("site") or "")
+    if app is None:
+        app = "A coding tool" if r.get("door", "api") == "api" else "Unknown app"
+    to = report._site_words(host).replace("Anthropic", "Claude") if host else ""
+    if note == "tls-refused":
+        return app, to, "the app closed the connection, nothing was sent", "!"
+    if receipts.was_blocked(r):
+        return app, to, "Omna did not send it: " + ("it held a secret Omna could not hide" if note == "secret-not-hidden"
+                                                    else "Omna could not check it"), "!"
+    what = ", ".join(count_words(k, n) for k, n in sorted((r.get("masked") or {}).items(), key=lambda kv: -kv[1]))
+    if note.startswith("file-not-masked:"):     # something went out unread (#160, finding 7)
+        return app, to, ". ".join(x for x in (what, "NOT masked: " + receipts.not_masked_words(note)) if x), "!"
+    if r.get("kind") == "sent_as_is":
+        return app, to, _Book._as_is_words(r)[0], "!"
+    if note.startswith("passthrough"):
+        return app, to, ". ".join(x for x in (what, "sent as it is (not a message Omna can read)") if x), ""
+    st = int(r.get("status", 200) or 0)
+    if r.get("door") != "chrome" and st != 101 and not 200 <= st < 400:
+        return app, to, ". ".join(x for x in (what, f"did not get through: {report.why_failed_words(st)}") if x), ""
+    return app, to, what or "nothing to hide", ""
+
+
+_CONTROL = {"protection-paused": "Omna was paused (nothing masked until it is back on)",
+            "protection-stopped": "Omna was stopped (nothing masked until it is started)",
+            "protection-resumed": "Omna was back on"}
+
+
 def cmd_log(a) -> int:
     since = getattr(a, "since", None)
     until = getattr(a, "until", None)
     if since is not None and until is not None and since > until:
-        print(f"omna: --since {since.isoformat()} is after --until {until.isoformat()}; "
-              "give the earlier date first", file=sys.stderr)
-        return 2
+        return _oops(f"--since {since.isoformat()} is after --until {until.isoformat()}", "Give the earlier date first.")
+    s = Screen()
     if a.verify:
         if a.json:
             # Every bad receipt, not just the first (#195): the same list
@@ -1406,33 +1473,44 @@ def cmd_log(a) -> int:
                               "bad": [{"line": n, "ts": ts} for n, ts in bad]}))
             return 0 if not bad else 1
         ok, n, msg = receipts.verify()
-        print(f"{'OK' if ok else 'BROKEN'}: {n} receipts, {msg}")
+        if not s.fancy:                     # scripts read this one line
+            print(f"{'OK' if ok else 'BROKEN'}: {n} receipts, {msg}")
+        elif ok:
+            s.ok("No record was changed", f"Omna checked {_count(n, 'record')} on {config.this_computer()}. "
+                 "Each one is locked to the one before it, and every lock holds.").show()
+        else:
+            s.bad("A record was changed or is missing", f"Omna checked {_count(n, 'record')}: {msg}.",
+                  "Every bad one:  `omna log --verify --json`").show()
         return 0 if ok else 1
     # With a date window and no explicit -n, show the whole window: guessing
     # -n for one particular day is the problem the window exists to remove.
     # Without a window the default is still the last 20.
     n = a.n if a.n is not None else (0 if since is not None or until is not None else 20)
     rows = receipts.tail(n, since=since, until=until)
-    if not rows:
-        print("no receipts in that window" if since is not None or until is not None else "no receipts yet")
-        return 0
     if a.json:
         for r in rows:
             print(json.dumps(r, sort_keys=True))
         return 0
-    print(f"{'time':<20} {'route':<28} {'st':>3} {'ms':>6}  masked")
+    if not rows:
+        s.topic("No records in that time." if since is not None or until is not None else "No records yet.",
+                "Omna writes one for every message to an AI.").show()
+        return 0
+    s.topic(f"The latest {_count(len(rows), 'record')}" if since is None and until is None else _count(len(rows), "record"),
+            "(newest last)")
+    s.gap()
+    today = date.today().isoformat()
+    lines = []
     for r in rows:
-        ts = str(r.get("ts", ""))[:19].replace("T", " ")
-        what = _fmt_counts(r.get('masked') or {})
-        note = str(r.get("note") or "")
-        if note.startswith("file-not-masked:"):     # something went out unread (#160, finding 7)
-            said = "NOT masked: " + receipts.not_masked_words(note)
-            what = said if what == "-" or not what else f"{what}  ·  {said}"
-        elif note in _CONTROL_WORDS:
-            what = _CONTROL_WORDS[note]
-        elif note.startswith(("passthrough", "passthrough-nonprompt")):
-            what = (what + "  ·  " if what and what != "-" else "") + "sent as it is (not a prompt Omna can read)"
-        print(f"{ts:<20} {str(r.get('route',''))[:28]:<28} {r.get('status',''):>3} {r.get('ms',''):>6}  {what}")
+        when = _when(r.get("ts", ""))
+        lines.append((when.split(", ")[-1] if str(r.get("ts", "")).startswith(today) else when.replace(",", ""), *_log_row(r)))
+    w = [max(len(x) for x in [head, *(ln[i] for ln in lines)]) + 2 for i, head in enumerate(("Time", "App", "Sent to"))]
+    s.lines.append(f"  {s.D}{'Time':<{w[0]}}{'App':<{w[1]}}{'Sent to':<{w[2]}}What was hidden{s.R}")
+    for when, app, to, what, mark in lines:
+        s.columns([f"{when:<{w[0]}}", f"{app:<{w[1]}}", f"{to:<{w[2]}}"], what, s.Y if mark else "")
+    s.say("Records keep counts only, never what you wrote.")
+    s.commands([("omna log -n 100", "More lines"), ("omna log --verify", "Check that no record was changed"),
+                ("omna receipts", "The same as a page in your browser")], indent=2)
+    s.show()
     return 0
 
 
@@ -1445,39 +1523,35 @@ def _explain_mask(r, text: str) -> None:
     entry the engine refused, or nothing in the text at all.
     """
     from . import ruleset as ruleset_file
+    from .report import kind_words
 
+    s = Screen(sys.stderr)
     if r.catches:
-        width = max(len(c["entity"]) for c in r.catches)
-        print("caught:", file=sys.stderr)
-        for c in r.catches:
-            line = f"  {c['entity']:<{width}}  {c['layer']:<3}  {c['action']}"
-            if c["validated"]:
-                line += "  checksum-validated"
-            print(line, file=sys.stderr)
+        s.topic("Caught")
+        s.rows([(kind_words(c["entity"]), f"hidden by {'smart' if c['layer'] == 'L3' else 'fast'} masking"
+                 + (", and its check digits are right" if c["validated"] else "")) for c in r.catches])
     else:
-        print("caught: nothing — no value in this text looked like a secret or a personal detail",
-              file=sys.stderr)
+        s.topic("Caught: nothing", "No value in this text looked like a secret or a personal detail.")
 
-    s = ruleset_file.summary()
+    rs = ruleset_file.summary()
     reasons: list[str] = []
-    for pattern, shown in zip(s["never_patterns"], s["never"]):
+    for pattern, shown in zip(rs["never_patterns"], rs["never"]):
         try:
             if re.search(pattern, text):
-                reasons.append(f"{shown!r} is in your Never hide list (omna allow), so it is left as it is "
-                               f"(a secret is still hidden, always)")
+                reasons.append(f"{shown!r} is in your Never hide list (`omna allow`), so it is left as it is "
+                               "(only an exact entry can leave a secret visible)")
         except re.error:
             reasons.append(f"your Never hide entry {pattern!r} is not a valid pattern, so it is not applied")
-    for kind in s["mask_off"]:
-        reasons.append(f"{kind} is switched off (omna categories), so a value of that kind is not caught")
-    for pattern in s["ignored_allowlist"]:
+    for kind in rs["mask_off"]:
+        reasons.append(f"{kind} is switched off (`omna categories`), so a value of that kind is not caught")
+    for pattern in rs["ignored_allowlist"]:
         reasons.append(f"your Never hide entry {pattern!r} was refused by the engine: it would hide everything, "
                        f"so it does nothing")
-    if s["error"]:
-        reasons.append(f"{config.ruleset_path()} {s['error']}, so none of its entries are applied")
+    if rs["error"]:
+        reasons.append(f"{config.ruleset_path()} {rs['error']}, so none of its entries are applied")
     if reasons:
-        print("left alone:", file=sys.stderr)
-        for reason in reasons:
-            print(f"  {reason}", file=sys.stderr)
+        s.topic("Left alone", *reasons)
+    s.show()
 
 
 def cmd_mask(a) -> int:
@@ -1489,9 +1563,7 @@ def cmd_mask(a) -> int:
         name = args[1]
         pol = Policy.load()
         pol.set_app(name, "mask")
-        _save_policy(pol, a)
-        print(f'omna: {name!r} → mask (default: every request from this app is masked)')
-        return 0
+        return _say("ok", f'"{name}" is masked', "Omna hides private details in every message from this app.", _save_policy(pol, a))
 
     from .engine import MaskingSession
 
@@ -1512,15 +1584,17 @@ def cmd_mask(a) -> int:
 
         smart_models.download_models()
         if smart_models.mode(True) != "smart":
-            print("omna: the smart models could not be loaded — this used fast masking only",
-                  file=sys.stderr)
-    s = MaskingSession(smart=a.smart)
-    r = s.mask_text(text, style=REALISTIC if a.realistic else TOKENS)
+            _oops("The smart models could not be loaded", "This used fast masking only.")
+    r = MaskingSession(smart=a.smart).mask_text(text, style=REALISTIC if a.realistic else TOKENS)
     sys.stdout.write(r.masked)
     if not r.masked.endswith("\n"):
         sys.stdout.write("\n")
     if a.counts:
-        print(f"masked: {_fmt_counts(r.counts)}", file=sys.stderr)
+        from .receipts_page import count_words
+
+        s = Screen(sys.stderr)
+        s.topic("Hidden", ", ".join(count_words(k, v) for k, v in sorted(r.counts.items())) or "nothing")
+        s.show()
     if a.explain:
         _explain_mask(r, text)
     return 0
@@ -1534,69 +1608,47 @@ def cmd_style(a) -> int:
     somebody notices. A realistic fake value that is left behind looks like
     ordinary data, nobody notices, and it gets committed to a repository.
     """
-    import textwrap
-
     from .style import REALISTIC, TOKENS, style_for_door, style_for_extension
 
-    def wrapped(text: str, indent: str = "      ") -> str:
-        return textwrap.fill(text, 76, initial_indent=indent, subsequent_indent=indent)
-
     pol = Policy.load()
-    doors = (("api", "coding tools (Claude Code, aider, Codex, Continue, VS Code)"),
-             ("system", "your browser and the chat websites"),
-             ("deep", "a named desktop app (deep capture)"))
-
-    if not a.value:
-        print(f"masking style: {pol.style}")
-        for door, what in doors:
-            d = style_for_door(door, pol.style)
-            mark = "   <- refused here" if d.refused else ""
-            print(f"  {door + ' door':<13} {what}\n  {'':<13} writes: {d.style}{mark}")
-        # The Chrome extension masks inside the browser, before the plugin
-        # sees the request at all, so it gets its own line — a person who has
-        # both installed needs to know what the browser will actually write.
+    number, fake = "[EMAIL_" + "1]", "sam.lee@" + "example.com"
+    saved = None
+    if a.value:
+        pol.style = a.value
+        saved = _save_policy(pol, a)
+    s = Screen()
+    real = pol.style == REALISTIC
+    s.topic("What the AI sees instead of your real value")
+    if saved:
+        s.under(saved)
+    (s.off if real else s.ok)("Numbered stand-ins" + ("" if real else "  (you use this)"),
+                              f"An email becomes  {number}", "Works everywhere. If one is left behind, you notice it.",
+                              *(["", "Use this:  `omna style tokens`"] if real else []))
+    (s.ok if real else s.off)("Realistic made-up values" + ("  (you use this)" if real else ""),
+                              f"An email becomes something like  {fake}",
+                              "In your browser only. Secrets are never replaced this way.",
+                              *([] if real else ["", "Use this:  `omna style realistic`"]))
+    if real:
         ext = style_for_extension(pol.style, pol.doors.get("system", True))
-        mark = "   <- refused here" if ext.refused else ""
-        print(f"  {'browser ext':<13} the Omna extension, masking inside the browser"
-              f"\n  {'':<13} writes: {ext.style}{mark}")
-        refusal = style_for_door("api", pol.style)
-        if refusal.refused:
-            print("\nWhy:")
-            print(wrapped(refusal.reason + ".", "  "))
-        if ext.refused and ext.requested == REALISTIC:
-            print("\nAnd in the browser extension:")
-            print(wrapped(ext.reason + ".", "  "))
-        print("\n  omna style tokens      a numbered token, everywhere (the default)")
-        print("  omna style realistic   a realistic fake value instead — browser only")
-        return 0
-
-    pol.style = a.value
-    _save_policy(pol, a)
-    if a.value == TOKENS:
-        print("omna: masking style is now numbered tokens, at every door.")
-        print("      Values already masked keep whichever stand-in they were given,")
-        print("      so replies about them still come back right.")
-        return 0
-
-    print("omna: masking style is now realistic fake values.")
-    print("      Where: the system door only — your browser and the chat websites.")
-    print("      An e-mail is sent as something like robert.jones@example.org")
-    print("      instead of a numbered token, which reads better to the AI.")
-    print("      NOT here:")
-    print(wrapped(style_for_door("api", REALISTIC).reason + ".", "        "))
-    ext = style_for_extension(REALISTIC, pol.doors.get("system", True))
-    if ext.refused:
-        print("      NOT in the Omna browser extension either, right now:")
-        print(wrapped(ext.reason + ".", "        "))
-    print("      Why: a leftover token is obviously wrong and someone notices;")
-    print("      a leftover fake value looks like real data and gets committed.")
-    print("      Secrets are never faked, under any style — a fake API key that")
-    print("      looked real would be the worst thing Omna could hand you.")
-    if not pol.restore_browser:
-        print("\nomna: Restore on reply is OFF, so YOU will read the fake values")
-        print("      too, and they will look real to you. Turn on \"Restore on reply\"")
-        print("      in the menu bar (Settings) if that is not what you want.")
+        where = [("Browser and AI websites", "realistic"),
+                 ("Coding tools", "numbered stand-ins" if style_for_door("api", REALISTIC).style == TOKENS else "realistic"),
+                 ("Omna Chrome extension", "numbered stand-ins" if ext.refused else "realistic")]
+        s.topic("Where each one is used")
+        s.rows(where)
+        s.under("", "Coding tools (Claude Code, aider, Codex, Continue, VS Code) write files. A made-up value left in a file "
+                    "looks like real data, and nobody notices.",
+                *(["The extension keeps numbered stand-ins, because its message is checked a second time on the way out."]
+                  if ext.refused else []))
+        if not pol.restore_browser:
+            s.note("Restore on reply is OFF", "So you will read the made-up values too, and they look real.",
+                   "To see your own values: turn on Restore on reply in the O menu, under Settings.")
+    s.show()
     return 0
+
+
+def _ruleset_broken(e: Exception) -> int:
+    return _oops("Your lists cannot be read, so nothing changed", f"The file: {_tilde(config.ruleset_path())} ({e})",
+                 "Fix or remove that file, then try again.", rc=1)
 
 
 def cmd_allow(a) -> int:
@@ -1605,32 +1657,27 @@ def cmd_allow(a) -> int:
     try:
         MaskingSession().allow(a.value)
     except ValueError as e:
-        print(f"omna: {config.ruleset_path()} cannot be read ({e}); nothing changed. Fix or remove that file, then try again", file=sys.stderr)
-        return 1
-    print(f"omna: added {a.value!r} to Never hide — Omna leaves it visible from now on (ruleset {config.ruleset_path()}). "
-          "It applies from the next message.")
-    return 0
+        return _ruleset_broken(e)
+    return _say("ok", f'"{a.value}" is on your Never hide list', "Omna leaves it visible, starting with your next message.", "",
+                "Your list is in the O menu, under Settings." if sys.platform == "darwin" else "See your list:  `omna status --details`",
+                "Is it a key or a password? Then the AI will see it too. All other secrets stay hidden.")
 
 
 def cmd_mask_always(a) -> int:
     from .engine import MaskingSession
 
     if not re.fullmatch(r"[A-Z][A-Z_]*", a.label):
-        print(f"omna: --label must be capital letters and _ only, like CLIENT or PROJECT_NAME (got {a.label!r})", file=sys.stderr)
-        return 2
+        return _oops("The label can only have capital letters and _", f"Like CLIENT or PROJECT_NAME. You typed {a.label!r}.")
     value = a.value.strip()
     if len(value) < 2:
-        print("omna: mask-always needs a value of at least 2 characters, e.g. omna mask-always \"Acme Corp\"", file=sys.stderr)
-        return 2
+        return _oops("The word needs at least 2 characters", "For example:  `omna mask-always \"Acme Corp\"`")
     try:
         MaskingSession().mask_always(value, a.label)
     except ValueError as e:
-        print(f"omna: {config.ruleset_path()} cannot be read ({e}); nothing changed. Fix or remove that file, then try again", file=sys.stderr)
-        return 1
-    print(f"omna: added {value!r} to Always mask — Omna hides it as [{a.label}_n], any capitalisation "
-          f"(ruleset {config.ruleset_path()}). "
-          "It applies from the next message.")
-    return 0
+        return _ruleset_broken(e)
+    return _say("ok", f'"{value}" is on your Always mask list',
+                f"Omna hides it every time, in every app, starting with your next message. The AI sees [{a.label}_" + "1] instead.", "",
+                "Your list is in the O menu, under Settings." if sys.platform == "darwin" else "See your list:  `omna status --details`")
 
 
 def cmd_forget(a) -> int:
@@ -1638,9 +1685,10 @@ def cmd_forget(a) -> int:
     from .engine import MaskingSession
 
     MaskingSession().forget()
-    print("omna: token registry wiped" + (", and its key removed from your Keychain" if vault._kc_supported() else "")
-          + ". The running curl command forgets too, on its next request.")
-    return 0
+    return _say("ok", "Omna forgot every value it had hidden",
+                "The list on this computer is empty again" + (", and its key is gone from your Keychain." if vault._kc_supported() else "."),
+                "A running Omna forgets too, with your next message. New stand-ins start again at 1.",
+                "Your records are not touched.")
 
 
 def _auto_wire_other_tools(port: int) -> None:
@@ -1651,34 +1699,30 @@ def _auto_wire_other_tools(port: int) -> None:
     if shutil.which("aider"):
         try:
             ch = aider.init(port)
-            bits = []
-            if ch["openai_base"]:
-                bits.append(f"openai-api-base in {aider.conf_file()}")
-            if ch["anthropic_base"]:
-                bits.append(f"ANTHROPIC_BASE_URL in {aider.env_file()}")
-            if bits:
-                print(f"omna: aider wired — {' · '.join(bits)}")
+            files = ([str(aider.conf_file())] if ch["openai_base"] else []) + ([str(aider.env_file())] if ch["anthropic_base"] else [])
+            if files:
+                _one_line("ok", "aider is connected", f"Its settings: {', '.join(files)}")
         except OSError as e:
-            print(f"omna: WARNING — could not wire aider ({e}); everything else continues")
+            _one_line("note", f"WARNING: aider could not be connected ({e}). Everything else continues.")
     if shutil.which("codex"):
         try:
             ch = codex.init(codex.settings_file(), port)
             if ch["base_url"]:
-                print(f"omna: Codex CLI wired via {codex.settings_file()}")
+                _one_line("ok", "Codex is connected", f"Its settings: {codex.settings_file()}")
             elif ch.get("problem"):
-                print(f"omna: WARNING — Codex CLI NOT wired: {ch['problem']}")
+                _one_line("note", f"WARNING: Codex was NOT connected. {ch['problem']}")
             xst = codex.status(codex.settings_file())
             if xst["base_url"] == f"{config.base_url(port)}/v1" and not xst["routed"]:
-                print(f"omna: WARNING — Codex CLI is NOT protected: {xst['problem']}")
+                _one_line("note", f"WARNING: Codex is NOT protected. {xst['problem']}")
         except OSError as e:
-            print(f"omna: WARNING — could not wire Codex CLI ({e}); everything else continues")
+            _one_line("note", f"WARNING: Codex could not be connected ({e}). Everything else continues.")
     if continue_dev.detected():
         try:
             ch = continue_dev.init(port)
             if ch["models_wired"]:
-                print(f"omna: Continue wired — {', '.join(ch['models_wired'])} in {continue_dev.config_file()}")
+                _one_line("ok", "Continue is connected", f"{', '.join(ch['models_wired'])} in {continue_dev.config_file()}")
         except OSError as e:
-            print(f"omna: WARNING — could not wire Continue ({e}); everything else continues")
+            _one_line("note", f"WARNING: Continue could not be connected ({e}). Everything else continues.")
 
 
 def _open_claude_code() -> int:
@@ -1696,7 +1740,7 @@ def cmd_init(a) -> int:
     # `omna init` first. Whether or not the steps above finished, a copy of an
     # older version must not be left running.
     if _replace_older_service(a) and (_health(a.port) or {}).get("plugin") == config.plugin_version():
-        print(f"omna: updated. Omna restarted, so version {config.plugin_version()} is running now.")
+        _one_line("ok", f"Omna is updated. Version {config.plugin_version()} is running now.")
     return rc
 
 
@@ -1708,33 +1752,30 @@ def _init(a) -> int:
     # every step as before, the administrator commands included. Warnings and
     # failures always show.
     details = getattr(a, "details", False)
-    say = print if details else (lambda *x, **k: None)
     path = claude_code.settings_file("project" if a.project else "user")
-    via_system = sys.platform == "darwin" and not a.no_system
-    ch = claude_code.init(path, a.port, system=via_system)
-    say(f"omna: Claude Code wired via {path}")
-    if ch["backup"]:
-        say(f"      backup of your previous settings: {ch['backup']}")
-    if claude_code.status(path)["via_system"]:
-        say("      through the Mac-wide setting, so Claude Code's Remote Control keeps working  ·  SessionStart hook `omna ensure`")
-    else:
-        say(f"      env {claude_code.ENV_KEY}={config.base_url(a.port)}  ·  SessionStart hook `omna ensure`")
+    on_mac = sys.platform == "darwin" and not a.no_system
+    ch = claude_code.init(path, a.port, system=on_mac)
+    if details:
+        _one_line("ok", "Claude Code is connected", f"Its settings: {path}",
+                  *([f"A copy of your old settings: {ch['backup']}"] if ch["backup"] else []),
+                  "It goes through the Mac-wide setting, so its Remote Control keeps working." if claude_code.status(path)["via_system"]
+                  else f"{claude_code.ENV_KEY}={config.base_url(a.port)}",
+                  "It runs `omna ensure` before each chat.",
+                  "Other tools: set ANTHROPIC_BASE_URL or OPENAI_BASE_URL to the same address.")
     with _quiet_unless(details):
         _auto_wire_other_tools(a.port)
         _pair_chrome()
-    say("      other tools: export ANTHROPIC_BASE_URL / OPENAI_BASE_URL to the same address (SDKs).")
-    sys_door_wired = sys.platform == "darwin" and not a.no_system
-    if a.no_system:
-        print("omna: Claude Code is wired. Mac-wide setting skipped (--no-system).")
-    elif sys.platform == "darwin":
+    todo: list[str] = []
+    s = Screen(wrap=sys.stdout.isatty())
+    if on_mac:
         from .mac import setup as mac_setup
 
         _system_door_on()
         cert = config.ca_dir() / "mitmproxy-ca-cert.pem"
         cert_before = cert.read_bytes() if cert.exists() else None
         if not details:
-            print("omna: Omna needs your Mac password once, to set up your Mac "
-                  "(`omna init --details` shows exactly what it runs).")
+            _one_line("topic", "Omna needs your Mac password once, so it can check the messages going to AI.",
+                      "See exactly what it runs:  `omna init --details`")
         with _quiet_unless(details):
             res = mac_setup.apply(api_port=a.port)
         if res.get("sudo_rc", 0) != 0:
@@ -1746,44 +1787,40 @@ def _init(a) -> int:
                 # Row 37: set up before (an AI agent re-ran the install line): still on.
                 # Bug 3 (1.20): that is an update, not a failure. It ended with exit
                 # code 1 and told the person to open Terminal, with nothing left to do.
-                print("omna: the Mac password step did not run (it needs the Terminal app). "
-                      "Omna stays as it was set up before.")
+                _one_line("note", "The Mac password step did not run (it needs the Terminal app). Omna stays as it was set up before.")
                 return 0
-            print("omna: NOT finished — the Mac password step did not complete, so nothing is masked yet.")
-            print("      Open the Terminal app, run `omna init`, and type your Mac password when asked.")
+            _one_line("bad", "NOT finished: the Mac password step did not complete, so nothing is masked yet.",
+                      "Open the Terminal app, type `omna init`, and type your Mac password when asked.")
             return 1
-        say("      Mac: system proxy + certificate installed — every AI app on this Mac is masked, not just Claude Code.")
-        say("      Mac: a menu-bar icon now shows Omna's status — click it any time to see what's covered, pause, or export your proof report.")
-        say("      Mac: quit the icon any time and re-open \"Omna Plugin\" from Spotlight — turn on its Launch at Login to skip that step.")
-        if not details:
-            print("      ✓ Claude Code   ✓ Mac apps   ·  Chrome: quit and reopen it once")
-            print("      The O icon in the menu bar shows what Omna hides.")
-        print("      To remove Omna, type `omna uninstall` — not dragging the app to the Trash.")
+        s.ok("Omna is active. Everything you send to AI from this Mac is masked.",
+             "That covers AI apps, AI websites in your browsers, and coding tools.",
+             "The O icon in the menu bar shows what Omna hides.")
+        todo.append("Quit Chrome and reopen it.")
         if cert.exists() and cert.read_bytes() != cert_before and _open_claude_code():
             # Owner 2026-12-12: a Claude Code window open since before this
             # certificate trusts only the old one, and refuses Omna until restarted.
-            print("      Restart your open Claude Code windows (`claude --resume` keeps the chat): "
-                  "they don't know Omna's new certificate yet.")
+            todo.append("Restart your open Claude Code windows. (`claude --resume` keeps the chat)")
         vs = res.get("vscode")
         if vs is not None:
             skip = vs.get("skipped")
-            if vs.get("proxy") and not skip:
-                say("      Mac: VS Code wired too — Copilot Chat, Cline, and similar extensions are masked.")
-            elif skip:
-                print(f"      Mac: WARNING — VS Code was NOT fully wired ({skip}); its AI chat may not be masked.")
-    # Printed whether the Mac setup just ran or was intentionally skipped (--no-system
-    # or a non-Mac platform); Claude Code is wired either way, which is the sense in
-    # which Omna is "active" here.
-    if sys_door_wired:
-        print("Omna is active. Everything you send to an AI from this Mac is masked. `omna status` any time.")
+            if skip:
+                s.note(f"WARNING: VS Code was NOT fully connected ({skip}). Its AI chat may not be masked.")
+            elif vs.get("proxy") and details:
+                s.ok("VS Code is connected", "Copilot Chat, Cline and similar extensions are masked.")
     else:
         # No system-wide setup (Linux, or --no-system): only the wired coding tools are covered (B26).
-        print("Omna is active for Claude Code and the other coding tools it wired. `omna status` any time.")
+        s.ok("Omna is active for Claude Code and the other coding tools it found.",
+             *(["The Mac-wide part was skipped, because you asked for that (--no-system)."] if a.no_system else []))
+    if todo:
+        s.topic(f"{'Two things' if len(todo) == 2 else 'One thing'} to do once", *(f"{i}. {t}" for i, t in enumerate(todo, 1)))
+    s.gap()
+    s.commands([("omna status", "Is Omna on, and what is protected?"), ("omna uninstall", "Remove Omna. Dragging it to the Trash is not enough.")],
+               indent=2)
     from . import installping
 
     if installping.send_install():
-        print("      counted one install at omna.dev (a random id + version, nothing else). "
-              "Off: OMNA_NO_TELEMETRY=1.")
+        s.say("Omna counted one install at omna.dev: a random id and the version, nothing else. To turn that off: OMNA_NO_TELEMETRY=1")
+    s.show()
     return 0
 
 
@@ -1821,18 +1858,18 @@ def _leftovers() -> list[tuple[Path, str]]:
                (home / "Library" / "WebKit" / "dev.omna.plugin.app", "the menu bar's web storage")])
 
 
-def _remove_leftovers() -> list[str]:
-    """Delete Omna's leftovers outside ~/.omna. Returns one plain line per
-    folder deleted, or that could not be deleted."""
+def _remove_leftovers() -> list[tuple[bool, str]]:
+    """Delete Omna's leftovers outside ~/.omna. Returns (deleted?, one plain
+    sentence) per folder that was there."""
     lines = []
     for path, what in _leftovers():
         if not path.exists():
             continue
         try:
             shutil.rmtree(path)
-            lines.append(f"omna: Deleted {_tilde(path)} ({what}).")
+            lines.append((True, f"{what}: {_tilde(path)}"))
         except OSError as e:
-            lines.append(f"omna: WARNING — could not delete {_tilde(path)} ({what}): {e}. Remove it by hand.")
+            lines.append((False, f"Could not delete {_tilde(path)} ({what}): {e}. Remove it by hand."))
     return lines
 
 
@@ -1882,6 +1919,16 @@ def _remove_local_state() -> str | None:
 
 
 def cmd_uninstall(a) -> int:
+    mac = sys.platform == "darwin"
+    place = "Mac" if mac else "computer"
+    s = Screen()
+    s.topic(f"Removing Omna from this {place}.", *(["Your Mac will ask for your password once."] if mac else []))
+    s.show()
+    sys.stdout.flush()
+    s = Screen()
+    done: list[tuple[str, str]] = []            # (what, more), only what really happened
+    wrong: list[tuple[str, list[str]]] = []     # (what, what to do)
+    restart = _open_claude_code()
     # Both places `omna init` can have wired (it is run once per user, and
     # again with --project in a repo): un-wiring only the one named on this
     # command line left the other pointing at a proxy that is about to go.
@@ -1889,21 +1936,18 @@ def cmd_uninstall(a) -> int:
     project = claude_code.settings_file("project")
     if project not in paths and (a.project or project.exists() or project.with_name(project.name + ".omna-backup").exists()):
         paths.append(project)
-    for path in paths:
-        ch = claude_code.uninstall(path)
-        print(f"omna: removed {'env var ' if ch['env'] else ''}{'hook ' if ch['hook'] else ''}{'backup file ' if ch['backup'] else ''}from {path}" if any(ch.values()) else f"omna: nothing to remove in {path}")
+    touched = [_tilde(p) for p in paths if any(claude_code.uninstall(p).values())]
+    if touched:
+        done.append(("Claude Code settings put back", ", ".join(touched)))
     ach = aider.uninstall()
     if ach["openai_base"] or ach["anthropic_base"]:
-        print(f"omna: removed aider's Omna settings from {aider.conf_file()} / {aider.env_file()}")
-    cch = codex.uninstall(codex.settings_file())
-    if cch["base_url"]:
-        print(f"omna: removed Codex CLI's Omna setting from {codex.settings_file()}")
-    gone = extension_auth.unregister()
-    if gone:
-        print(f"omna: removed the Omna Chrome extension's link from {len(gone)} browser(s)")
-    xch = continue_dev.uninstall()
-    if xch["models_unwired"]:
-        print(f"omna: removed Continue's Omna setting from {', '.join(xch['models_unwired'])}")
+        done.append(("aider settings put back", ""))
+    if codex.uninstall(codex.settings_file())["base_url"]:
+        done.append(("Codex settings put back", ""))
+    if extension_auth.unregister():
+        done.append(("Link to Chrome removed", ""))
+    if continue_dev.uninstall()["models_unwired"]:
+        done.append(("Continue settings put back", ""))
     # Decision 17 (owner 2026-12-07): on one computer the record file is
     # deleted with Omna — no copy in the home folder any more. The Keychain
     # keeps the key and the last record's fingerprint, so a reinstall
@@ -1912,66 +1956,73 @@ def cmd_uninstall(a) -> int:
     from . import installping
 
     installping.send_uninstall()
-    rc = 0
     home = config.home()
     had_models = (home / "models").exists()
-    if sys.platform == "darwin":
+    home_error = None
+    if mac:
         from .mac import setup as mac_setup
 
-        res = mac_setup.revert()
-        print("      Mac: menu-bar app and Launch at Login removed.")
+        with _quiet_unless(a.details):
+            res = mac_setup.revert()
+        done.append(("Menu bar icon removed", ""))
         # Say "removed" only for what was read back as gone (#49): the admin
         # step can fail partway, and it used to be reported as done anyway.
         proxy_left, cert_left = res.get("proxy_left", []), res.get("cert_left", False)
-        if not proxy_left and not cert_left:
-            print("      Mac: system proxy + certificate removed.")
-        else:
-            rc = 1
-            from .mac import certs, netproxy
+        from .mac import certs, netproxy
 
-            for s in proxy_left:
-                print(f"      Mac: WARNING — network service \"{s}\" still has Omna's system proxy setting on. Remove it by hand:")
-                for line in netproxy.pac_off_commands([s]):
-                    print(f"        sudo {line}")
-            if cert_left:
-                print(f"      Mac: WARNING — \"{certs.CA_NAME}\" is still in the System keychain. Remove it by hand:")
-                print(f"        sudo {certs.delete_command()}")
+        if not proxy_left:
+            done.append(("Mac settings put back", "nothing goes through Omna any more"))
+        if not cert_left:
+            done.append(("Omna's certificate removed", ""))
+        for svc in proxy_left:
+            wrong.append((f"The network \"{svc}\" still has Omna's setting on",
+                          ["Take it off by hand:", *(f"    sudo {line}" for line in netproxy.pac_off_commands([svc]))]))
+        if cert_left:
+            wrong.append((f"\"{certs.CA_NAME}\" is still in the System keychain",
+                          ["Take it out by hand:", f"    sudo {certs.delete_command()}"]))
         if not res.get("home_removed", True):
-            rc = 1
-            print(f"      Mac: WARNING — could not delete {config.home()} ({res['home_error']}); "
-                  f"registry/receipts may still hold real values, remove it by hand.")
+            home_error = res["home_error"]
     else:
-        err = _remove_local_state()
-        if err:
-            rc = 1
-            print(f"omna: WARNING — could not delete {config.home()} ({err}); "
-                  f"registry/receipts may still hold real values, remove it by hand.")
+        home_error = _remove_local_state()
+    if home_error:
+        wrong.append((f"Could not delete {_tilde(home)} ({home_error})", ["It may still hold real values. Delete that folder by hand."]))
     # Owner item 48 (2026-12-09): say plainly what was deleted and what was kept.
     if not home.exists():
-        print(f"omna: Deleted {_tilde(home)} — Omna's settings, records, the list of hidden values"
-              + (" and the smart masking models." if had_models else "."))
-    for line in _remove_leftovers():
-        print(line)
-    print("omna: Kept: the proof key and the last record's fingerprint in the Keychain, so a reinstall "
-          "continues the same record chain. Reports you saved elsewhere are not touched.")
+        done.append(("Omna's data deleted", "records, lists, hidden values" + (", the smart masking models" if had_models else "")
+                     + f" ({_tilde(home)})"))
+    for ok, line in _remove_leftovers():
+        done.append(("Old files deleted", line)) if ok else wrong.append((line, []))
     # Last: the program itself (owner 2026-12-25: one command, and the last
-    # line names no second one).
-    place = "Mac" if sys.platform == "darwin" else "computer"
-    if rc:
-        # Kept on purpose: with the program gone, nothing could finish the job.
-        print("omna: Omna is NOT fully removed yet. Fix the lines above, then run `omna uninstall` again.")
-        return rc
-    state, detail = _remove_program()
+    # line names no second one). Kept when a step failed: with the program
+    # gone, nothing could finish the job.
+    state, detail = _remove_program() if not wrong else ("", "")
     if state == "removed":
-        print(f"omna: Omna is removed from this {place}.")
+        done.append(("The program removed", ""))
+    s.gap()
+    s.rows(done, width=31, indent=2, mark=f"{s.G}✓{s.R}")
+    for what, fix in wrong:
+        s.bad(f"WARNING: {what}")
+        for f in fix:                           # a command to copy is never cut in two
+            s.lines.append("      " + f) if f.startswith(" ") else s.under(f)
+    if wrong:
+        s.say("Omna is NOT fully removed yet. Fix the lines above, then run `omna uninstall` again.")
+        s.show()
+        return 1
+    if mac:
+        s.topic("What stays", "One key and the last record's fingerprint, in your Keychain. If you install Omna again, your records continue from there.",
+                "Reports you saved yourself.")
+    if restart:
+        s.topic("One thing to do once", "Restart your open Claude Code windows.", "(`claude --resume` keeps the chat)")
+    if state == "removed":
+        s.say("To come back any time:", f"`{COME_BACK}`")
+        s.topic(f"Omna is removed from this {place}.")
     elif state == "kept":
-        print(f"omna: Omna no longer masks anything on this {place}. This copy was not put here by the "
-              f"install line, so its files stay where they are: {detail}")
+        s.topic(f"Omna no longer masks anything on this {place}.",
+                f"This copy was not put here by the install line, so its files stay where they are: {detail}")
     else:
-        rc = 1
-        print(f"omna: WARNING — Omna no longer masks anything on this {place}, but its program could not be "
-              f"removed ({detail}).")
-    return rc
+        s.bad(f"WARNING: Omna no longer masks anything on this {place}, but its program could not be removed", f"{detail}.")
+    s.show()
+    return 1 if state == "failed" else 0
 
 
 def _remove_program() -> tuple[str, str]:
@@ -2009,11 +2060,14 @@ def _remove_program() -> tuple[str, str]:
 
 def cmd_tools(a) -> int:
     pol = Policy.load()
-    if not pol.tools:
-        print("omna: no tools configured")
-        return 0
-    for name, state in sorted(pol.tools.items()):
-        print(f"{name:<15} {state}")
+    s = Screen()
+    s.topic("Your coding tools")
+    for name in sorted({*KNOWN_TOOLS, *pol.tools}):
+        state = pol.tools.get(name)
+        s.rows([(name, {"on": "ON", "off": "OFF"}.get(str(state), str(state or "not set")))], width=14,
+               mark=f"{s.G}✓{s.R}" if state == "on" else f"{s.D}○{s.R}")
+    s.say("Turn one on:   `omna enable codex`", "Turn one off:  `omna disable codex`")
+    s.show()
     return 0
 
 
@@ -2027,48 +2081,47 @@ def _set_tool(a, state: str) -> int:
     if a.tool not in KNOWN_TOOLS and a.tool not in pol.tools:
         import difflib
         near = difflib.get_close_matches(a.tool, KNOWN_TOOLS, n=1, cutoff=0.5)
-        print(f"omna: {a.tool!r} is not a tool Omna knows."
-              + (f" Did you mean {near[0]!r}?" if near else "")
-              + f" Tools: {', '.join(KNOWN_TOOLS)}", file=sys.stderr)
-        return 2
+        return _oops(f"{a.tool!r} is not a tool Omna knows", *([f"Did you mean {near[0]!r}?"] if near else []),
+                     f"Tools: {', '.join(KNOWN_TOOLS)}")
     pol.tools[a.tool] = state
+    problem = None
     if a.tool == "claude-code":
         path = claude_code.settings_file("user")
         if state == "on":
             claude_code.init(path, a.port, system=sys.platform == "darwin" and bool(pol.doors.get("system")))
         else:
             claude_code.uninstall(path)
-    elif a.tool == "aider":
+    elif a.tool in ("aider", "codex"):
         if state == "off":
-            aider.uninstall()
-        elif shutil.which("aider"):
+            aider.uninstall() if a.tool == "aider" else codex.uninstall(codex.settings_file())
+        elif not shutil.which(a.tool):
+            _say("bad", f"{a.tool} was not found on {config.this_computer()}", "Install it first, then:", f"    `omna enable {a.tool}`")
+            return 1
+        elif a.tool == "aider":
             aider.init(a.port)
         else:
-            print("omna: aider not found on PATH — install it first, then `omna enable aider`")
-            return 1
-    elif a.tool == "codex":
-        path = codex.settings_file()
-        if state == "off":
-            codex.uninstall(path)
-        elif shutil.which("codex"):
+            path = codex.settings_file()
             ch = codex.init(path, a.port)
             xst = codex.status(path)
             if ch.get("problem") or not xst["routed"]:
-                print(f"omna: WARNING — Codex CLI is NOT protected: {ch.get('problem') or xst['problem']}")
-        else:
-            print("omna: codex not found on PATH — install it first, then `omna enable codex`")
-            return 1
+                problem = ch.get("problem") or xst["problem"]
     elif a.tool == "continue":
         if state == "off":
             continue_dev.uninstall()
         elif continue_dev.detected():
             continue_dev.init(a.port)
         else:
-            print(f"omna: no Continue config found at {continue_dev.config_file()} — "
-                  f"run Continue at least once (it creates this file itself), then `omna enable continue`")
+            _say("bad", "Continue was not set up on this computer yet",
+                 f"Its settings file is missing: {_tilde(Path(continue_dev.config_file()))}",
+                 "Open Continue once (it makes that file itself), then:", "    `omna enable continue`")
             return 1
-    _save_policy(pol, a)
-    print(f"omna: {a.tool} → {state}")
+    when = _save_policy(pol, a)
+    if problem:
+        _say("bad", "Codex is NOT protected", str(problem), when)
+    elif state == "on":
+        _say("ok", f"{a.tool} is ON", "Omna hides private details in what it sends.", when)
+    else:
+        _say("off", f"{a.tool} is OFF", "Omna took its own settings out of it.", when, "", f"Turn it back on:  `omna enable {a.tool}`")
     return 0
 
 
@@ -2082,20 +2135,25 @@ def cmd_disable(a) -> int:
 
 def cmd_apps(a) -> int:
     pol = Policy.load()
-    if not pol.apps:
-        print("omna: no apps configured (default action for every app is mask)")
-        return 0
-    for name, action in sorted(pol.apps.items()):
-        print(f"{name:<24} {action}")
+    s = Screen()
+    skips = sorted(n for n, action in pol.apps.items() if action == "bypass")
+    if skips:
+        s.ok("Omna checks every app, except these")
+        s.rows([(n, f"skips Omna.  Check it again:  `omna mask app \"{n}\"`") for n in skips])
+    else:
+        s.ok("Omna checks every app", "You have not let any app skip Omna.")
+    if pol.deep_apps:
+        s.topic("Also checked, although they ignore the Mac's settings", *pol.deep_apps)
+    s.say("Let an app skip Omna:  `omna bypass app \"NAME\"`")
+    s.show()
     return 0
 
 
 def cmd_bypass(a) -> int:
     pol = Policy.load()
     pol.set_app(a.name, "bypass")
-    _save_policy(pol, a)
-    print(f'omna: {a.name!r} → bypass (never masked; no record)')
-    return 0
+    return _say("note", f'"{a.name}" skips Omna now', "Its messages go to the AI as they are, and Omna writes no record of them.",
+                _save_policy(pol, a), "", f"Check it again:  `omna mask app \"{a.name}\"`")
 
 
 def cmd_capture(a) -> int:
@@ -2103,29 +2161,29 @@ def cmd_capture(a) -> int:
     if a.name not in pol.deep_apps:
         pol.deep_apps.append(a.name)
     pol.doors["deep"] = True
-    _save_policy(pol, a)
-    print(f'omna: {a.name!r} → captured even though it ignores the system proxy')
-    return 0
+    return _say("ok", f'Omna now checks "{a.name}" too', "Even though this app ignores the Mac's network settings.",
+                _save_policy(pol, a))
 
 
 def cmd_hosts(a) -> int:
     pol = Policy.load()
+    s = Screen()
     if a.action is None:
-        for h in pol.hosts:
-            print(h)
+        if not s.fancy:                 # one address per line, for scripts
+            print("\n".join(pol.hosts))
+            return 0
+        s.topic(f"The {len(pol.hosts)} AI addresses Omna checks", "Omna opens only these. Every other website is left alone.", "")
+        s.grid(list(pol.hosts), columns=2, indent=6)
+        s.say("Add one:       `omna hosts add HOST`", "Take one out:  `omna hosts remove HOST`")
+        s.show()
         return 0
     if not a.host:
-        print("omna: `omna hosts add|remove HOST` needs a HOST", file=sys.stderr)
-        return 1
+        return _oops("Which address?", f"For example:  `omna hosts {a.action} ai.example.com`", rc=1)
     if a.action == "add":
         pol.add_host(a.host)
-        _save_policy(pol, a)
-        print(f"omna: added {a.host}")
-    else:
-        pol.remove_host(a.host)
-        _save_policy(pol, a)
-        print(f"omna: removed {a.host}")
-    return 0
+        return _say("ok", f"Omna now checks {a.host}", _save_policy(pol, a))
+    pol.remove_host(a.host)
+    return _say("off", f"Omna no longer checks {a.host}", "Messages to it go out as they are.", _save_policy(pol, a))
 
 
 def cmd_enroll(a) -> int:
@@ -2133,21 +2191,19 @@ def cmd_enroll(a) -> int:
     if a.forget:
         pol.unenroll()
         pol.save()
-        print("omna: this machine is no longer tagged with an organisation or department.")
+        return _say("ok", "This computer has no company name on it any more", "Its reports are not grouped under a company or department.")
+    if a.org or a.dept:
+        pol.enroll(org=a.org or "", dept=a.dept or "")
+        pol.save()
+    s = Screen()
+    if not (pol.org or pol.dept):
+        s.off("This computer is not enrolled in a company", "A company can group its reports by department:",
+              "    `omna enroll --org \"Acme Inc\" --dept engineering`").show()
         return 0
-    if not a.org and not a.dept:
-        if pol.org or pol.dept:
-            print(f"organisation: {pol.org or '(none)'}")
-            print(f"department:   {pol.dept or '(none)'}")
-            print(f"device id:    {pol.device_id or '(none)'}")
-        else:
-            print("omna: this machine is not enrolled.")
-            print("  omna enroll --org \"Acme Inc\" --dept engineering")
-        return 0
-    pol.enroll(org=a.org or "", dept=a.dept or "")
-    pol.save()
-    print(f"omna: enrolled as {pol.org or '(no org)'} / {pol.dept or '(no department)'} (device {pol.device_id}).")
-    print("  Nothing is sent anywhere. `omna report --export FILE` writes a counts-only file you can hand in.")
+    s.ok("This computer is enrolled")
+    s.rows([("Company", pol.org or "(none)"), ("Department", pol.dept or "(none)"), ("Device", pol.device_id or "(none)")])
+    s.under("", "Nothing is sent anywhere. To make a file with counts only, for your company:",
+            "    `omna report --export report.json`", "Undo:  `omna enroll --forget`").show()
     return 0
 
 
@@ -2158,13 +2214,13 @@ def _open_page(a, page: str, name: str) -> int:
     import webbrowser
 
     if not _health(a.port):
-        print("omna: the proxy isn't running, so there's nothing to show yet.", file=sys.stderr)
-        print("  start it with `omna start -d`, then run this again.", file=sys.stderr)
-        return 1
+        return _oops(f"The {name} cannot open: Omna isn't running", "Turn it on:  `omna start -d`", "Then run this again.", rc=1)
     url = f"{config.base_url(a.port)}/omna/{page}#k={config.dashboard_token()}"
-    print(f"omna: opening the {name} on {config.base_url(a.port)}")
-    if not webbrowser.open(url):
-        print(f"  (couldn't open a browser — paste this in yourself: {url})")
+    if webbrowser.open(url):
+        return _say("ok", f"The {name} is opening in your browser", "The page is on this computer only. Nothing goes on the internet.")
+    s = Screen()
+    s.note("Omna could not open your browser", f"Copy this address into it, to see the {name}:")
+    s.link(url).show()
     return 0
 
 
@@ -2191,16 +2247,13 @@ def cmd_report(a) -> int:
             try:
                 shares.append(json.loads(Path(path).read_text()))
             except FileNotFoundError:
-                print(f"omna: no such file: {path}", file=sys.stderr)
-                return 1
+                return _oops(f"There is no such file: {path}", rc=1)
             except json.JSONDecodeError as e:
-                print(f"omna: {path} is not valid JSON ({e})", file=sys.stderr)
-                return 1
+                return _oops(f"{path} is not valid JSON", str(e), rc=1)
         try:
             merged = report.merge(shares)
         except ValueError as e:
-            print(f"omna: {e}", file=sys.stderr)
-            return 1
+            return _oops("These files cannot be added up", str(e), rc=1)
         print(report.to_json(merged) if a.json else report.render_merge_text(merged))
         return 0
 
@@ -2208,23 +2261,18 @@ def cmd_report(a) -> int:
     if getattr(a, "export", None):
         payload = report.share(d)
         if not payload["org"] and not payload["dept"]:
-            print(
-                "omna: this machine isn't enrolled, so the export has no organisation or department.\n"
-                "  Run `omna enroll --org \"Acme Inc\" --dept engineering` first if it should be grouped.",
-                file=sys.stderr,
-            )
+            s = Screen(sys.stderr)
+            s.note("This computer isn't enrolled, so the file has no company or department in it", "To add them, run this first:",
+                   "    `omna enroll --org \"Acme Inc\" --dept engineering`").show()
         Path(a.export).write_text(report.to_json(payload) + "\n")
-        print(f"omna: counts-only export written to {a.export}")
-        return 0
+        return _say("ok", "The counts are saved", a.export, "It holds counts only: no messages, no real values.")
     if a.json:
         print(report.to_json(d))
         return 0
     if a.html:
-        page = report.render_html(d)
         with open(a.html, "w", encoding="utf-8") as f:
-            f.write(page)
-        print(f"omna: report written to {a.html}")
-        return 0
+            f.write(report.render_html(d))
+        return _say("ok", "Your report is saved", a.html, "Open it in your browser. It holds counts only, never a real value.")
     print(report.render_text(d))
     return 0
 
@@ -2241,40 +2289,31 @@ def cmd_crash(a) -> int:
         crashlog.remember_choice(bool(a.always))
         if a.always:
             n = crashsend.send_pending()
-            print(f"omna: crash reports will be sent automatically."
-                  + (f" Sent {n} pending." if n else ""))
-        else:
-            print("omna: crash reports will never be sent. They stay in "
-                  f"{crashlog.path()} for you to read.")
-        return 0
-
+            return _say("ok", "Crash reports are sent to Omna from now on", *([f"{_count(n, 'report')} sent just now."] if n else []),
+                        "They are masked first: never your messages, never a real value.", "Stop it:  `omna crash --never`")
+        return _say("ok", "Crash reports will never be sent", f"They stay on this computer, for you to read: {_tilde(crashlog.path())}",
+                    "Change it:  `omna crash --always`")
     if a.clear:
         crashlog.clear()
-        print("omna: crash log cleared.")
-        return 0
-
+        return _say("ok", "The crash list is empty now")
     rows = crashlog.tail(200)
     if not rows:
-        print("omna: no crashes recorded. Nothing has been sent anywhere.")
-        return 0
+        return _say("ok", "No crashes", "Omna has recorded none on this computer. Nothing has been sent anywhere.")
 
     if a.show or a.issue:
         n = a.show or len(rows)
         if not 1 <= n <= len(rows):
-            print(f"omna: there are {len(rows)} crashes; pick 1..{len(rows)}", file=sys.stderr)
-            return 1
+            return _oops(f"There is no crash number {n}", f"Pick a number from 1 to {len(rows)}.", rc=1)
         row = rows[n - 1]
         if a.issue:
             url = crashlog.issue_url(row)
-            print("omna: this opens a GitHub issue pre-filled with the report below.")
-            print("      It is already masked, and it is exactly what you see here — nothing")
-            print("      is collected again at send time. Close the tab to send nothing.\n")
+            _say("topic", "A page on GitHub opens with this report filled in", "It is already masked, and it is exactly what you see here.",
+                 "Close the page to send nothing.")
             _print_crash(row)
             if sys.platform == "darwin":
                 subprocess.run(["open", url], check=False)
-                print("\nomna: opened your browser. Review it before you submit.")
             else:
-                print(f"\n{url}")
+                Screen().link(url).show()
             return 0
         _print_crash(row)
         return 0
@@ -2282,43 +2321,36 @@ def cmd_crash(a) -> int:
     if a.send:
         pending = crashlog.unsent()
         if not pending:
-            print("omna: nothing pending — everything here has already been sent.")
-            return 0
+            return _say("ok", "Nothing is waiting", "Every report here has already been sent.")
         n = crashsend.send_now(pending)
         if n:
-            print(f"omna: sent {n} report(s). Your local copy is unchanged — `omna crash` still shows them.")
-            return 0
-        print("omna: could not reach omna.dev; nothing was sent. It stays pending and will retry.",
-              file=sys.stderr)
-        return 1
+            return _say("ok", f"{_count(n, 'report')} sent. Thank you.", "Your own copy is unchanged:  `omna crash`")
+        return _oops("Omna could not reach omna.dev", "Nothing was sent. It will try again later.", rc=1)
 
-    print(f"{'#':>3}  {'when':<20} {'where':<12} {'sent':<5} what")
+    s = Screen()
+    s.topic(f"{_count(len(rows), 'crash').replace('crashs', 'crashes')} recorded on this computer")
+    s.gap()
+    s.lines.append(f"  {s.D}{'No.':<5}{'When':<18}{'Sent':<6}What{s.R}")
     for i, r in enumerate(rows, 1):
-        ts = str(r.get("ts", ""))[:19].replace("T", " ")
-        sent = "yes" if r.get("sent") else "no"
-        print(f"{i:>3}  {ts:<20} {str(r.get('where',''))[:12]:<12} {sent:<5} {r.get('error','')}")
-
-    pol = Policy.load()
-    setting = {"on": "sent automatically", "off": "never sent",
-               "unset": "not sent — you have not been asked yet"}[pol.crash_reports]
-    print(f"\nStored in {crashlog.path()}, masked by Omna's own engine before it was written.")
-    print(f"Right now these are: {setting}.")
-    print("  omna crash --show N   read one in full")
-    print("  omna crash --send     send the pending ones now")
-    print("  omna crash --always / --never   change the answer")
-    print("  omna crash --issue    open a pre-filled GitHub issue instead")
+        s.columns([f"{i:<5}", f"{_when(r.get('ts', '')):<18}", f"{'yes' if r.get('sent') else 'no':<6}"],
+                  f"{r.get('error', '')}  ({r.get('where', '')})")
+    s.say({"on": "They are sent automatically.", "off": "They are never sent.",
+           "unset": "They were not sent: you have not been asked yet."}[Policy.load().crash_reports]
+          + " Omna masked them before saving.")
+    s.commands([("omna crash --show 1", "Read one in full"), ("omna crash --send", "Send the waiting ones now"),
+                ("omna crash --always", "Send them automatically from now on"), ("omna crash --never", "Never send them"),
+                ("omna crash --issue", "Report one on GitHub yourself")], indent=2)
+    s.show()
     return 0
 
 
 def _print_crash(r: dict) -> None:
-    print(f"when:     {r.get('ts')}")
-    print(f"where:    {r.get('where')}")
-    print(f"error:    {r.get('error')}")
-    print(f"message:  {r.get('message')}")
-    print(f"versions: plugin {r.get('plugin')} · engine {r.get('engine')} · Python {r.get('python')} · {r.get('os')}")
-    print("trace:")
-    for f in r.get("traceback", []):
-        print(f"    {f.get('file')}:{f.get('line')} in {f.get('fn')}")
+    s = Screen()
+    s.topic("The crash")
+    s.rows([("When", r.get("ts")), ("Where", r.get("where")), ("Error", r.get("error")), ("Message", r.get("message")),
+            ("Versions", f"Omna {r.get('plugin')}, engine {r.get('engine')}, Python {r.get('python')}, {r.get('os')}")])
+    s.topic("Where in the code", *(f"{f.get('file')}:{f.get('line')} in {f.get('fn')}" for f in r.get("traceback", [])))
+    s.show()
 
 
 def cmd_verify_model(a) -> int:
@@ -2332,9 +2364,7 @@ def cmd_verify_model(a) -> int:
     import omna_pii_mask
 
     if not hasattr(omna_pii_mask, "verify_model"):
-        print("omna: this engine build has no model verification "
-              f"(engine {omna_pii_mask.version()}). Upgrade the engine wheel to use it.", file=sys.stderr)
-        return 1
+        return _oops("This masking engine cannot check its models", f"Engine {omna_pii_mask.version()} is too old. Update Omna.", rc=1)
     try:
         from . import smart as smart_models
 
@@ -2343,19 +2373,21 @@ def cmd_verify_model(a) -> int:
         rows = [{**r, "model": "openai-privacy-filter"} for r in omna_pii_mask.verify_model()]
     missing = [r for r in rows if r["detail"] == "not downloaded"]
     bad = [r for r in rows if not r["ok"] and r not in missing]
-    for r in rows:
-        mark = "ok  " if r["ok"] else "FAIL"
-        print(f"{mark}  {r['model']:<15} {r['file']:<24} {r['detail']}")
+    s = Screen()
     if len(missing) == len(rows):
-        print("\nomna: the smart models aren't downloaded yet — nothing to verify. They arrive on the first\n"
-              "      `--smart` run, and every file is checked against its pinned hash as it streams in.")
-        return 0
-    if bad:
-        print(f"\nomna: {len(bad)} file(s) FAILED. That means a model on this machine is not the one\n"
-              "      Omna was built against. Delete the model cache and let it download again.")
-        return 1
-    print("\nomna: every model file matches the hash this engine was built against.")
-    return 0
+        s.off("The smart masking models are not downloaded yet", "There is nothing to check. They download when you turn smart masking on:",
+              "    `omna smart on`", "Omna checks every file while it downloads.")
+    elif bad:
+        s.bad(f"{_count(len(bad), 'model file')} FAILED the check",
+              "A model on this computer is not the one Omna was built with. Delete it and let Omna download it again.")
+    else:
+        s.ok("The smart masking models are the right ones", "Every downloaded file is exactly the one Omna was built with.")
+    if len(missing) != len(rows):
+        for r in rows:
+            s.rows([(r["file"], f"{r['model']}: {'right' if r['ok'] else r['detail']}")], width=26,
+                   mark=f"{s.G}✓{s.R}" if r["ok"] else f"{s.D}○{s.R}" if r in missing else f"{s.X}✗{s.R}")
+    s.show()
+    return 1 if bad else 0
 
 
 def cmd_tls(a) -> int:
@@ -2368,73 +2400,58 @@ def cmd_tls(a) -> int:
     from . import upstream_tls
 
     pol = Policy.load()
-
-    if a.action == "strict" or a.action == "default":
-        pol.tls_strict = (a.action == "strict")
-        _save_policy(pol, a)
+    host = (a.host or "").lower()
+    if a.action in ("pin", "unpin") and not host:
+        return _oops("Which address?", f"For example:  `omna tls {a.action} api.anthropic.com`", rc=1)
+    if a.action in ("strict", "default"):
+        pol.tls_strict = a.action == "strict"
+        when = _save_policy(pol, a)
         if pol.tls_strict:
-            print("omna: providers are now verified against the certifi bundle, not this\n"
-                  "      machine's trust store — so the certificate `omna init` installed for\n"
-                  "      the inbound side cannot vouch for a provider on the outbound side.")
-        else:
-            print("omna: back to the default — providers are verified against this machine's trust store.")
-        return 0
-
+            return _say("ok", "Strict check is ON", "Omna trusts only the public list of certificates that comes with it, "
+                        "not the ones added to this computer.", when, "", "Undo:  `omna tls default`")
+        return _say("ok", "The normal check is on", "Omna trusts the certificates this computer trusts.", when)
     if a.action == "pin":
-        if not a.host:
-            print("omna: which host? e.g. `omna tls pin api.anthropic.com`", file=sys.stderr)
-            return 1
-        host = a.host.lower()
         try:
             pins = upstream_tls.fetch_pins(host)
         except OSError as e:
-            print(f"omna: could not reach {host}: {e}", file=sys.stderr)
-            return 1
+            return _oops(f"Omna could not reach {host}", str(e), rc=1)
         if not pins:
-            print(f"omna: {host} presented no certificate to pin", file=sys.stderr)
-            return 1
-        print(f"omna: {host} is currently presenting these public keys, leaf first:")
+            return _oops(f"{host} showed no certificate", rc=1)
+        s = Screen()
+        s.topic(f"The keys {host} shows right now")
         for i, pin in enumerate(pins):
-            print(f"  [{i}] {pin}" + ("   <- leaf (rotates most often)" if i == 0 else
-                                      "   <- intermediate (safer to pin)"))
-        if not a.save:
-            print("\nNothing was saved. Add `--save` to pin, and read this first:")
-            print("  Pinning means Omna REFUSES to send if the certificate stops matching.")
-            print("  Providers rotate certificates. When they do, you must run this again")
-            print("  or Omna will stop working against that host. Pin the intermediate if")
-            print("  you can — it survives leaf rotation.")
-            return 0
-        pol.tls_pins[host] = pins
-        _save_policy(pol, a)
-        print(f"\nomna: pinned {len(pins)} key(s) for {host}. Remove with `omna tls unpin {host}`.")
+            s.under(pin, "    " + ("changes often" if i == 0 else "changes rarely, safer to lock"))
+        if a.save:
+            pol.tls_pins[host] = pins
+            s.ok(f"Locked {_count(len(pins), 'key')} for {host}", _save_policy(pol, a), f"Undo:  `omna tls unpin {host}`")
+        else:
+            s.note("Nothing was saved. Read this first:",
+                   "With a lock, Omna REFUSES to send when the certificate changes, and AI companies do change them. "
+                   "You would then have to run this again.", "", f"Lock it:  `omna tls pin {host} --save`")
+        s.show()
         return 0
-
     if a.action == "unpin":
-        if not a.host:
-            print("omna: which host?", file=sys.stderr)
-            return 1
-        if pol.tls_pins.pop(a.host.lower(), None) is None:
-            print(f"omna: {a.host} was not pinned")
-            return 0
-        _save_policy(pol, a)
-        print(f"omna: unpinned {a.host}")
-        return 0
+        if pol.tls_pins.pop(host, None) is None:
+            return _say("off", f"{host} was not locked", "Nothing changed.")
+        return _say("ok", f"{host} is not locked any more", _save_policy(pol, a))
 
-    # no action: show the state
-    mode = "strict (certifi bundle)" if pol.tls_strict else "this machine's trust store (default)"
-    print(f"outbound verification: {mode}")
-    if pol.tls_pins:
-        print("pinned hosts:")
-        for host, pins in sorted(pol.tls_pins.items()):
-            print(f"  {host}: {len(pins)} key(s)")
-        print("\nA pinned host stops working if its certificate rotates. Re-run")
-        print("`omna tls pin <host> --save` when that happens.")
+    s = Screen()
+    s.topic("How Omna makes sure it talks to the real AI company")
+    if pol.tls_strict:
+        s.ok("Strict check is ON", "Omna trusts only the public list of certificates that comes with it.")
     else:
-        print("pinned hosts: none  (pinning is off by default: a pin nobody keeps up to date breaks your AI tool when the provider changes its certificate)")
-    print("\n  omna tls strict          verify providers against certifi, not your trust store")
-    print("  omna tls default         back to your machine's trust store")
-    print("  omna tls pin HOST        show the live keys for HOST (add --save to pin them)")
-    print("  omna tls unpin HOST      remove a pin")
+        s.ok("The normal check is on", "Omna trusts the certificates this computer trusts.")
+    if pol.tls_pins:
+        s.ok("Locked addresses")
+        s.rows([(h, _count(len(p), "key")) for h, p in sorted(pol.tls_pins.items())])
+        s.under("If one stops working, its certificate changed. Lock it again:", "    `omna tls pin HOST --save`")
+    else:
+        s.off("No address is locked to one key  (normal)", "A lock breaks your AI tool when the company changes its certificate.")
+    s.gap()
+    s.commands([("omna tls strict", "Trust only the public list"), ("omna tls default", "Trust what this computer trusts"),
+                ("omna tls pin HOST", "Show the keys of an address (add --save to lock)"),
+                ("omna tls unpin HOST", "Take a lock off")], indent=2)
+    s.show()
     return 0
 
 
@@ -2452,7 +2469,13 @@ def cmd_version(a) -> int:
     from .engine import engine_version
     from .proxy import __version__
 
-    print(f"omna-plugin {__version__} (engine {engine_version()})")
+    s = Screen()
+    if not s.fancy:                         # scripts read this one line
+        print(f"omna-plugin {__version__} (engine {engine_version()})")
+        return 0
+    s.topic(f"Omna {__version__}", f"masking engine {engine_version()}")
+    _status_new(s)
+    s.show()
     return 0
 
 
@@ -2480,6 +2503,36 @@ class _Parser(argparse.ArgumentParser):
         super().__init__(*args, **{**kw, "add_help": False})
         self.add_argument("-h", "--help", action="help", help=argparse.SUPPRESS)
 
+    def format_help(self) -> str:
+        """`omna help status`: what it does, then its options, one per line."""
+        s = Screen()
+        rows = []
+        usage = [self.prog]
+        for x in self._actions:
+            if x.help == argparse.SUPPRESS:
+                continue
+            name = "|".join(map(str, x.choices)) if x.choices else x.metavar if isinstance(x.metavar, str) else x.dest.upper()
+            if x.option_strings:
+                word = max(x.option_strings, key=len) + ("" if x.nargs == 0 else f" {name}")
+                rows.append((f"`{word}`", x.help or _PLAIN_OPTIONS.get(x.dest, "")))
+            else:
+                usage.append(name if x.nargs is None else f"[{name}]")
+                if x.help:
+                    rows.append((name, x.help))
+        s.topic(self.prog, *([self.description] if self.description else []))
+        s.under("", "Type:  `" + " ".join(usage) + "`")
+        if rows:
+            s.topic("You can add")
+            s.rows(rows, width=24)
+        return s.text() + "\n"
+
+    def error(self, message: str):
+        """A wrong option or a missing word: what is wrong and where to look."""
+        name = self.prog.removeprefix("omna").strip()
+        _oops("Omna did not understand that", message[:1].upper() + message[1:] + ".",
+              f"How to use it:  `omna help{' ' + name if name else ''}`")
+        raise SystemExit(2)
+
 
 def build_parser() -> argparse.ArgumentParser:
     p = _Parser(prog="omna", description="Omna — mask secrets and PII before a prompt leaves your machine.")
@@ -2488,114 +2541,114 @@ def build_parser() -> argparse.ArgumentParser:
     def add_port(sp):
         sp.add_argument("--port", type=int, default=config.DEFAULT_PORT)
 
-    s = sub.add_parser("start", help="run the masking proxy"); add_port(s)
-    s.add_argument("-d", "--daemon", action="store_true", help="run in the background")
-    s.add_argument("--smart", action="store_true", help="also run the on-device smart models (L3), chosen automatically; catches names written in sentences")
-    s.add_argument("--no-restore-secrets", action="store_true", help="redact secrets for good (engine default) instead of numbered tokens restored locally; breaks edits to lines that contain a key. Saved: stays on after a restart")
-    s.add_argument("--restore-secrets", action="store_true", help="undo --no-restore-secrets (saved)")
+    s = sub.add_parser("start", help="Turn Omna on (with -d, in the background)"); add_port(s)
+    s.add_argument("-d", "--daemon", action="store_true", help="in the background, so you can close the window")
+    s.add_argument("--smart", action="store_true", help="with smart masking on")
+    s.add_argument("--no-restore-secrets", action="store_true", help="never put secrets back, not even in the answers you read. An agent can then not edit a line that holds a key. Saved")
+    s.add_argument("--restore-secrets", action="store_true", help="undo that. Saved")
     s.set_defaults(fn=cmd_start)
-    s = sub.add_parser("stop", help="stop the background proxy"); add_port(s); s.set_defaults(fn=cmd_stop)
-    s = sub.add_parser("restart-worker", help="internal: finishes a restart even if the command that asked for it is killed"); add_port(s)
+    s = sub.add_parser("stop", help="Turn Omna off"); add_port(s); s.set_defaults(fn=cmd_stop)
+    s = sub.add_parser("restart-worker", help="Finishes a restart"); add_port(s)
     s.add_argument("--smart", action="store_true"); s.add_argument("--no-restore-secrets", action="store_true")
     s.set_defaults(fn=cmd_restart_worker)
-    s = sub.add_parser("ensure", help="start the background proxy if needed"); add_port(s)
+    s = sub.add_parser("ensure", help="Starts Omna before a Claude Code chat"); add_port(s)
     s.add_argument("--smart", action="store_true"); s.set_defaults(fn=cmd_ensure)
-    s = sub.add_parser("status", help="is Omna protecting me? (--details: the full screen)"); add_port(s)
-    s.add_argument("--details", action="store_true", help="the full technical screen")
+    s = sub.add_parser("status", help="Is Omna on, and what is protected?"); add_port(s)
+    s.add_argument("--details", action="store_true", help="everything, for when something is wrong")
     s.set_defaults(fn=cmd_status)
-    s = sub.add_parser("log", help="show local receipts")
+    s = sub.add_parser("log", help="The latest records")
     s.add_argument("-n", type=int, default=None,
-                   help="show the last N receipts (default: 20, or every receipt in the --since/--until window)")
-    s.add_argument("--since", type=_log_date, metavar="YYYY-MM-DD",
-                   help="only receipts on or after this local date")
-    s.add_argument("--until", type=_log_date, metavar="YYYY-MM-DD",
-                   help="only receipts on or before this local date")
+                   help="how many records (normally 20, or all of them with a date)")
+    s.add_argument("--since", type=_log_date, metavar="DATE",
+                   help="from this day on")
+    s.add_argument("--until", type=_log_date, metavar="DATE",
+                   help="up to this day")
     s.add_argument("--verify", action="store_true",
-                   help="check the hash chain; with --json, list every bad receipt")
+                   help="check that no record was changed")
     s.add_argument("--json", action="store_true",
-                   help="print receipts as JSON lines, or with --verify one JSON summary")
+                   help="for a program to read")
     s.set_defaults(fn=cmd_log)
-    s = sub.add_parser("mask", help="mask a piece of text, or `mask app NAME` to set an app's action to mask")
+    s = sub.add_parser("mask", help="Try it: shows a text the way an AI would see it")
     s.add_argument("text", nargs="*"); s.add_argument("--smart", action="store_true"); s.add_argument("--counts", action="store_true")
-    s.add_argument("--explain", action="store_true", help="say what was caught, and why a value was left alone")
-    s.add_argument("--realistic", action="store_true", help="show the realistic style instead of numbered tokens")
+    s.add_argument("--explain", action="store_true", help="also say what was hidden, and why something was not")
+    s.add_argument("--realistic", action="store_true", help="with realistic made-up values")
     add_port(s)
     s.set_defaults(fn=cmd_mask)
-    s = sub.add_parser("style", help="how a masked value is written: a numbered token (default) or a realistic fake value")
+    s = sub.add_parser("style", help="What the AI sees instead: a number or a made-up value")
     s.add_argument("value", nargs="?", choices=list(STYLES),
-                   help="tokens (default, every door) or realistic (browser only)")
+                   help="tokens = numbered (normal), realistic = made-up")
     add_port(s); s.set_defaults(fn=cmd_style)
-    s = sub.add_parser("smart", help="smart masking on/off (catches names and addresses written in sentences)")
+    s = sub.add_parser("smart", help="Smart masking on or off (for work about people)")
     s.add_argument("state", nargs="?", choices=["on", "off"]); add_port(s); s.set_defaults(fn=cmd_smart)
-    s = sub.add_parser("privacy-filter", help="the OpenAI privacy-filter model on/off (off by default: faster, less memory)")
+    s = sub.add_parser("privacy-filter", help="The second smart masking model on or off")
     s.add_argument("state", nargs="?", choices=["on", "off"]); add_port(s); s.set_defaults(fn=cmd_privacy_filter)
-    s = sub.add_parser("tool-calls", help="what goes back into an agent's commands and files: secrets (off by default), personal data (on)")
+    s = sub.add_parser("tool-calls", help="Your real values in an AI agent's commands and files")
     s.add_argument("kind", nargs="?", choices=["secrets", "personal"]); s.add_argument("state", nargs="?", choices=["on", "off"])
     s.set_defaults(fn=cmd_tool_calls)
-    s = sub.add_parser("categories", help="what Omna masks; `categories off PHONE` lets a category through (never secrets)")
+    s = sub.add_parser("categories", help="The kinds of details Omna hides; turn one off or on")
     s.add_argument("action", nargs="?", choices=["on", "off"]); s.add_argument("names", nargs="*"); add_port(s)
     s.set_defaults(fn=cmd_categories)
-    s = sub.add_parser("allow", help="Never hide: leave this word or value visible from now on"); s.add_argument("value"); s.set_defaults(fn=cmd_allow)
-    s = sub.add_parser("mask-always", help="Always mask: hide this word or value every time (a client, a project name)")
-    s.add_argument("value"); s.add_argument("--label", default="CLIENT", help="the stand-in name, e.g. CLIENT -> [CLIENT_1]")
+    s = sub.add_parser("allow", help="Never hide: leave this word or value visible"); s.add_argument("value"); s.set_defaults(fn=cmd_allow)
+    s = sub.add_parser("mask-always", help="Always mask: hide this word or value every time")
+    s.add_argument("value"); s.add_argument("--label", default="CLIENT", help="what the AI sees instead, like CLIENT")
     s.set_defaults(fn=cmd_mask_always)
-    s = sub.add_parser("forget", help="wipe the token registry"); s.set_defaults(fn=cmd_forget)
-    s = sub.add_parser("init", help="wire Claude Code (and, on a Mac, the system proxy + certificate)"); add_port(s)
-    s.add_argument("--project", action="store_true", help="write ./.claude/settings.json instead of ~/.claude/settings.json")
-    s.add_argument("--no-system", dest="no_system", action="store_true", help="skip the Mac system-wide proxy + certificate; Claude Code only")
-    s.add_argument("--details", action="store_true", help="print every step, including the administrator commands")
+    s = sub.add_parser("forget", help="Forget every value hidden so far"); s.set_defaults(fn=cmd_forget)
+    s = sub.add_parser("init", help="Set up Omna, or repair the setup"); add_port(s)
+    s.add_argument("--project", action="store_true", help="Claude Code in this folder only")
+    s.add_argument("--no-system", dest="no_system", action="store_true", help="coding tools only, not the whole Mac")
+    s.add_argument("--details", action="store_true", help="show every step and every command it runs")
     s.set_defaults(fn=cmd_init)
-    s = sub.add_parser("uninstall", help="remove Omna and delete its data on this Mac (keeps the Keychain proof key)",
-                       description="Remove Omna from this Mac. Undoes its settings (Claude Code, the Mac's proxy and "
-                       "certificate) and deletes Omna's data on this Mac: ~/.omna, the smart masking models and "
-                       "old leftovers. Keeps the Keychain proof key, so a reinstall continues the same record chain. "
-                       "Reports you saved elsewhere are not touched.")
+    s = sub.add_parser("uninstall", help="Remove Omna and its data",
+                       description="Puts the settings of this computer and of Claude Code back, and deletes Omna's data "
+                       "(~/.omna) and the program. One key stays in your Keychain, so your records continue if you install "
+                       "Omna again. Reports you saved yourself stay too.")
+    s.add_argument("--details", action="store_true", help="show every command it runs")
     s.add_argument("--project", action="store_true"); s.set_defaults(fn=cmd_uninstall)
-    s = sub.add_parser("menubar", help="the menu bar icon: on/off, today's counts, pause, settings, Export Proof Report"); add_port(s); s.set_defaults(fn=cmd_menubar)
-    s = sub.add_parser("report", help="weekly summary from the receipts (text, --json, --html FILE, --export FILE, --merge FILES)")
+    s = sub.add_parser("menubar", help="Show the O icon in the menu bar"); add_port(s); s.set_defaults(fn=cmd_menubar)
+    s = sub.add_parser("report", help="Your proof report: what was hidden")
     s.add_argument("--days", type=int, default=7); s.add_argument("--json", action="store_true"); s.add_argument("--html", metavar="FILE")
-    s.add_argument("--export", metavar="FILE", help="write a counts-only file safe to hand to a company admin")
-    s.add_argument("--merge", nargs="+", metavar="FILE", help="add up exported files into a company + per-department view")
+    s.add_argument("--export", metavar="FILE", help="save the counts only, to give to your company")
+    s.add_argument("--merge", nargs="+", metavar="FILE", help="add up such files from many computers")
     s.set_defaults(fn=cmd_report)
-    s = sub.add_parser("dashboard", help="open the live dashboard in your browser")
+    s = sub.add_parser("dashboard", help="Today, live")
     add_port(s); s.set_defaults(fn=cmd_dashboard)
-    s = sub.add_parser("mappings", help="open the mappings review screen in your browser")
+    s = sub.add_parser("mappings", help="Every hidden value and its stand-in")
     add_port(s); s.set_defaults(fn=cmd_mappings)
-    s = sub.add_parser("receipts", help="open the Receipts page in your browser: one line per message you sent")
+    s = sub.add_parser("receipts", help="One line for every message you sent")
     add_port(s); s.set_defaults(fn=cmd_receipts)
-    s = sub.add_parser("enroll", help="tag this machine with an organisation/department for company reports")
-    s.add_argument("--org", default="", help="organisation name")
-    s.add_argument("--dept", default="", help="department name")
-    s.add_argument("--forget", action="store_true", help="remove the tags and the device id")
+    s = sub.add_parser("enroll", help="Put a company name on this computer's reports")
+    s.add_argument("--org", default="", help="the company")
+    s.add_argument("--dept", default="", help="the department")
+    s.add_argument("--forget", action="store_true", help="take them off again")
     s.set_defaults(fn=cmd_enroll)
-    s = sub.add_parser("tools", help="show tool policy (on/off)"); s.set_defaults(fn=cmd_tools)
-    s = sub.add_parser("enable", help="turn a tool on (claude-code, aider, codex also wire it)"); s.add_argument("tool"); add_port(s); s.set_defaults(fn=cmd_enable)
-    s = sub.add_parser("disable", help="turn a tool off (claude-code, aider, codex also unwire it)"); s.add_argument("tool"); add_port(s); s.set_defaults(fn=cmd_disable)
-    s = sub.add_parser("apps", help="show app policy (mask/bypass)"); s.set_defaults(fn=cmd_apps)
-    s = sub.add_parser("bypass", help="`bypass app NAME` — never mask this app's traffic"); add_port(s)
+    s = sub.add_parser("tools", help="Your coding tools, on or off"); s.set_defaults(fn=cmd_tools)
+    s = sub.add_parser("enable", help="Turn a coding tool on"); s.add_argument("tool"); add_port(s); s.set_defaults(fn=cmd_enable)
+    s = sub.add_parser("disable", help="Turn a coding tool off"); s.add_argument("tool"); add_port(s); s.set_defaults(fn=cmd_disable)
+    s = sub.add_parser("apps", help="Which apps skip Omna"); s.set_defaults(fn=cmd_apps)
+    s = sub.add_parser("bypass", help="Let an app skip Omna"); add_port(s)
     s.add_argument("kind", choices=["app"]); s.add_argument("name"); s.set_defaults(fn=cmd_bypass)
-    s = sub.add_parser("capture", help="`capture app NAME` — also check an app that ignores the system proxy"); add_port(s)
+    s = sub.add_parser("capture", help="Also check an app that goes around Omna"); add_port(s)
     s.add_argument("kind", choices=["app"]); s.add_argument("name"); s.set_defaults(fn=cmd_capture)
-    s = sub.add_parser("hosts", help="show, or add/remove, the hostnames counted as AI"); add_port(s)
+    s = sub.add_parser("hosts", help="The AI websites Omna checks; add or take out one"); add_port(s)
     s.add_argument("action", nargs="?", choices=["add", "remove"]); s.add_argument("host", nargs="?")
     s.set_defaults(fn=cmd_hosts)
-    s = sub.add_parser("crash", help="what broke on this machine (kept locally; sent only if you said yes)")
-    s.add_argument("--show", type=int, metavar="N", help="print crash N in full")
-    s.add_argument("--send", action="store_true", help="send the pending reports now")
-    s.add_argument("--issue", action="store_true", help="open a GitHub issue pre-filled with the report instead")
-    s.add_argument("--always", action="store_true", help="send crash reports automatically from now on")
-    s.add_argument("--never", action="store_true", help="never send crash reports (they stay on this machine)")
-    s.add_argument("--clear", action="store_true", help="delete the local crash log")
+    s = sub.add_parser("crash", help="Omna's own crashes, kept on this computer")
+    s.add_argument("--show", type=int, metavar="N", help="read crash number N in full")
+    s.add_argument("--send", action="store_true", help="send the waiting ones now")
+    s.add_argument("--issue", action="store_true", help="report it on GitHub yourself")
+    s.add_argument("--always", action="store_true", help="send them automatically from now on")
+    s.add_argument("--never", action="store_true", help="never send them")
+    s.add_argument("--clear", action="store_true", help="empty the list")
     s.set_defaults(fn=cmd_crash)
-    s = sub.add_parser("verify-model", help="re-hash the on-device model and check it against its pinned hash")
+    s = sub.add_parser("verify-model", help="Check that the smart masking models are the real ones")
     s.set_defaults(fn=cmd_verify_model)
-    s = sub.add_parser("tls", help="how Omna verifies the AI provider on the way out")
+    s = sub.add_parser("tls", help="How Omna checks it talks to the real AI company")
     s.add_argument("action", nargs="?", choices=["strict", "default", "pin", "unpin"])
     s.add_argument("host", nargs="?")
-    s.add_argument("--save", action="store_true", help="actually store the pins that `pin` shows")
+    s.add_argument("--save", action="store_true", help="with pin: really lock it")
     add_port(s); s.set_defaults(fn=cmd_tls)
-    s = sub.add_parser("version", help="the installed version"); s.set_defaults(fn=cmd_version)
-    s = sub.add_parser("welcome", help="the welcome screen you saw after installing")
+    s = sub.add_parser("version", help="Which version you have"); s.set_defaults(fn=cmd_version)
+    s = sub.add_parser("welcome", help="The welcome screen from the install")
     s.add_argument("--chrome", action="store_true", help="also say: quit Chrome and open it again")
     s.add_argument("--claude-code", action="store_true", help="also say: restart your open Claude Code windows")
     s.add_argument("--new-window", action="store_true", help="also say: open a new Terminal window first")
@@ -2612,19 +2665,37 @@ def all_commands() -> list[str]:
     return [name for name, _ in _command_helps()]
 
 
+HELP_TOPICS = (
+    ("Every day", ("status", "report", "log", "start", "stop")),
+    ("What Omna hides", ("allow", "mask-always", "smart", "privacy-filter", "categories", "style", "tool-calls", "forget")),
+    ("Pages in your browser", ("receipts", "mappings", "dashboard")),
+    ("Your tools and apps", ("tools", "enable", "disable", "apps", "bypass", "capture", "hosts")),
+    ("Set up and remove", ("init", "uninstall", "menubar", "welcome", "version", "enroll")),
+    ("Check and repair", ("mask", "crash", "verify-model", "tls")),
+    ("Omna runs these itself", ("ensure", "restart-worker")),
+)
+
+
 def help_text() -> str:
     """`omna help`: the 9 main commands."""
-    rows = "\n".join(f"  {c:<25}{what}" for c, what in MAIN_COMMANDS)
-    return f"Omna hides secrets and personal data before any AI sees them.\n\n{rows}\n\nEvery command: omna help all"
+    s = Screen()
+    s.topic("Omna", "")
+    s.lines[-1] = "  Mask it. Prove it."
+    s.topic("Commands you will use")
+    s.commands(MAIN_COMMANDS)
+    s.under("", "Every command:  `omna help all`")
+    return s.text()
 
 
 def help_all_text() -> str:
-    """`omna help all`: every command, one line each (wrapped at 80)."""
-    import textwrap
-
-    rows = [textwrap.fill(what, width=80, initial_indent=f"  omna {name:<16}", subsequent_indent=" " * 23)
-            for name, what in _command_helps()]
-    return "\n".join(["Every Omna command.", "", *rows, "", "The options of one command: omna help COMMAND"])
+    """`omna help all`: every command, one line each, by topic."""
+    what = dict(_command_helps())
+    s = Screen()
+    for title, names in HELP_TOPICS:
+        s.topic(title)
+        s.commands([(f"omna {n}", what[n]) for n in names], width=22)
+    s.say("The options of one command:  `omna help COMMAND`")
+    return s.text()
 
 
 def maybe_ask_about_crashes(cmd: str) -> None:
@@ -2686,9 +2757,8 @@ def main(argv: list[str] | None = None) -> int:
         if cmds and args[0] not in cmds:
             import difflib
             near = difflib.get_close_matches(args[0], cmds, n=1)
-            hint = f" — did you mean `omna {near[0]}`?" if near else ""
-            print(f"omna: unknown command '{args[0]}'{hint}  (all commands: `omna help all`)", file=sys.stderr)
-            return 2
+            return _oops(f"Omna has no command '{args[0]}'", *([f"Did you mean:  `omna {near[0]}`"] if near else []),
+                         "Every command:  `omna help all`")
     a = parser.parse_args(argv)
     try:
         rc = a.fn(a)
@@ -2709,9 +2779,25 @@ def main(argv: list[str] | None = None) -> int:
         # Record it locally (masked, never sent — see crashlog.py) and then let
         # it surface exactly as it would have, so nothing is swallowed.
         crashlog.record(e, where=f"cli:{a.cmd}")
-        print(f"omna: this crashed. It was recorded locally — run `omna crash` to see it "
-              f"(nothing was sent anywhere).", file=sys.stderr)
+        _oops("Omna hit a problem and stopped", "It is written down on this computer only. Nothing was sent anywhere.", "See it:  `omna crash`")
         raise
+
+
+def _oops(title: str, *under: str, rc: int = 2) -> int:
+    """A command that could not do what was asked: what is wrong, then what to type."""
+    s = Screen(sys.stderr)
+    s.bad(title, *under)
+    s.show()
+    return rc
+
+
+_PLAIN_OPTIONS = {"port": "Omna's address on this computer (normally 7788)", "days": "how many days back (normally 7)",
+                  "n": "how many lines (normally 20)", "json": "for a program to read", "html": "save it as a web page",
+                  "smart": "use smart masking for this", "counts": "also say how many of each kind were hidden",
+                  "project": "this project only, not the whole computer"}
+
+
+COME_BACK = "curl -fsSL https://omna.dev/cli/install.sh | bash"
 
 
 if __name__ == "__main__":

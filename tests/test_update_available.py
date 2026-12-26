@@ -87,8 +87,8 @@ def test_omna_status_says_update_available_with_the_one_line_to_run(home, monkey
     assert "Update available" not in _status(monkeypatch, capsys)
     (home / "update.json").write_text(json.dumps({"latest": "1.99"}))
     out = _status(monkeypatch, capsys)
-    assert "  Update available: Omna 1.99\n" in out
-    assert "  To update: curl -fsSL https://omna.dev/cli/install.sh | bash\n" in out
+    assert "  ! Update available: Omna 1.99\n" in out
+    assert "      To update:  curl -fsSL https://omna.dev/cli/install.sh | bash\n" in out
     assert max(len(ln) for ln in out.splitlines()) <= 80
 
 
@@ -120,7 +120,7 @@ def test_a_homebrew_install_is_told_to_update_with_homebrew(home, monkeypatch, c
     monkeypatch.setattr(updatecheck.sys, "frozen", True, raising=False)
     (home / "update.json").write_text(json.dumps({"latest": "1.99"}))
     out = _status(monkeypatch, capsys)
-    assert "  To update: brew upgrade omna\n" in out and "curl" not in out
+    assert "      To update:  brew upgrade omna\n" in out and "curl" not in out
     ran = []
     monkeypatch.setattr(menupanel.subprocess, "run", lambda cmd, **kw: ran.append(cmd))
     monkeypatch.setattr(menupanel.sys, "platform", "darwin")

@@ -141,7 +141,14 @@ async def test_every_receipt_carries_the_rulesets_fingerprint_and_a_change_shows
         assert value not in up.calls[-1]["raw"]
     d = report.build(7)
     assert d["rulesets"] == [first, second]
-    assert "RULES CHANGED: 2 different rulesets" in report.render_text(d)
+    assert "YOUR RULES CHANGED: 2 versions were in force" in report.render_text(d)
+
+
+def _details(capsys) -> str:
+    """What `omna status --details` says, on one line."""
+    capsys.readouterr()
+    assert main(["status", "--details"]) == 0
+    return " ".join(capsys.readouterr().out.split())
 
 
 @pytest.mark.anyio
@@ -151,26 +158,26 @@ async def test_health_and_status_say_when_an_entry_was_refused(home, capsys):
     h = (await client.get("/omna/health")).json()
     assert h["ruleset"]["ignored_allowlist"] == [".+"] and h["ruleset"]["allowlist"] == 2
     assert h["ruleset"]["fingerprint"] == ruleset_file.fingerprint()
-    lines = "\n".join(ruleset_file.status_lines())
-    assert "IGNORED allowlist entry '.+'" in lines and "matches everything" in lines
+    lines = _details(capsys)
+    assert "IGNORED: your Never hide entry '.+'" in lines and "matches everything" in lines
 
 
-def test_status_is_calm_for_an_ordinary_ruleset(home):
+def test_status_is_calm_for_an_ordinary_ruleset(home, capsys):
     MaskingSession()
-    lines = ruleset_file.status_lines()
-    assert len(lines) == 1 and "4 allowlist entries" in lines[0] and "fingerprint" in lines[0]
+    lines = _details(capsys)
+    assert "IGNORED" not in lines and "PROBLEM" not in lines and ruleset_file.fingerprint() in lines
 
 
 def test_one_ruleset_for_the_whole_period_reads_calm(home):
     receipts.append({"door": "api", "route": "/v1/messages", "host": "x", "status": 200, "masked": {}, "ms": 5, "ruleset": "ab" * 8})
-    assert "one ruleset in force the whole period" in report.render_text(report.build(7))
+    assert "The same rules were in force the whole time." in report.render_text(report.build(7))
 
 
-def test_a_broken_ruleset_is_named_not_silently_dropped(home):
+def test_a_broken_ruleset_is_named_not_silently_dropped(home, capsys):
     MaskingSession()
     config.ruleset_path().write_text('{"allowlist": ["("]}')
-    lines = "\n".join(ruleset_file.status_lines())
-    assert "PROBLEM" in lines
+    lines = _details(capsys)
+    assert "PROBLEM" in lines and "Messages are refused" in lines
     with pytest.raises(Exception):
         MaskingSession().mask_text(TEXT)            # refused (the doors answer 400), never sent unmasked
 
@@ -189,10 +196,20 @@ def test_mask_always_masks_a_client_value_in_any_case_and_status_shows_both_list
     assert "support@ourshop.example" in out
     assert len(json.loads(config.ruleset_path().read_text())["custom_rules"]) == 2
     capsys.readouterr()
-    lines = "\n".join(ruleset_file.status_lines())
-    assert "Always mask: Acme Corp & Sons, Project Bluebird (as PROJECT)" in lines
-    assert "Never hide:  support@ourshop.example" in lines
-    assert "127.0.0.1" not in lines                                 # the built-in entries are not the person's list
+    lines = _details(capsys)
+    assert "Always mask Acme Corp & Sons, Project Bluebird (as PROJECT)." in lines
+    assert "Never hide support@ourshop.example" in lines
+    assert "127.0.0.1" not in lines.split("Your lists")[1]                                 # the built-in entries are not the person's list
+
+
+def test_allow_never_says_a_secret_stays_hidden_when_it_does_not(home, capsys):
+    """2026-12-25: the new screen said "Secrets are always hidden", but an exact entry DOES leave a
+    secret visible (test above, docs/allow-false-positive.md)."""
+    key = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5"      # a fake GitHub token
+    assert main(["allow", key]) == 0
+    said = " ".join(capsys.readouterr().out.split())
+    assert key in MaskingSession().mask_text(f"token {key}").masked      # what really happens
+    assert "always hidden" not in said and "the AI will see it too" in said
 
 
 def test_mask_always_refuses_a_bad_label(home, capsys):
@@ -236,7 +253,7 @@ def test_odd_hand_edited_entries_never_crash_status_or_mask_always(home, capsys)
     config.ensure_home()
     p.write_text('{"allowlist": [["x"]], "custom_rules": [{"label": "CLIENT", "pattern": "Acme"}, "junk"]}')
     ruleset_file._cache.clear()
-    "\n".join(ruleset_file.status_lines())                       # must not raise
+    _details(capsys)                                             # must not raise
     p.write_text('{"custom_rules": {"a": 1}}')
     assert main(["mask-always", "Acme"]) == 1
     assert p.read_text() == '{"custom_rules": {"a": 1}}'

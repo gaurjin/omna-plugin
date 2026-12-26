@@ -283,7 +283,7 @@ def _quit(icon) -> None:
 
 def _confirm_and_uninstall(icon, state: dict) -> None:
     if sys.platform != "darwin":
-        print("omna: run `omna uninstall` in a terminal.")
+        print("\n  Remove Omna:  omna uninstall\n")
         return
     dialog = subprocess.run(
         [
@@ -545,7 +545,7 @@ def _settings_dialog(actions: dict, checks: dict) -> None:
     tried first: one plain click deselected the others and Save turned them
     off — found clicking the real menu, 2026-12-05.)"""
     if sys.platform != "darwin":
-        print("omna: run `omna status` in a terminal to see the settings.")
+        print("\n  See the settings:  omna status --details\n")
         return
     for _ in range(20):
         lines = {f"{label}: {'ON' if checks[key]() else 'OFF'}": key for label, key in SETTINGS}

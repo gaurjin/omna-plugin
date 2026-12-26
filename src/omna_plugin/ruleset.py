@@ -209,24 +209,3 @@ def never_hide_count(text: str) -> int:
 
 def fingerprint() -> str:
     return summary()["fingerprint"]
-
-
-def status_lines() -> list[str]:
-    """For ``omna status``: one calm line, plus a loud one per problem."""
-    s = summary()
-    if not s["fingerprint"]:
-        return ["ruleset:      none (built-in rules only)"]
-    lines = [f"ruleset:      {s['allowlist']} allowlist entr{'y' if s['allowlist'] == 1 else 'ies'}, "
-             f"{s['custom_rules']} custom rule(s)"
-             + (f", switched off: {', '.join(s['mask_off'])}" if s["mask_off"] else "")
-             + f"  ·  fingerprint {s['fingerprint']} (on every receipt)"]
-    if s["always"]:
-        lines.append(f"              Always mask: {', '.join(s['always'])}")
-    if s["never"]:
-        lines.append(f"              Never hide:  {', '.join(s['never'])}")
-    for pat in s["ignored_allowlist"]:
-        lines.append(f"              IGNORED allowlist entry {pat!r}: it matches everything, so it would switch masking off. "
-                     f"Remove it from {config.ruleset_path()}")
-    if s["error"]:
-        lines.append(f"              PROBLEM: {config.ruleset_path()} {s['error']} — requests are refused until it is fixed or removed")
-    return lines

@@ -337,7 +337,7 @@ def test_a_reinstalled_file_is_clean_in_both_checks(home, receipt_keychain):
 # in the file, which is what the window compares.
 
 def _append_at(ts, route):
-    return receipts.append({"ts": ts, "route": route, "masked": {"EMAIL": 1}})
+    return receipts.append({"ts": ts, "route": route, "app": route, "masked": {"EMAIL": 1}})
 
 
 def test_log_date_window_lists_only_that_window(home, capsys):
@@ -406,7 +406,7 @@ def test_log_empty_window_says_so(home, capsys):
     assert receipts.tail(0, since=date(2026, 1, 1), until=date(2026, 1, 2)) == []
     assert main(["log", "--since", "2026-01-01", "--until", "2026-01-02"]) == 0
     out, _ = capsys.readouterr()
-    assert out.strip() == "no receipts in that window"
+    assert "No records in that time." in out and "/middle" not in out
 
 
 @pytest.mark.parametrize("bad", ["yesterday", "10-12-2026", "2026-13-01", "2026-02-30"])

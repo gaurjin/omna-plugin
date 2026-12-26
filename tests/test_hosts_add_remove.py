@@ -153,12 +153,12 @@ def cli(monkeypatch):
 
 def test_cli_add_then_remove(cli, capsys):
     assert cli.main(["hosts", "add", CUSTOM]) == 0
-    assert f"omna: added {CUSTOM}" in capsys.readouterr().out
+    assert f"Omna now checks {CUSTOM}" in capsys.readouterr().out
     assert cli.main(["hosts"]) == 0
     assert CUSTOM in capsys.readouterr().out.split()
 
     assert cli.main(["hosts", "remove", CUSTOM]) == 0
-    assert f"omna: removed {CUSTOM}" in capsys.readouterr().out
+    assert f"Omna no longer checks {CUSTOM}" in capsys.readouterr().out
     assert cli.main(["hosts"]) == 0
     assert CUSTOM not in capsys.readouterr().out.split()
     assert len(cli.restarts) == 2      # each change asks the proxy to restart
@@ -167,6 +167,6 @@ def test_cli_add_then_remove(cli, capsys):
 def test_cli_add_or_remove_without_a_host_fails(cli, capsys):
     for action in ("add", "remove"):
         assert cli.main(["hosts", action]) == 1
-        assert "needs a HOST" in capsys.readouterr().err
+        assert "Which address?" in capsys.readouterr().err
     assert cli.restarts == []
     assert sorted(Policy.load().hosts) == sorted(policy.DEFAULT_HOSTS)

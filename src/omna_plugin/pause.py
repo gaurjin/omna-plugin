@@ -267,19 +267,3 @@ def minutes_left(now: float | None = None) -> int | None:
         return None
     now = time.time() if now is None else now
     return max(0, int((have["until"] - now + 59) // 60))
-
-
-def status_line() -> str | None:
-    """For ``omna status`` while protection is off on purpose."""
-    have = state()
-    if not have:
-        return None
-    left = minutes_left()
-    if left is None and have.get("forever") is True and have["by"] == "menubar":
-        return ("proxy:        PAUSED until resumed — Omna is running but masks nothing: browsers, desktop apps, Claude Code "
-                "and other coding tools go to the AI UNMASKED  → Resume in the menu bar, or `omna start -d`")
-    if left is None:
-        return ("proxy:        STOPPED on purpose — browsers, desktop apps and Claude Code go to the AI UNMASKED; "
-                "other coding tools cannot connect  → `omna start -d`")
-    return (f"proxy:        PAUSED — Omna is running but masks nothing: browsers, desktop apps, Claude Code and other coding tools go to the AI UNMASKED. "
-            f"Resumes by itself in {left} min  → `omna start -d` to resume now")

@@ -4,23 +4,22 @@
 generated locally from the receipt file; `omna report` does not upload the report. The numbers
 are counts-only: they say how many requests were checked, what kinds of values were hidden and
 where traffic went, but they never include your prompt text or the real values behind the
-tokens. The footer does print the local receipts path, which can contain your username; the
-`--export` copy omits it (see Step 5).
+tokens. The HTML edition prints the local receipts path in its footer, which can contain your username;
+the `--export` copy omits it (see Step 5).
 
 All example data on this page is invented. The destinations `api.example-ai.test` and
 `chat.example-ai.test` are reserved example domains, `Acme Examples Ltd`, `Support`,
 `Example Code CLI` and `Example Browser` are made up, and the receipts, counts and identifiers
-are fake. The outputs were produced by omna-plugin 1.9 with engine 9.9.9 and a temporary demo
-home (`.oss-forge/demo`) holding six invented receipts. Your numbers, dates and time zone will
+are fake. The outputs were produced with a temporary demo home holding six invented receipts. Your numbers, dates and time zone will
 be your own.
 
 ## Before you start
 
 - Omna must be installed and running (`omna status` says it is on).
 - At least one AI request must have gone through Omna in the period. With no receipts, the
-  report still runs, but every number is zero and the last line says `no requests`.
+  report still runs, but every number is zero.
 - If **Keep Local Reports** is off, or masking was paused, the report has nothing or has gaps.
-  A pause is shown in the report's `PROTECTION OFF` line, and the report page lists every pause with when it began, when it ended and how long it lasted.
+  A pause is shown in the report as **PROTECTION OFF**, and the report page lists every pause with when it began, when it ended and how long it lasted.
 
 ## Step 1 — Run `omna report`
 
@@ -29,154 +28,121 @@ omna report
 ```
 
 ```text
-Omna report  ·  Last 7 days (since 2026-12-04)  ·  generated 2026-12-10 16:11 UTC
+  Omna report
+      Last 7 days (since 2026-12-19)
 
-Fields masked 6  ·  Uploads protected 0  ·  Sent as-is 1
+  The three numbers
+      4   Fields masked
+      0   Uploads protected
+      1   Sent as-is
 
-PROTECT   6 AI requests enabled, 0 blocked  ·  0 refused (unparseable)  ·  1 provider errors (provider rate limit ×1)
-          1 secret hidden  ·  5 personal values masked  ·  4 requests had at least one catch
-          by kind: EMAIL ×2, PERSON ×2, PHONE ×1, SECRET_GENERIC_SECRET ×1
-          SENT UNREAD: 1 request carried something Omna could not read — a PDF ×1
-          rules: one ruleset in force the whole period (fingerprint demo-rules-1)
-          masking was never paused or stopped in this period
-          masking used: smart (rules + the on-device model) ×3 · fast (rules only) ×3
-SCAN      2 AI destination(s): api.example-ai.test (4), chat.example-ai.test (2)  ·  0 Claude Code session(s)
-          apps: Example Code CLI 4 · Example Browser 2  ·  no refusals
-PROVE     receipt chain INTACT (6 receipts, chain intact)
-TRUST     masked requests only, to the AI provider you were already using; nothing to Omna
-COST      masking took 10 ms per request on average, before the request leaves this computer (the first request after a start also loads the masking model, so it is slower); the AI provider then took 738 ms on average to answer
+  ✓ What Omna hid
+      1 secret and 3 personal details
+          Email address 1           Name 1
+          Phone number 1            Secret generic secret 1
 
-by day:   2026-12-04: 1, 2026-12-05: 1, 2026-12-07: 1, 2026-12-08: 1, 2026-12-09: 1, 2026-12-10: 1
-by door:  coding tools (api) 4 · browsers and desktop apps (system) 2 · apps that ignore the proxy (deep) 0
-engine 9.9.9  ·  receipts in .oss-forge\demo
+  ! Sent as-is: 1 time
+      Omna could not read these, or you chose to send them as they are:
+          a PDF: 1
+
+  Where your messages went
+      Example Code CLI → an AI service  4 messages
+      an AI service in Example Browser  2 messages
+      6 messages in all.
+      1 did not get through to the AI:
+          AI service rate limit: 1
+      Omna blocked none.
+
+  ✓ Proof
+      6 records on this Mac, none changed.
+      Masking was never paused or stopped in this time.
+      The same rules were in force the whole time.
+      Masking used: smart for 3 requests, fast for 3 requests.
+
+  Speed
+      Masking took 10 ms per message on average, on this Mac.
+      The AI then took 0.7 seconds on average to answer.
+
+  Save or share it:  omna report --html report.html
+  Another period:    omna report --days 30
 ```
-
-The last line in a real run points at your own receipt directory, normally `~/.omna` (the
-file inside it is `receipts.jsonl`). The demo used a temporary `OMNA_HOME`, which is why it shows
-`.oss-forge\demo` here.
 
 ## Step 2 — Ask for the week explicitly
 
 `omna report` already defaults to seven days. `omna report --days 7` makes that choice explicit
-and prints the same numbers; only the `generated` minute differs. Use `--days N` for another
+and prints the same screen. Use `--days N` for another
 window, for example `--days 30` for a month.
 
 ```sh
 omna report --days 7
 ```
 
-```text
-Omna report  ·  Last 7 days (since 2026-12-04)  ·  generated 2026-12-10 16:12 UTC
-
-Fields masked 6  ·  Uploads protected 0  ·  Sent as-is 1
-
-PROTECT   6 AI requests enabled, 0 blocked  ·  0 refused (unparseable)  ·  1 provider errors (provider rate limit ×1)
-          1 secret hidden  ·  5 personal values masked  ·  4 requests had at least one catch
-          by kind: EMAIL ×2, PERSON ×2, PHONE ×1, SECRET_GENERIC_SECRET ×1
-          SENT UNREAD: 1 request carried something Omna could not read — a PDF ×1
-          rules: one ruleset in force the whole period (fingerprint demo-rules-1)
-          masking was never paused or stopped in this period
-          masking used: smart (rules + the on-device model) ×3 · fast (rules only) ×3
-SCAN      2 AI destination(s): api.example-ai.test (4), chat.example-ai.test (2)  ·  0 Claude Code session(s)
-          apps: Example Code CLI 4 · Example Browser 2  ·  no refusals
-PROVE     receipt chain INTACT (6 receipts, chain intact)
-TRUST     masked requests only, to the AI provider you were already using; nothing to Omna
-COST      masking took 10 ms per request on average, before the request leaves this computer (the first request after a start also loads the masking model, so it is slower); the AI provider then took 738 ms on average to answer
-
-by day:   2026-12-04: 1, 2026-12-05: 1, 2026-12-07: 1, 2026-12-08: 1, 2026-12-09: 1, 2026-12-10: 1
-by door:  coding tools (api) 4 · browsers and desktop apps (system) 2 · apps that ignore the proxy (deep) 0
-engine 9.9.9  ·  receipts in .oss-forge\demo
-```
-
 The window covers N whole local calendar dates — starting at local midnight on `since`
 (`N - 1` days before today, so 1-, 7- and 30-day windows cover 1, 7 and 30 local dates
-including today) through the moment shown on the first line — matching `omna log --since <since>`
-and showing up to N whole days in `by day`. A request older than that is not in these numbers.
+including today) through now — matching `omna log --since <since>`.
+A request older than that is not in these numbers.
 If you need older proof, ask for a longer window; the receipts themselves stay on this computer
 until you remove them.
 
 ## Step 3 — Read each section
 
-### The first line and `PROTECT`
+### The three numbers
 
-The first line says how many whole local calendar days are covered, the first day (`since`,
-starting at local midnight) and when the report was generated. `PROTECT` answers **how many
-requests were checked and what was caught**:
+The same three numbers as in the O menu:
 
-| Part of the line | What it means in this report |
+| Number | What it means |
 |---|---|
-| `6 AI requests enabled` | Six receipts fall inside the window. This is requests, not messages typed: one chat turn can be several requests. |
-| `0 blocked` | Omna did not block a request. In this version this number is always zero; blocking is not what the proxy does. Look at the numbers after it. |
-| `0 refused (unparseable)` | Requests the report marks as unparseable or mask-failed. Treat a non-zero value as something to investigate; it is not the same as a file Omna could not read. |
-| `1 provider errors (provider rate limit ×1)` | The provider or network failed once. The reason in brackets is a plain-language translation of the status, for example a rate limit, a sign-in refusal or a 5xx. The request is still in the receipts. |
-| `1 secret hidden` | How many times you sent a secret. The same key in two messages is 2. What an AI tool sends again by itself (the chat's history) is hidden too, but not counted. |
-| `5 personal values masked` | The same count for personal values: an email written twice in one message is 2. |
-| `4 requests had at least one catch` | Four of the six requests carried something Omna masked. The other two matched nothing, or could not be read. |
-| `by kind: ...` | The same catches broken down by kind. |
-| `SENT UNREAD: ...` | The honest gap. Something went out exactly as it was because Omna could not read it: a PDF, a picture, an unsupported archive, or a request that is not a prompt. The one-line reason is shown after the dash. `nothing was sent unread` is the clean case. |
-| `rules: ...` | The fingerprint of the masking rules (your allowlist and custom patterns) that was in force. One fingerprint is the calm case. `RULES CHANGED` means more than one ruleset was used in the window, so someone changed what is *not* masked; `omna log --json` shows which request used which. |
-| `masking was never paused or stopped` | The clean case. If protection was off, the report prints `PROTECTION OFF` with the number of pauses and the total time. In that time, traffic went to the AI unmasked; that is why the line exists. |
-| `masking used: ...` | Which masking path ran: `smart` (rules plus the on-device model) or `fast` (rules and checksums only). A `FAST ONLY` note means smart masking was on but its model had not arrived yet. |
+| **Fields masked** | How many private details Omna hid. The same key in two messages you typed is 2. What an AI tool sends again by itself (the chat's history) is hidden too, but not counted. |
+| **Uploads protected** | How many files you added were sent with something hidden in them. |
+| **Sent as-is** | How many times something went out as it was: a file Omna could not read, or one you chose to send. |
 
-`SECRET_GENERIC_SECRET` is the engine's fallback name for a secret it recognised but could not
-classify more precisely. It is still a masked value, not a secret printed in the report.
+### What Omna hid
 
-### `SCAN` — where the traffic went
+The same details by kind. `Secret generic secret` is a secret Omna recognised but could not name more
+precisely. It is a count, never the secret itself.
 
-`SCAN` answers **which AI tools and destinations were used**:
+### Sent as-is
 
-- `2 AI destination(s)` lists the hostnames seen in the window and how many requests went to
-  each. In this demo they are fake. On your machine they are your real providers or gateways.
-- `0 Claude Code session(s)` counts distinct Claude Code session ids. Some API-door receipts
-  have no session id, so zero does not mean "no API traffic".
-- `apps:` names the applications Omna saw. `(bypassed)` appears next to an app you chose to
-  tunnel untouched.
-- `no refusals` means no app rejected Omna's local certificate. If an app pins its own
-  certificate, the report names it as `app → host ×N` and the request is never forwarded
-  unmasked. That is the app refusing Omna, not Omna blocking the app.
+The honest gap. Something went out exactly as it was because Omna could not read it: a PDF, a picture, an
+unsupported archive, or a request that is not a prompt. Each reason has its own line.
 
-### `PROVE` — the receipt chain
+### Where your messages went
 
-`PROVE` answers **can the local record file be trusted to be unchanged**:
+One line per tool and AI service, with the number of messages. In this demo they are invented. Under it:
 
-```text
-PROVE     receipt chain INTACT (6 receipts, chain intact)
-```
+- **did not get through to the AI**: the AI service or the network failed, with the reason in plain words,
+  for example a rate limit. The request is still in the receipts.
+- **Omna blocked none**: Omna refused no message. Otherwise it says how many it did not send.
+- An app that refuses Omna's local certificate is named here. Its messages are never forwarded unmasked.
 
-`INTACT` means every receipt's `prev` matches the hash of the record before it, and every
-`hash` matches its own contents. `BROKEN` means a line was edited, deleted, reordered or
-truncated. Do not rely on a broken report; run `omna log --verify` to find the first bad
-line, or `omna log --verify --json` to list every bad line (see Step 4).
+### Proof
 
-The chain is evidence of internal consistency, not a signature by a third party. See
+- **none changed**: every record still matches the one before it. If a record was edited, deleted, reordered
+  or cut off, the report says so. Do not rely on it then: run `omna log --verify` to find the first bad line,
+  or `omna log --verify --json` to list every bad line (see Step 4).
+- **Masking was never paused or stopped**: the clean case. Otherwise the report says **PROTECTION OFF**, how many
+  times and for how long. In that time, messages went to the AI unmasked.
+- **The same rules were in force the whole time**: nobody changed what is *not* masked. Otherwise it says
+  **YOUR RULES CHANGED**; `omna log --json` shows which request used which.
+- **Masking used**: fast (rules and checksums) or smart (also the on-device model).
+
+The proof shows that your records fit together, not a signature by a third party. See
 [what one record proves](#step-4--read-one-example-record) below.
 
-### `TRUST` and `COST`
+### Speed
 
-`TRUST` is a statement of design, not a measurement: masked requests went only to the AI
-provider you were already using; nothing went to Omna.
+Two averages measured on different clocks:
 
-`COST` gives two averages measured on different clocks:
+- **Masking took**: time spent on this computer before the message left. The first request after a start
+  is slower because the local model is loaded.
+- **The AI then took**: the AI service's own time, after masking. A quick error can make this number look
+  very small.
 
-- `masking took 10 ms per request on average` — time spent on this computer before the request
-  left. The first request after a start is slower because the local model is loaded.
-- `the AI provider then took 738 ms on average to answer` — the provider's own time, after
-  masking. A quick provider error can make this number look very small.
-
-These are averages over the window, not a benchmark. A period with no receipts prints `0 ms`.
-
-### The bottom lines
-
-- `by day:` one count per day, useful for spotting a gap or a sudden change.
-- `by door:` how requests entered Omna: the coding-tool API door, the system proxy for browsers
-  and desktop apps, or deep capture for an app that ignores the proxy. `deep 0` is normal if
-  you never used deep capture.
-- `engine 9.9.9 · receipts in ...` is the masking engine version and the local file the numbers
-  came from. The report reads receipts only; it does not include crashes, settings or prompts.
+These are averages over the window, not a benchmark.
 
 ### The HTML edition
 
-The plain-text report gives totals and the chain line. The HTML edition adds the same report as
+The screen gives totals. The HTML edition adds the same report as
 a self-contained page (inline CSS, no internet requests) with the sections from
 `tests/test_report_like_sample.py`:
 
@@ -184,7 +150,7 @@ a self-contained page (inline CSS, no internet requests) with the sections from
 |---|---|
 | Top counters | AI messages checked, details hidden, uploads protected, sent as-is, record chain. |
 | **AI tools used** | One row per tool, how it was inspected (API, system or deep), messages, catches and status. |
-| **Catches by kind** | Every copy you sent, labelled `SECRET` or `PERSONAL`. The same numbers as the text `by kind` line. |
+| **Catches by kind** | Every copy you sent, labelled `SECRET` or `PERSONAL`. The same numbers as under "What Omna hid". |
 | **Sent unread** | What Omna could not read and had to send as-is, with its status. |
 | **One example record** | The record shown in the next step. |
 | Callout notes | The rules, pause, masking, trust, cost and error lines in prose, plus any health or bypass/refusal note. |
@@ -199,7 +165,9 @@ omna report --html report.html
 ```
 
 ```text
-omna: report written to report.html
+  ✓ Your report is saved
+      report.html
+      Open it in your browser. It holds counts only, never a real value.
 ```
 
 Under **One example record** the page shows a record like this one. It is the most recent
@@ -312,8 +280,8 @@ are local dates, the same ones written in the receipts, and both ends are whole 
 included. `--since 2026-12-11` on its own means from then until now; `--until 2026-12-11`
 on its own means everything up to the end of that day. A window is not capped at 20
 receipts; add `-n N` if you only want the last N inside the window, and add `--json` to
-print one JSON receipt per line instead of the table. A window with nothing in it prints
-`no receipts in that window`.
+print one JSON receipt per line instead of the table. A window with nothing in it says
+`No records in that time.`.
 
 The text form of `--verify` stops at the first bad line. To paste a broken chain into a
 report, ask for every bad receipt at once:
@@ -337,17 +305,17 @@ does not narrow it.
 - **That the match was correct.** Rules and models can produce a false positive. A value that
   is not private can be allowed with `omna allow`, and a match is evidence of a detector
   firing, not proof that the value was sensitive.
-- **That everything was caught.** `SENT UNREAD` and `not_masked` exist because some files and
+- **That everything was caught.** **Sent as-is** and `not_masked` exist because some files and
   requests cannot be read. A clean example record says nothing about a PDF that went as-is in
   another record.
 - **Anything outside the conversation.** By design Omna checks only the chat: your messages, the
   files you add and the earlier turns. The app's own parts of an API request — its instructions
   (`system` and system/developer messages), the notes Claude Code adds such as your CLAUDE.md, its tool
   list, `metadata`, settings — go exactly as they came and are not counted
-  in `SENT UNREAD`. Keep keys and client data out of instruction files and system prompts.
+  under **Sent as-is**. Keep keys and client data out of instruction files and system prompts.
 - **That the provider never saw a value.** The record covers Omna's handling of this request.
   A bypassed app, a paused window or an unread file is recorded separately; read the door,
-  the note and the `SENT UNREAD` line together.
+  the note and **Sent as-is** together.
 - **What was said or who said it.** By design there is no prompt text, no token list, no
   username and no file path in the record. It cannot tell you the content of the request.
 - **What the provider did afterwards.** A `200` does not say whether the provider logged,
@@ -374,8 +342,15 @@ omna enroll --org "Acme Examples Ltd" --dept "Support"
 ```
 
 ```text
-omna: enrolled as Acme Examples Ltd / Support (device 03c70e12268e7d7f).
-  Nothing is sent anywhere. `omna report --export FILE` writes a counts-only file you can hand in.
+  ✓ This computer is enrolled
+      Company     Acme Examples Ltd
+      Department  Support
+      Device      974b87a0217e76d3
+
+      Nothing is sent anywhere. To make a file with counts only, for your
+      company:
+          omna report --export report.json
+      Undo:  omna enroll --forget
 ```
 
 Now write the copy:
@@ -385,7 +360,9 @@ omna report --export machine.json
 ```
 
 ```text
-omna: counts-only export written to machine.json
+  ✓ The counts are saved
+      machine.json
+      It holds counts only: no messages, no real values.
 ```
 
 `machine.json` looks like this (the same six fake receipts, same fake tags):
@@ -393,7 +370,7 @@ omna: counts-only export written to machine.json
 ```json
 {
   "period_days": 7,
-  "since": "2026-12-04",
+  "since": "2026-12-19",
   "engine": "9.9.9",
   "requests": 6,
   "requests_ok": 5,
@@ -412,24 +389,24 @@ omna: counts-only export written to machine.json
   },
   "sessions": 0,
   "secrets_caught": 1,
-  "pii_caught": 5,
+  "pii_caught": 3,
   "distinct_secrets": 1,
   "distinct_pii": 3,
   "avg_mask_ms": 10,
   "avg_ms": 738,
   "by_kind": {
-    "EMAIL": 2,
-    "PERSON": 2,
+    "EMAIL": 1,
     "PHONE": 1,
+    "PERSON": 1,
     "SECRET_GENERIC_SECRET": 1
   },
   "by_day": {
-    "2026-12-04": 1,
-    "2026-12-05": 1,
-    "2026-12-07": 1,
-    "2026-12-08": 1,
-    "2026-12-09": 1,
-    "2026-12-10": 1
+    "2026-12-19": 1,
+    "2026-12-20": 1,
+    "2026-12-22": 1,
+    "2026-12-23": 1,
+    "2026-12-24": 1,
+    "2026-12-25": 1
   },
   "by_door": {
     "api": 4,
@@ -439,9 +416,9 @@ omna: counts-only export written to machine.json
   "bypassed": 0,
   "org": "Acme Examples Ltd",
   "dept": "Support",
-  "device_id": "03c70e12268e7d7f",
-  "generated": "2026-12-10 16:14 UTC",
-  "generated_at": "2026-12-10T16:14:08.123456Z",
+  "device_id": "974b87a0217e76d3",
+  "generated": "2026-12-25 20:23 EST",
+  "generated_at": "2026-12-26T01:23:28.720541Z",
   "format": "omna-share-1"
 }
 ```
@@ -456,7 +433,7 @@ omna: counts-only export written to machine.json
 | Protection | `protection_off_times`, `protection_off_seconds`, `by_masking` | Pauses/stops and whether smart or fast masking ran. |
 | Catches | `secrets_caught`, `pii_caught`, `distinct_secrets`, `distinct_pii`, `by_kind` | Every copy you sent (`secrets_caught`, `pii_caught`, `by_kind`), and how many different values that was (`distinct_…`). What an AI tool sends again by itself is hidden too, but not counted. |
 | Shape | `by_day`, `by_door`, `sessions`, `bypassed` | Daily counts, door counts, session count, bypass count. |
-| Timing | `avg_mask_ms`, `avg_ms` | The same two averages as `COST`. |
+| Timing | `avg_mask_ms`, `avg_ms` | The same two averages as **Speed**. |
 | Tags | `org`, `dept`, `device_id` | The local tags, and the random device id used to tell two files apart and spot a duplicate. |
 
 ### What it never contains
@@ -525,18 +502,18 @@ are theirs to see. If you would not share your calendar, do not publish the expo
 
 ## Quick checklist
 
-- `SENT UNREAD` above zero: read what could not be read, and the limits in the
+- **Sent as-is** above zero: read what could not be read, and the limits in the
   [main README](../README.md#where-masking-stops).
-- `RULES CHANGED`: check that the allowlist or custom rules changed when you expected it.
-- `PROTECTION OFF`: some traffic went unmasked during the pause or stop. The line says how long.
-- `BROKEN`: do not trust the report; run `omna log --verify` to find the first bad line, or
+- **YOUR RULES CHANGED**: check that the allowlist or custom rules changed when you expected it.
+- **PROTECTION OFF**: some traffic went unmasked during the pause or stop. The report says how long.
+- A record was changed: do not trust the report; run `omna log --verify` to find the first bad line, or
   `omna log --verify --json` to list every bad line.
-- `refused` or a pinned app: the app rejected Omna's certificate and was not forwarded. Use the
+- An app that refused Omna: the app rejected Omna's certificate and was not forwarded. Use the
   app's bypass only if you accept that its traffic will not be masked.
 - Sharing: send `machine.json`, never the full text/HTML report, when the audience only needs
   counts.
 
 The report is built from local receipts and is counts-only. It never contains prompt text or
-real values. The text and HTML editions print the local receipts path in the footer, which may
+real values. The HTML edition prints the local receipts path in the footer, which may
 include your username; the `--export` copy never does. The text report can show destinations and
 app names; the export cannot.

@@ -191,7 +191,7 @@ omna mask --realistic "email jane.doe@example.com, key AKIAIOSFODNN7EXAMPLE, pho
 # email robert.jones@example.org, key [SECRET_AWS_KEY_N], phone 415-555-0128
 #  ...the key stays a label on purpose. See "Two masking styles" below.
 
-omna log         # one line per request: time, route, status, ms, what was masked (and "NOT masked: ..." for anything Omna could not read)
+omna log         # one line per request: time, app, where it went, what was hidden (and "NOT masked: ..." for anything Omna could not read)
 omna log --verify
 ```
 For a simple prompt-level before-and-after example, see
@@ -206,11 +206,11 @@ For a simple prompt-level before-and-after example, see
 | `omna smart [on\|off]` | Smart masking: on-device models that also catch names and addresses written in sentences. **Off by default.** Encouraged for work about people (legal, health, HR, clients); for coding, leave it off — fast masking still hides 700 kinds of secrets and 10 categories of personal IDs like emails, phone numbers, card and bank numbers and government IDs. Turn it on: `omna smart on`. With no argument, says which it is. |
 | `omna categories [on\|off NAME...]` | What Omna masks. `omna categories off PHONE` lets phone numbers through; `on` undoes it. Categories: `PERSON EMAIL PHONE ADDRESS GOV_ID FINANCIAL HEALTH EMPLOYMENT DIGITAL BIRTH`. **Secrets (API keys, passwords, tokens) are always masked and cannot be switched off.** |
 | `omna stop` / `omna ensure` | Stop the background proxy / start it if it is not running (the Claude Code hook calls this). |
-| `omna help` | The few commands most people need, in plain words. |
-| `omna status` | Running? Claude Code wired? Receipts today. |
+| `omna help` / `omna help all` | The commands most people need, in plain words / every command by topic. |
+| `omna status [--details]` | Is Omna on, and what is protected? Today's numbers. `--details`: everything, for when something is wrong. |
 | `omna menubar` | Mac status icon (starts automatically): today's counts, Recent, pause/resume, Settings (**File uploads**, **Restore on reply** — one switch for every app, off by default — Launch at login, **Never hide** and **Always mask** — your two word lists) and Export Proof Report. Settings take effect on the next request — no restart. |
 | `omna log [-n 20] [--verify] [--json]` | Local receipts. `--verify` checks the hash chain (e.g., `omna log --verify` → `OK: 3 receipts, chain intact`). |
-| `omna report [--days 7] [--json] [--html FILE]` | Weekly summary from the receipts: requests enabled, secrets hidden, personal data masked, destinations, chain status, masking cost. |
+| `omna report [--days 7] [--json] [--html FILE]` | Weekly summary from the receipts: requests enabled, secrets hidden, personal data masked, destinations, chain status, masking speed. |
 | `omna report --export FILE` | Write a **counts-only** copy of that report, safe to hand to a company admin — numbers plus your org/department tags. No prompt text, no real values, no usernames, no file paths, no app names. |
 | `omna report --merge FILE...` | Add up exported files into one company view plus a per-department view. A machine whose file is collected twice is counted once. |
 | `omna enroll [--org NAME] [--dept NAME] [--forget]` | Tag this machine so its exports can be grouped. With no arguments, shows the current tags. Nothing is sent anywhere — see below. |
@@ -226,8 +226,7 @@ For a simple prompt-level before-and-after example, see
 | `omna dashboard` | Open the live dashboard. It is protected by a local token (`~/.omna/dashboard.token`, owner-only), so another program on your machine cannot read your numbers over HTTP. The token is never part of the address the browser keeps: it rides after a `#` once, then in a header. |
 | `omna receipts` | Open the Receipts page: one line for each message you sent, with what was hidden and where it came from. Never a real value. Same token as the dashboard. |
 | `omna mappings` | Open the Mappings Review screen — every value Omna has masked, real values hidden until you click Reveal. Same token as the dashboard. |
-| `omna receipts` | Open the Receipts page: one line per message you sent, what was masked in it and where it came from. Counts only, never a real value. Same token as the dashboard. |
-| `omna init [--project] [--no-system]` / `omna uninstall` | Wire / un-wire Claude Code, aider, Codex CLI, VS Code and Continue (each only if already installed), and (on a Mac, unless `--no-system`) the system proxy + certificate. `init` backs up every settings file it touches first and removes only its own keys on uninstall. `uninstall` also stops the proxy and deletes `~/.omna` (settings, the hidden-values list, the record file and the smart masking models), the list's key, and the leftovers older versions made outside it (`~/Library/Caches/omna`, `~/Library/Application Support/Omna`, `~/Library/Caches/dev.omna.plugin.app`) on every platform — the record chain's key stays in the Keychain so a reinstall continues the chain; the program itself is removed with `brew uninstall omna` or `uv tool uninstall omna-plugin`. |
+| `omna init [--project] [--no-system]` / `omna uninstall` | Wire / un-wire Claude Code, aider, Codex CLI, VS Code and Continue (each only if already installed), and (on a Mac, unless `--no-system`) the system proxy + certificate. `init` backs up every settings file it touches first and removes only its own keys on uninstall. `uninstall` also stops the proxy and deletes `~/.omna` (settings, the hidden-values list, the record file and the smart masking models), the list's key, and the leftovers older versions made outside it (`~/Library/Caches/omna`, `~/Library/Application Support/Omna`, `~/Library/Caches/dev.omna.plugin.app`) on every platform — the record chain's key stays in the Keychain so a reinstall continues the chain; the program itself is removed as the last step. |
 | `omna tools` / `omna enable TOOL` / `omna disable TOOL` | Show, or turn on/off, which tools Omna covers. `enable`/`disable claude-code`, `aider`, `codex`, or `continue` also wire/unwire it (same as `init`/`uninstall`); other tool names (Cursor) just record the policy today. |
 | `omna apps` / `omna bypass app NAME` / `omna mask app NAME` | Show, or set, what happens to an app's traffic through the system proxy: `mask` (default) tokenises it like everything else, `bypass` tunnels it through untouched (no record: nothing was checked). |
 | `omna capture app NAME` | Also check an app that ignores the system proxy, through its own signed network extension. |
@@ -235,18 +234,29 @@ For a simple prompt-level before-and-after example, see
 
 ```text
 $ omna status
-Omna is on — protecting everything below
 
-  ✓  Claude Code
-  ○  Chrome        Not connected yet
+  Omna is on.
 
-  Today            3 messages to AI · 12 private details hidden
-  Proof            3 receipts on this Mac, none changed ✓
+  ✓ Your whole Mac is protected
+      (AI apps, AI websites in your browsers, and coding tools)
+
+  ✓ The Omna Chrome extension is connected
+      It also masks inside the chat box, before you press Send.
+
+  Today
+      3 messages went to AI
+      12 private details were hidden
+      Proof: 3 records on this Mac, none changed ✓
+
+  ✓ Fast masking is ON
+      Hides secrets and personal IDs before any AI sees them.
+
+  ...
 
   Only the masked message goes to the AI you already use.
   Your content never reaches Omna.
 
-  Omna 0.0.0 · more detail: omna status --details
+  More detail:  omna status --details
 ```
 
 ## Speed
@@ -256,8 +266,7 @@ Smart masking (off by default, `omna smart on`) adds on-device models, which tak
 privacy filter (`omna privacy-filter on`, 16 GB machines) takes longest on long messages
 (see [Smart masking](#smart-masking-off-by-default-models-chosen-for-you)).
 
-`omna status` reports the real average for **your** machine and your traffic
-(`avg_mask_ms_this_run`), so you never have to take our word for it.
+`omna report` shows the real average for **your** machine and your traffic, so you never have to take our word for it.
 
 The proxy relays the stream as it arrives (pings included), forwards `anthropic-beta`, `anthropic-version`,
 `cache_control` and the `system` array untouched, and forwards provider errors unmodified, per Claude Code's
@@ -546,7 +555,7 @@ non-stop work so a long job does not overheat a fanless Mac; a 2-minute rest bri
 ## Where masking stops
 
 Every limit, and what happens past it. Omna never pretends a file was masked: anything it could not
-mask goes as it is, `omna log` says `NOT masked: ...`, and `omna report` counts it in its `SENT UNREAD` line: zip and other compressed files, unknown file types, a Word/Excel file that cannot be opened, a value left in a hidden place of a Word/Excel file (formula, sheet name, link, property), pictures inside a Word/Excel file, scanned PDF pages, a value in a PDF's properties or comments, and pictures or PDFs inside an agent's request.
+mask goes as it is, `omna log` says `NOT masked: ...`, and `omna report` counts it under **Sent as-is**: zip and other compressed files, unknown file types, a Word/Excel file that cannot be opened, a value left in a hidden place of a Word/Excel file (formula, sheet name, link, property), pictures inside a Word/Excel file, scanned PDF pages, a value in a PDF's properties or comments, and pictures or PDFs inside an agent's request.
 
 | What you send | Masked? | Limit | Past the limit |
 |---|---|---|---|
@@ -583,8 +592,8 @@ upload is refused, never sent.
 ## Honest limits (v1)
 
 - A pinned app (one that rejects our certificate on purpose, e.g. it checks the cert fingerprint itself) is
-  refused, never forwarded unmasked, and named: `omna status` shows `refused: AppName → host ×N (pinned)`
-  with the exact `omna bypass app "AppName"` command to let it through untouched instead.
+  refused, never forwarded unmasked, and named: `omna status --details` lists it under
+  "Apps that refused Omna today", with the exact `omna bypass app "AppName"` command to let it through untouched instead.
 - If the daemon goes down, what a browser does next depends on whether it already loaded the PAC file: one
   that hasn't yet falls back to DIRECT (unmasked) until the menu bar restarts it (seconds); one that
   already cached the proxy address instead fails closed (a connection error, nothing loads) until then. This

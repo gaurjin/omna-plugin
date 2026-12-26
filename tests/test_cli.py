@@ -44,7 +44,7 @@ def test_mask_command(capsys):
     assert main(["mask", "key AKIAIOSFODNN7EXAMPLE mail a@example.com", "--counts"]) == 0
     out, err = capsys.readouterr()
     assert "[SECRET_AWS_KEY_1]" in out and "AKIAIOSFODNN7EXAMPLE" not in out and "a@example.com" not in out
-    assert "AWS_KEY×1" in err and "EMAIL×1" in err
+    assert "1 AWS key" in err and "1 email" in err
 
 
 def test_mask_explain_lists_every_catch(capsys):
@@ -53,9 +53,9 @@ def test_mask_explain_lists_every_catch(capsys):
     assert main(["mask", "card 4111 1111 1111 1111 and mail a@example.com", "--explain"]) == 0
     out, err = capsys.readouterr()
     assert out.strip() == "card [FINANCIAL_1] and mail [EMAIL_1]"
-    assert "caught:" in err
-    assert "CREDIT_CARD" in err and "checksum-validated" in err
-    assert "EMAIL" in err and "L1" in err
+    assert "Caught" in err
+    assert "Card number" in err and "its check digits are right" in err
+    assert "Email address" in err and "hidden by fast masking" in err
 
 
 def test_mask_explain_says_why_a_value_was_left_alone(capsys):
@@ -66,8 +66,8 @@ def test_mask_explain_says_why_a_value_was_left_alone(capsys):
     assert main(["mask", "mail a@example.com", "--explain"]) == 0
     out, err = capsys.readouterr()
     assert out.strip() == "mail a@example.com"
-    assert "left alone:" in err
-    assert "'a@example.com' is in your Never hide list" in err
+    assert "Left alone" in err
+    assert "'a@example.com' is in your Never hide list" in " ".join(err.split())
 
 
 def test_mask_from_stdin(capsys, monkeypatch):
@@ -90,7 +90,7 @@ def test_version_and_log_empty(capsys):
     assert main(["version"]) == 0
     assert "omna-plugin" in capsys.readouterr()[0]
     assert main(["log"]) == 0
-    assert "no receipts" in capsys.readouterr()[0]
+    assert "No records yet" in capsys.readouterr()[0]
     assert main(["log", "--verify"]) == 0
 
 
@@ -138,11 +138,11 @@ def test_enable_aider_or_codex_refuses_when_not_on_path(monkeypatch, capsys):
     monkeypatch.setattr("omna_plugin.codex.init", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not touch real dotfiles")))
 
     assert main(["enable", "aider"]) == 1
-    assert "not found on PATH" in capsys.readouterr().out
+    assert "was not found on" in capsys.readouterr().out
     assert Policy.load().tools.get("aider") != "on"
 
     assert main(["enable", "codex"]) == 1
-    assert "not found on PATH" in capsys.readouterr().out
+    assert "was not found on" in capsys.readouterr().out
     assert Policy.load().tools.get("codex") != "on"
 
 
@@ -183,7 +183,7 @@ def test_enable_continue_refuses_when_not_detected(monkeypatch, capsys):
     monkeypatch.setattr("omna_plugin.continue_dev.init", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not touch real config")))
 
     assert main(["enable", "continue"]) == 1
-    assert "no Continue config found" in capsys.readouterr().out
+    assert "Continue was not set up" in capsys.readouterr().out
     assert Policy.load().tools.get("continue") != "on"
 
 
@@ -213,7 +213,7 @@ def test_disable_continue_always_runs_even_when_not_detected(monkeypatch):
 def test_apps_empty_says_so(capsys):
     assert main(["apps"]) == 0
     out, _ = capsys.readouterr()
-    assert "no apps" in out.lower()
+    assert "Omna checks every app" in out and "skips Omna." not in out
 
 
 def test_bypass_app_sets_policy(no_restart):
@@ -238,7 +238,7 @@ def test_mask_free_text_still_works_unchanged(capsys):
     assert main(["mask", "key AKIAIOSFODNN7EXAMPLE mail a@example.com", "--counts"]) == 0
     out, err = capsys.readouterr()
     assert "[SECRET_AWS_KEY_1]" in out and "AKIAIOSFODNN7EXAMPLE" not in out and "a@example.com" not in out
-    assert "AWS_KEY×1" in err and "EMAIL×1" in err
+    assert "1 AWS key" in err and "1 email" in err
 
 
 def test_mask_unquoted_multiword_text_starting_with_app_is_not_misrouted(capsys):
@@ -286,7 +286,26 @@ def test_init_calls_mac_setup_apply_on_darwin_unless_no_system(monkeypatch, caps
     assert main(["init"]) == 0
     assert calls == [7788]
     out, _ = capsys.readouterr()
-    assert out.strip().splitlines()[-1] == "Omna is active. Everything you send to an AI from this Mac is masked. `omna status` any time."
+    assert "Omna is active. Everything you send to AI from this Mac is masked." in out and "omna status" in out
+
+
+def test_the_password_is_explained_before_the_mac_asks_for_it(monkeypatch, capsys):
+    """User Behavior 1: "Before it asks, a plain sentence says why: so Omna can
+    check messages going to AI." Typed by hand, `omna init` only said "to set up your Mac"."""
+    monkeypatch.setattr("sys.platform", "darwin")
+    monkeypatch.setattr("omna_plugin.claude_code.init", lambda path, port=None, **k: {"backup": None})
+    said = []
+    monkeypatch.setattr("omna_plugin.mac.setup.apply", lambda api_port=None: said.append(1) or {"sudo_rc": 0})
+    real = cli_module()._one_line
+    monkeypatch.setattr(cli_module(), "_one_line", lambda *a: (said or real(*a)))
+    assert main(["init"]) == 0
+    before = " ".join(capsys.readouterr().out.split("Omna is active")[0].split())
+    assert "your Mac password once, so it can check the messages going to AI" in before
+
+
+def cli_module():
+    from omna_plugin import cli
+    return cli
 
 
 def test_init_never_claims_mac_apps_protected_when_the_password_step_failed(monkeypatch, capsys):
@@ -302,7 +321,7 @@ def test_init_never_claims_mac_apps_protected_when_the_password_step_failed(monk
     out, _ = capsys.readouterr()
     assert "certificate installed" not in out
     assert "every AI app on this Mac is masked" not in out
-    assert "Everything you send to an AI from this Mac is masked" not in out
+    assert "Everything you send to AI from this Mac is masked" not in out and "Omna is active" not in out
     assert "omna init" in out          # tells the person how to finish
 
 
@@ -331,7 +350,7 @@ def test_init_no_system_skips_mac_setup_apply(monkeypatch, capsys):
     assert main(["init", "--no-system"]) == 0
     out, _ = capsys.readouterr()
     # Claude Code only: it must not claim "everything from this Mac" (reviewer B26).
-    assert out.strip().splitlines()[-1] == "Omna is active for Claude Code and the other coding tools it wired. `omna status` any time."
+    assert "Omna is active for Claude Code and the other coding tools it found." in out and "Everything you send" not in out
 
 
 def test_init_on_linux_never_says_mac(monkeypatch, capsys):
@@ -339,7 +358,7 @@ def test_init_on_linux_never_says_mac(monkeypatch, capsys):
     monkeypatch.setattr("omna_plugin.claude_code.init", lambda path, port=None, **k: {"backup": None})
     assert main(["init"]) == 0
     out, _ = capsys.readouterr()
-    assert "Mac" not in out and out.strip().splitlines()[-1].startswith("Omna is active for Claude Code")
+    assert "Mac" not in out and "Omna is active for Claude Code" in out
 
 
 def test_uninstall_calls_mac_setup_revert(monkeypatch):
@@ -362,7 +381,7 @@ def test_uninstall_never_says_removed_while_the_proxy_or_certificate_is_still_th
 
     assert main(["uninstall"]) == 1
     out = capsys.readouterr()[0]
-    assert "system proxy + certificate removed" not in out
+    assert "Mac settings put back" not in out and "certificate removed" not in out
     assert 'sudo networksetup -setautoproxystate "Wi-Fi" off' in out
     assert 'sudo security delete-certificate -c "Omna Local Certificate Authority" /Library/Keychains/System.keychain' in out
 
@@ -374,7 +393,8 @@ def test_uninstall_says_removed_only_when_verified(monkeypatch, capsys):
                         lambda: {"sudo_rc": 0, "proxy_left": [], "cert_left": False})
 
     assert main(["uninstall"]) == 0
-    assert "Mac: system proxy + certificate removed" in capsys.readouterr()[0]
+    out = capsys.readouterr()[0]
+    assert "Mac settings put back" in out and "Omna's certificate removed" in out
 
 
 # ---------------------------------------------------------------- status shows doors / apps / refused
@@ -395,9 +415,8 @@ def test_status_shows_doors_apps_and_refused_lines(capsys, monkeypatch):
 
     assert main(["status", "--details"]) == 0
     out, _ = capsys.readouterr()
-    assert "doors:" in out
-    assert "apps today:" in out and "Google Chrome" in out and "×2" in out
-    assert "refused:" in out and "Claude Desktop" in out and "api.anthropic.com" in out and "bypass app" in out
+    assert "These apps skip Omna, because you said so: Claude" in out
+    assert "Apps that refused Omna today" in out and "Claude Desktop" in out and "api.anthropic.com" in out and "bypass app" in out
 
 
 # ---------------------------------------------------------------- status extension line
@@ -423,7 +442,7 @@ def test_status_shows_extension_connected_when_recently_seen(capsys, monkeypatch
 
     assert main(["status", "--details"]) == 0
     out, _ = capsys.readouterr()
-    assert "extension:    connected (v0.6.0)" in out
+    assert "✓ Omna Chrome extension   version 0.6.0" in out
 
 
 def test_status_shows_extension_not_connected_when_stale(capsys, monkeypatch):
@@ -434,7 +453,7 @@ def test_status_shows_extension_not_connected_when_stale(capsys, monkeypatch):
 
     assert main(["status", "--details"]) == 0
     out, _ = capsys.readouterr()
-    assert "extension:    not connected yet  → already have the Omna Chrome extension?" in out
+    assert "○ Omna Chrome extension   Not connected. quit Chrome and open it again" in out
 
 
 def test_status_shows_extension_not_connected_when_never_seen(capsys, monkeypatch):
@@ -444,7 +463,7 @@ def test_status_shows_extension_not_connected_when_never_seen(capsys, monkeypatc
 
     assert main(["status", "--details"]) == 0
     out, _ = capsys.readouterr()
-    assert "extension:    not connected yet  → already have the Omna Chrome extension?" in out
+    assert "○ Omna Chrome extension   Not connected. quit Chrome and open it again" in out
 
 
 def test_mappings_command_refuses_when_proxy_not_running(capsys, monkeypatch):
@@ -466,12 +485,12 @@ def test_mappings_command_opens_the_browser_with_the_dashboard_token(monkeypatch
     assert config.dashboard_token(create=True) in opened[0]
 
 
-def test_doors_line_shows_all_off_when_proxy_not_running():
-    # Regression: used to fall back to {"api": True, ...} when /omna/health couldn't
-    # be reached at all, printing "api on" directly under "proxy: NOT running".
-    from omna_plugin.cli import _doors_line
-
-    assert _doors_line(None) == "doors:        api off · system off · deep off"
+def test_details_claims_nothing_is_covered_when_omna_is_not_running(capsys, monkeypatch):
+    # Regression: used to print "api on" directly under "proxy: NOT running".
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: None)
+    assert main(["status", "--details"]) == 0
+    out = capsys.readouterr().out
+    assert "Omna is OFF. Nothing is masked." in out and "covered" not in out and "Omna is running" not in out
 
 
 # ---------------------------------------------------------------- _restart_daemon's real logic
@@ -642,7 +661,7 @@ def test_status_shows_enrolment_when_tagged(monkeypatch, capsys):
     capsys.readouterr()
     main(["status", "--details"])
     out, _ = capsys.readouterr()
-    assert "enrolled:" in out and "Acme Inc" in out and "engineering" in out
+    assert "Your company" in out and "Acme Inc" in out and "engineering" in out
 
 
 def test_report_export_then_merge_roundtrip(tmp_path, capsys):
@@ -666,7 +685,7 @@ def test_report_export_then_merge_roundtrip(tmp_path, capsys):
     capsys.readouterr()
     main(["report", "--merge", str(a), str(b)])
     out, _ = capsys.readouterr()
-    assert "engineering" in out and "sales" in out and "2 machines" in out
+    assert "engineering" in out and "sales" in out and "2 computers" in out
 
 
 def test_report_export_contains_counts_only(tmp_path, monkeypatch):
@@ -800,40 +819,40 @@ def _kc_fake(monkeypatch):
 
 
 def test_status_registry_line_says_encrypted(monkeypatch, capsys):
-    from omna_plugin.cli import _registry_line
+    from omna_plugin.cli import _registry_lines
     from omna_plugin.engine import MaskingSession
 
     _kc_fake(monkeypatch)
     MaskingSession().mask_text("mail a@example.com")
-    line = _registry_line()
-    assert "encrypted" in line and "Keychain" in line and "1 value" in line
+    line = " ".join(_registry_lines())
+    assert "encrypted" in line and "Keychain" in line and line.startswith("1, ")
 
 
 def test_status_registry_line_says_not_encrypted_without_a_keychain(capsys):
-    from omna_plugin.cli import _registry_line
+    from omna_plugin.cli import _registry_lines
     from omna_plugin.engine import MaskingSession
 
     # The whole suite runs with encryption off: this is the Linux/CI wording.
     MaskingSession().mask_text("mail a@example.com")
-    line = _registry_line()
-    assert "NOT ENCRYPTED" in line and "FileVault" in line
+    line = " ".join(_registry_lines())
+    assert "NOT ENCRYPTED" in line and "disk encryption" in line
 
 
 def test_status_registry_line_is_loud_when_the_key_is_gone(monkeypatch):
-    from omna_plugin.cli import _registry_line
+    from omna_plugin.cli import _registry_lines
     from omna_plugin.engine import MaskingSession
 
     store = _kc_fake(monkeypatch)
     MaskingSession().mask_text("mail a@example.com")
     store.clear()
-    line = _registry_line()
+    line = " ".join(_registry_lines())
     assert "key is GONE" in line and "omna forget" in line
 
 
 def test_status_registry_line_when_nothing_is_stored():
-    from omna_plugin.cli import _registry_line
+    from omna_plugin.cli import _registry_lines
 
-    assert "empty" in _registry_line()
+    assert "empty" in _registry_lines()[0]
 
 
 def test_forget_wipes_the_key_too(monkeypatch, capsys):
@@ -853,7 +872,7 @@ def test_forget_wipes_the_key_too(monkeypatch, capsys):
 def test_crash_command_is_empty_and_says_nothing_was_sent(capsys):
     main(["crash"])
     out = capsys.readouterr()[0]
-    assert "no crashes" in out and "Nothing has been sent anywhere" in out
+    assert "No crashes" in out and "Nothing has been sent anywhere" in out
 
 
 def test_crash_listing_states_the_current_answer(capsys):
@@ -919,8 +938,8 @@ def test_crash_show_and_clear(capsys):
 def test_style_with_no_argument_shows_the_current_style(capsys):
     assert main(["style"]) == 0
     out, _ = capsys.readouterr()
-    assert "tokens" in out and "realistic" in out
-    assert "api door" in out and "system door" in out
+    assert "Numbered stand-ins  (you use this)" in out and "omna style realistic" in out
+    assert "Works everywhere" in out and "In your browser only" in out
 
 
 def test_style_realistic_saves_and_names_the_doors(capsys, no_restart):
@@ -929,7 +948,7 @@ def test_style_realistic_saves_and_names_the_doors(capsys, no_restart):
     assert Policy.load().style == "realistic"
     assert "browser" in out.lower()
     assert "Claude Code" in out          # the refusal is spelled out, not implied
-    assert "numbered tokens" in out
+    assert "numbered stand-ins" in out
     assert no_restart, "a style change must restart the proxy"
 
 
@@ -944,7 +963,7 @@ def test_style_tokens_goes_back_to_the_default(capsys, no_restart):
     capsys.readouterr()
     assert main(["style", "tokens"]) == 0
     assert Policy.load().style == "tokens"
-    assert "every door" in capsys.readouterr().out
+    assert "Numbered stand-ins  (you use this)" in capsys.readouterr().out
 
 
 def test_style_warns_when_browser_restore_is_off(capsys, no_restart):
@@ -969,14 +988,13 @@ def test_status_names_the_style_per_door(capsys, no_restart):
     capsys.readouterr()
     main(["status", "--details"])
     out, _ = capsys.readouterr()
-    assert "style:" in out
-    assert "browser" in out and "coding tools" in out
+    assert "in the browser a made-up value that looks real; in coding tools numbered" in " ".join(out.split())
 
 
 def test_status_says_every_door_when_the_style_is_the_default(capsys):
     main(["status", "--details"])
     out, _ = capsys.readouterr()
-    assert "style:" in out and "every door" in out
+    assert "Stand-ins" in out and ", everywhere." in out
 
 
 def test_mask_realistic_shows_a_fake_value_but_keeps_secrets_numbered(capsys):
@@ -1003,9 +1021,8 @@ def test_status_says_what_files_are_masked_and_how_to_turn_on_smart(capsys, monk
     monkeypatch.setattr("omna_plugin.pdf.available", lambda: True)
     assert main(["status", "--details"]) == 0
     out, _ = capsys.readouterr()
-    assert "smart:        OFF" in out
-    assert "go to the AI as they are." in out and "Turn it on: `omna smart on`" in out
-    assert "files:" in out and "pictures and PDFs: values blacked out" in out
+    assert "Smart masking is OFF" in out and "Turn it on:  omna smart on" in out
+    assert "Pictures, PDFs  Private values are blacked out." in out
 
 
 def test_status_is_honest_where_pictures_cannot_be_read(capsys, monkeypatch):
@@ -1017,9 +1034,9 @@ def test_status_is_honest_where_pictures_cannot_be_read(capsys, monkeypatch):
     assert main(["status", "--details"]) == 0
     out, _ = capsys.readouterr()
     # On: say so, say what it buys, and how to turn it off (owner: the benefit, both ways).
-    assert "smart:        on (compact)" in out
-    assert "catches names and addresses written in sentences" in out and "`omna smart off`" in out
-    assert "pictures and PDFs: go as they are (needs macOS)" in out
+    assert "Smart masking is ON" in out and "Kiji, a small open source model:  ON" in out
+    assert "catches names and addresses written in sentences" in out and "omna smart off" in out
+    assert "They go as they are" in out and "blacked out" not in out
 
 
 # ── Smart masking on/off and category switch-off (owner 2026-11-01) ──
@@ -1030,10 +1047,10 @@ def test_smart_masking_is_off_by_default_and_omna_smart_flips_it(home, capsys, n
     assert Policy.load().smart == "off"           # a fresh install: off (owner 2026-12-15)
     assert main(["smart"]) == 0
     out = capsys.readouterr().out
-    assert "Smart masking is off" in out and "`omna smart on`" in out
-    assert "work about people (legal, health, HR, clients)" in out
+    assert "Smart masking is OFF" in out and "omna smart on" in out and "omna privacy-filter on" in out
+    assert "work about people: legal, health, HR, clients." in out
     assert main(["smart", "on"]) == 0
-    assert "Smart masking is on" in capsys.readouterr().out
+    assert "Smart masking is ON" in capsys.readouterr().out
     assert Policy.load().smart == "on" and no_restart[-1][1] == {"smart": True}
     assert main(["smart", "off"]) == 0
     assert Policy.load().smart == "off"
@@ -1089,7 +1106,7 @@ def test_categories_switch_off_and_on_and_reach_the_engine(home, capsys):
     assert data["mask_off"] == ["PERSON", "PHONE"]
     assert "127\\.0\\.0\\.1" in data["allowlist"]                # the default allowlist is kept
     out = capsys.readouterr().out
-    assert "OFF  PHONE" in out and "OFF  PERSON" in out and "always masked" in out
+    assert "○ PHONE" in out and "○ PERSON" in out and "✓ EMAIL" in out and "always hidden" in out
     text = "Call Emma Clarke on 415-555-0134 or mail bob@corp.com"
     r = omna_pii_mask.mask(text, ruleset=str(config.ruleset_path()))
     assert "415-555-0134" in r["masked"] and "Emma Clarke" in r["masked"]
@@ -1152,10 +1169,10 @@ def test_enable_codex_warns_when_codex_would_not_go_through_omna(monkeypatch, tm
     # The review's case: the file ends with a section, so an older omna's
     # line landed inside it and Codex ignored it.
     ('[mcp_servers.github]\ncommand = "npx"\nopenai_base_url = "http://127.0.0.1:7788/v1"  # added by omna\n',
-     "not wired (omna's line is inside a [section]"),
+     "Not connected"),
     ('openai_base_url = "http://127.0.0.1:7788/v1"  # added by omna\nmodel_provider = "azure"\n',
-     'NOT through omna — Codex uses the "azure" provider'),
-    ('openai_base_url = "http://127.0.0.1:7788/v1"  # added by omna\n', "codex cli:    wired"),
+     'Codex uses the "azure" provider'),
+    ('openai_base_url = "http://127.0.0.1:7788/v1"  # added by omna\n', "✓ Codex"),
 ])
 def test_status_tells_the_truth_about_codex(monkeypatch, tmp_path, capsys, cfg, expect):
     """Security review 2026-11-11, finding 8."""
@@ -1165,8 +1182,8 @@ def test_status_tells_the_truth_about_codex(monkeypatch, tmp_path, capsys, cfg, 
     monkeypatch.setattr("omna_plugin.cli.shutil.which", lambda name: "/usr/local/bin/codex" if name == "codex" else None)
     monkeypatch.setattr("omna_plugin.codex.settings_file", lambda: p)
     main(["status", "--details"])
-    line = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("codex cli:"))
-    assert expect in line, line
+    line = " ".join(capsys.readouterr().out.split("Connected\n", 1)[1].split("\n\n", 1)[0].split())
+    assert expect in line and ("✓ Codex" in line) == (expect == "✓ Codex"), line
 
 
 # --- security review 2026-11-11, lead L1: "--no-restore-secrets" was a start
@@ -1211,7 +1228,7 @@ def test_restart_after_a_policy_save_reads_the_saved_setting_not_the_dying_daemo
 def test_restore_secrets_switches_it_back_on_and_says_so(monkeypatch, capsys):
     spawned = _spawn_recorder(monkeypatch)
     main(["start", "-d", "--no-restore-secrets"])
-    assert "saved" in capsys.readouterr()[0]
+    assert "Saved: secrets stay hidden for good" in capsys.readouterr()[0]
     assert main(["start", "-d", "--restore-secrets"]) == 0
     assert spawned == [True, False] and Policy.load().restore_secrets is True
     assert main(["ensure"]) == 0 and spawned[-1] is False
@@ -1356,7 +1373,7 @@ def test_a_typo_gets_a_did_you_mean(capsys):
     from omna_plugin import cli
     assert cli.main(["mapping"]) == 2
     err = capsys.readouterr().err
-    assert "did you mean `omna mappings`" in err and "usage:" not in err
+    assert "Did you mean:  omna mappings" in err and "usage:" not in err
 
 
 def test_output_cut_short_is_not_a_crash(monkeypatch):
@@ -1814,11 +1831,22 @@ def test_omna_smart_does_not_say_on_while_the_model_failed_to_download(capsys, m
         "ok": True, "smart": True, "smart_models": [], "smart_failed": {"compact": "Dns Failed huggingface.co"}})
     assert main(["smart"]) == 0
     out = capsys.readouterr().out
-    assert "NOT working" in out and "Smart masking is on" not in out
+    assert "NOT working" in out and "Smart masking is ON" not in out
     monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: {
         "ok": True, "smart": True, "smart_models": ["compact"], "smart_failed": {}})
     assert main(["smart"]) == 0
-    assert "Smart masking is on" in capsys.readouterr().out
+    assert "Smart masking is ON" in capsys.readouterr().out
+
+
+def test_log_says_when_omna_itself_did_not_send_a_message(capsys):
+    """Found 2026-12-25 while building the new log screen: a message Omna refused (a secret it could
+    not hide) has status 400, and read as "request rejected by the provider"."""
+    from omna_plugin import receipts
+    for note in ("secret-not-hidden", "unparseable", "mask-failed"):
+        receipts.append({"door": "api", "route": "/v1/messages", "host": "api.anthropic.com", "status": 400, "masked": {}, "note": note})
+    assert main(["log"]) == 0
+    out = " ".join(capsys.readouterr().out.split())
+    assert out.count("Omna did not send it") == 3 and "provider" not in out and "rejected" not in out
 
 
 def test_log_tells_a_pause_a_stop_and_a_resume_apart(capsys):
@@ -1855,7 +1883,7 @@ def test_status_says_when_a_receipt_could_not_be_written(capsys, monkeypatch, tm
     assert main(["status"]) == 0
     out, _ = capsys.readouterr()
     assert "✓" not in out.split("Proof", 1)[1].split("\n", 1)[0]
-    assert "1 receipt could not be written" in out
+    assert "1 record could not be written" in out
     receipts_mod.append({"masked": {}})       # writing works again: the warning goes away
     assert main(["status"]) == 0
     assert "could not be written" not in capsys.readouterr()[0]

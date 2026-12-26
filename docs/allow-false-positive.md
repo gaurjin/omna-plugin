@@ -27,10 +27,15 @@ omna allow support@ourshop.example
 ```
 
 ```text
-omna: added 'support@ourshop.example' to Never hide — Omna leaves it visible from now on (ruleset /Users/alex/.omna/ruleset.json). It applies from the next message.
+  ✓ "support@ourshop.example" is on your Never hide list
+      Omna leaves it visible, starting with your next message.
+
+      Your list is in the O menu, under Settings.
+      Is it a key or a password? Then the AI will see it too. All other
+      secrets stay hidden.
 ```
 
-The path in that line is your own `ruleset.json`. The value is saved there, in the `allowlist` list. Omna escapes it first, so the dot is stored as `\.` and the entry matches this one value only:
+The value is saved in `~/.omna/ruleset.json`, in the `allowlist` list. Omna escapes it first, so the dot is stored as `\.` and the entry matches this one value only:
 
 ```json
 {
@@ -59,17 +64,13 @@ omna mask "Contact support@ourshop.example for help"
 Contact support@ourshop.example for help
 ```
 
-`omna mask` reads the ruleset each time it runs, so it shows the change at once. A proxy that is already running needs a restart, as the `omna allow` line says:
-
-```sh
-omna stop
-omna start -d
-```
+`omna mask` reads the ruleset each time it runs, so it shows the change at once. A running Omna uses it from your next message.
 
 `omna status --details` lists what you have allowed:
 
 ```text
-              Never hide:  support@ourshop.example
+  Your lists
+      Never hide         support@ourshop.example.  Add:  omna allow "WORD"
 ```
 
 Other email addresses are still masked. Only this one is spared.

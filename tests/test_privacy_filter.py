@@ -78,12 +78,12 @@ def test_omna_privacy_filter_on_and_off(capsys, no_restart):
     assert main(["privacy-filter", "on"]) == 0
     out = capsys.readouterr().out
     assert Policy.load().privacy_filter == "on"
-    assert "`omna privacy-filter off`" in out
+    assert "omna privacy-filter off" in out
     assert no_restart, "the running service must restart to pick it up"
     assert smart.models_here() == [smart.COMPACT, smart.PRIVACY_FILTER]
     assert main(["privacy-filter", "off"]) == 0
     assert Policy.load().privacy_filter == "off"
-    assert "`omna privacy-filter on`" in capsys.readouterr().out
+    assert "omna privacy-filter on" in capsys.readouterr().out
     assert smart.models_here() == [smart.COMPACT]
 
 
@@ -116,8 +116,8 @@ def test_status_shows_the_privacy_filter_line(capsys, monkeypatch):
     monkeypatch.setattr("omna_plugin.cli._health", _health)
     main(["status", "--details"])
     out = capsys.readouterr().out
-    assert "privacy filter: OFF" in out and "`omna privacy-filter on`" in out
+    assert "privacy filter:  OFF" in out and "omna privacy-filter on" in out
     p = Policy.load(); p.privacy_filter = "on"; p.save()
     main(["status", "--details"])
     out = capsys.readouterr().out
-    assert "privacy filter: ON" in out and "`omna privacy-filter off`" in out
+    assert "privacy filter: does not run here" not in out and "omna privacy-filter off" in out

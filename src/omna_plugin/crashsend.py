@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import httpx
 
-from . import config, crashlog
+from . import crashlog
 
 ENDPOINT = "https://omna.dev/api/public/crash"
 TIMEOUT = 5.0
@@ -85,21 +85,26 @@ def ask_and_remember(rows: list[dict], *, input_fn=input, out=None) -> bool:
     """
     import sys
 
+    from .screen import Screen
+
     out = out or sys.stderr
     n = len(rows)
-    what = "a problem" if n == 1 else f"{n} problems"
-    print(f"\nomna hit {what} recently and saved the details on this machine.", file=out)
-    print(f"  You can read exactly what was saved:  omna crash", file=out)
-    print("  It is already masked — your prompts and your real values are not in it.", file=out)
+    q = Screen(out)
+    q.note(f"Omna hit {'a problem' if n == 1 else f'{n} problems'} recently",
+           "The details are saved on this computer only, and they are already masked. Your messages and your real values are not in them.",
+           "Read exactly what was saved:  `omna crash`")
+    q.show()
     try:
-        answer = input_fn("  Send it to the developers so it gets fixed? [y/N] ")
+        answer = input_fn("  Send it to the developers, so it gets fixed? [y/N] ")
     except (EOFError, KeyboardInterrupt):
         print("", file=out)
         return False
     yes = str(answer).strip().lower() in ("y", "yes")
     crashlog.remember_choice(yes)
+    after = Screen(out)
     if yes:
-        print("  Thank you. Turn this off any time with `omna crash --never`.", file=out)
+        after.ok("Thank you.", "Stop it any time:  `omna crash --never`")
     else:
-        print("  Nothing was sent, and you will not be asked again.", file=out)
+        after.ok("Nothing was sent, and Omna will not ask again.")
+    after.show()
     return yes

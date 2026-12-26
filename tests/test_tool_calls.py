@@ -211,10 +211,10 @@ def test_the_cli_changes_it_and_status_says_it(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setenv("OMNA_HOME", str(tmp_path))
     assert main(["tool-calls"]) == 0
-    assert "secrets stay hidden" in capsys.readouterr().out
+    assert "✓ Secrets stay hidden" in capsys.readouterr().out
     assert main(["tool-calls", "secrets", "on"]) == 0
     out = capsys.readouterr().out
-    assert "secrets put back" in out and "WARNING" in out
+    assert "! Secrets are put back" in out and "WARNING" in out
     assert Policy.load().tool_calls["secrets"] is True
     assert main(["tool-calls", "personal", "off"]) == 0
     assert Policy.load().tool_calls == {"secrets": True, "personal": False}

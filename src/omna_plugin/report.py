@@ -248,24 +248,13 @@ def build(days: int = 7) -> dict:
     }
 
 
-def _not_masked_words(d: dict) -> str:
-    words = {**receipts.NOT_MASKED_WORDS, "not-a-prompt": "a request that is not a prompt Omna can read"}
-    return ", ".join(f"{words.get(k, k)} ×{v}" for k, v in (d.get("not_masked") or {}).items())
-
-
 def _masking_line(d: dict) -> str:
     m = d.get("by_masking") or {}
-    if not m:
-        return "masking used: not recorded in this period"
-    parts = []
-    if m.get("smart"):
-        parts.append(f"smart (rules + the on-device model) ×{m['smart']}")
-    if m.get("fast"):
-        parts.append(f"fast (rules only) ×{m['fast']}")
-    line = "masking used: " + " · ".join(parts) if parts else "masking used:"
+    parts = [f"{what} for {_n(m[k], 'request')}" for k, what in (("smart", "smart"), ("fast", "fast")) if m.get(k)]
+    line = f"Masking used: {', '.join(parts)}." if parts else ""
     if m.get("fast-smart-not-ready"):
-        line += (f"{' · ' if parts else ' '}FAST ONLY ×{m['fast-smart-not-ready']} — smart masking was on, "
-                 "but its model had not arrived yet")
+        line += (f"{' ' if line else ''}FAST ONLY for {_n(m['fast-smart-not-ready'], 'request')}: smart masking was on, "
+                 "but its model had not arrived yet.")
     return line
 
 
@@ -344,9 +333,9 @@ def _off_total(seconds: int, words: bool = False) -> str:
 def _protection_off_line(d: dict) -> str:
     n = d.get("protection_off_times", 0)
     if not n:
-        return "masking was never paused or stopped in this period"
-    return (f"PROTECTION OFF: paused or stopped {_n(n, 'time')}, {_off_total(d.get('protection_off_seconds', 0))} in total — "
-            "in that time browsers and desktop apps went to the AI unmasked")
+        return "Masking was never paused or stopped in this time."
+    return (f"PROTECTION OFF: paused or stopped {_n(n, 'time')}, {_off_total(d.get('protection_off_seconds', 0), words=True)} in total. "
+            "In that time browsers and desktop apps went to the AI unmasked.")
 
 
 def _ruleset_line(d: dict) -> str:
@@ -354,18 +343,10 @@ def _ruleset_line(d: dict) -> str:
     somebody changed what is NOT masked, and when is in the receipts."""
     rs = d.get("rulesets") or []
     if not rs:
-        return "rules: no ruleset recorded in this period"
+        return ""
     if len(rs) == 1:
-        return f"rules: one ruleset in force the whole period (fingerprint {rs[0]})"
-    return (f"RULES CHANGED: {len(rs)} different rulesets were in force in this period "
-            f"(fingerprints {', '.join(rs)}) — `omna log --json` shows which request used which")
-
-
-def _not_masked_line(d: dict) -> str:
-    n = d.get("requests_not_masked", 0)
-    if not n:
-        return "nothing was sent unread"
-    return f"SENT UNREAD: {_n(n, 'request')} carried something Omna could not read — {_not_masked_words(d)}"
+        return "The same rules were in force the whole time."
+    return f"YOUR RULES CHANGED: {len(rs)} versions were in force. Which message used which:  `omna log --json`"
 
 
 def _why_failed(status: int) -> str:
@@ -383,6 +364,15 @@ def _why_failed(status: int) -> str:
     return f"other ({status})"
 
 
+def _ai_service(why: str) -> str:
+    """"provider" is our word; people read "AI service"."""
+    return re.sub(r"(the )?provider", lambda m: (m[1] or "") + "AI service", why)
+
+
+def why_failed_words(status: int) -> str:
+    return _ai_service(_why_failed(status))
+
+
 # What each door covers, for people who never read the design notes.
 DOOR_WORDS = {
     "api": "coding tools (api)",
@@ -391,8 +381,8 @@ DOOR_WORDS = {
 }
 
 
-HEALTH_LINE = ("health: Omna hid who the patient is; illnesses, medicines, lab results and visit dates "
-               "were left visible on purpose")
+HEALTH_LINE = ("Health data: Omna hid who the patient is. Illnesses, medicines, lab results and visit dates "
+               "were left visible on purpose.")
 
 
 def _health_caught(d: dict) -> bool:
@@ -401,61 +391,78 @@ def _health_caught(d: dict) -> bool:
     return any(w in k.upper() for k in d.get("by_kind") or {} for w in ("HEALTH", "MEDICAL", "INSURANCE", "DIAGNOSIS"))
 
 
-def _speed_sentence(d: dict) -> str:
-    """The two speed numbers, measured on different clocks (Muse QA 2026-11-17:
-    "masking added 151 ms" next to "round trip 11 ms" read as a contradiction).
-    The provider clock starts AFTER masking, and a quick refusal (for example a
-    sign-in error) is answered in a few ms."""
-    return (f"masking took {d['avg_mask_ms']} ms per request on average, before the request leaves this computer "
-            "(the first request after a start also loads the masking model, so it is slower); "
-            f"the AI provider then took {d['avg_ms']} ms on average to answer")
+def messages_by_tool(p: dict) -> list[tuple[str, int]]:
+    """One line per tool: the same site seen by Omna and by its Chrome extension is one."""
+    n: Counter = Counter()
+    for t in p["tools"]:
+        n[t["tool"]] += t["messages"]
+    return n.most_common()
 
 
 def render_text(d: dict) -> str:
-    lines = [
-        f"Omna report  ·  {PERIOD_TITLE.get(d['period_days'], 'Last ' + _n(d['period_days'], 'day'))}"
-        f" (since {d['since']})  ·  generated {d['generated']}",
-        "",
-        # The three agreed counts, the same words as the Proof Report and the menu bar (F17).
-        f"Fields masked {d['plain']['fields_masked']}  ·  Uploads protected {d['plain']['uploads_protected']}"
-        f"  ·  Sent as-is {d['plain']['sent_as_is']}",
-        "",
-        f"PROTECT   {d['requests']} AI requests enabled, 0 blocked  ·  {d['requests_refused']} refused (unparseable)  ·  {d['requests_failed']} provider errors"
-        + (" (" + ", ".join(f"{k} ×{v}" for k, v in (d.get("failed_why") or {}).items()) + ")" if d.get("failed_why") else ""),
-        f"          {_n(d['secrets_caught'], 'secret')} hidden  ·  {_n(d['pii_caught'], 'personal value')} masked  ·  {d['requests_with_catch']} requests had at least one catch",
-    ]
-    if d["by_kind"]:
-        lines.append("          by kind: " + ", ".join(f"{k} ×{v}" for k, v in d["by_kind"].items()))
-    if _health_caught(d):
-        lines.append("          " + HEALTH_LINE)
-    lines.append("          " + _not_masked_line(d))
-    lines.append("          " + _ruleset_line(d))
-    lines.append("          " + _protection_off_line(d))
-    for p in d.get("pauses", []):
-        end = f"back on {p['end']}, {_duration(p['seconds'])}" if p["end"] else "not back on in this period" + _so_far(p, ", ")
-        began = f" (began {p['began']})" if p.get("began") else ""
-        lines.append(f"          {p['how'].lower()} {p['start']}{began} · {end}")
-    lines.append("          " + _masking_line(d))
-    apps_str = " · ".join(
-        f"{k} {v}" + (" (bypassed)" if k in d["bypassed_apps"] else "") for k, v in d["by_app"].items()
-    ) or "none seen"
-    refused = d["refused"]
-    if refused["count"]:
-        refused_str = "refused: " + " · ".join(f"{e['app']} → {e['host']} ×{e['count']}" for e in refused["by_app_host"])
+    """`omna report` in Terminal: the Proof Report's own numbers (``plain``),
+    so the two can never disagree."""
+    from .screen import Screen
+
+    p = d["plain"]
+    s = Screen()
+    day = PERIOD_TITLE.get(d["period_days"], "Last " + _n(d["period_days"], "day"))
+    s.topic("Omna report", f"{day} (since {d['since']})")
+    w = max(len(f"{p[k]:,}") for k in ("fields_masked", "uploads_protected", "sent_as_is"))
+    s.topic("The three numbers")
+    for key, what in (("fields_masked", "Fields masked"), ("uploads_protected", "Uploads protected"), ("sent_as_is", "Sent as-is")):
+        s.lines.append(f"      {s.B}{p[key]:>{w},}{s.R}   {what}")
+
+    if p["fields_masked"]:
+        s.ok("What Omna hid", f"{_n(p['secrets'], 'secret')} and {_n(p['personal_details'], 'personal detail')}")
+        s.grid([f"{k['kind']} {k['fields_masked']:,}" for k in p["kinds"]])
     else:
-        refused_str = "no refusals"
-    lines += [
-        f"SCAN      {len(d['by_upstream'])} AI destination(s): " + ", ".join(f"{k} ({v})" for k, v in d["by_upstream"].items()) + f"  ·  {d['sessions']} Claude Code session(s)",
-        f"          apps: {apps_str}  ·  {refused_str}",
-        f"PROVE     receipt chain {'INTACT' if d['chain']['intact'] else 'BROKEN'} ({d['chain']['receipts']} receipts, {d['chain']['message']})",
-        f"TRUST     {d['what_left_the_machine']}",
-        f"COST      {_speed_sentence(d)}",
-        "",
-        "by day:   " + (", ".join(f"{k}: {v}" for k, v in d["by_day"].items()) or "no requests"),
-        "by door:  " + " · ".join(f"{DOOR_WORDS.get(k, k)} {v}" for k, v in d["by_door"].items()),
-        f"engine {d['engine']}  ·  receipts in {d['home']}",
-    ]
-    return "\n".join(lines)
+        s.off("What Omna hid", "Nothing: no secret and no personal detail was in your messages.")
+    if _health_caught(d):
+        s.under(HEALTH_LINE)
+
+    if p["sent_as_is"]:
+        s.note(f"Sent as-is: {_n(p['sent_as_is'], 'time')}", "Omna could not read these, or you chose to send them as they are:",
+               *(f"    {x['what']}: {x['count']:,}" for x in p["sent_as_is_detail"]))
+    else:
+        s.ok("Sent as-is: nothing", "Omna read every message and file.")
+    if p["partly_checked"]:
+        s.under("Checked, except one part:", *(f"    {x['what']}: {x['count']:,}" for x in p["partly_checked"]))
+
+    s.topic("Where your messages went")
+    if p["tools"]:
+        s.rows([(tool, _n(n, "message")) for tool, n in messages_by_tool(p)])
+        s.under(f"{_n(p['messages_checked'], 'message')} in all.")
+    else:
+        s.under("There were no messages in this time.")
+    failed = sum(p["errors"].values())
+    if failed:
+        s.under(f"{failed:,} did not get through to the AI:", *(f"    {_ai_service(why)}: {n:,}" for why, n in p["errors"].items()))
+    s.under(f"Omna blocked {p['blocked']:,}." if p["blocked"] else "Omna blocked none.")
+    if d["bypassed_apps"]:
+        s.under(f"These apps skipped Omna, because you said so: {', '.join(d['bypassed_apps'])}")
+    if p["connections_closed"]:
+        s.note("Some apps closed the connection themselves", "Nothing was sent those times, so nothing leaked.",
+               *(f"    {x['app']}: {_n(x['count'], 'time')}" for x in p["connections_closed"]))
+
+    (s.ok if p["record_chain_intact"] else s.bad)(
+        "Proof", f"{_n(p['records_on_this_mac'], 'record')} on {config.this_computer()}, none changed." if p["record_chain_intact"]
+        else f"A record was changed or is missing: {d['chain']['message']}")
+    if p["records_not_written"]:
+        s.under(f"{_n(p['records_not_written'], 'record')} could not be written.")
+    s.under(_protection_off_line(d))
+    for x in d.get("pauses", []):
+        began = f" (began {x['began']})" if x.get("began") else ""
+        end = f"back on {x['end']}, {_duration(x['seconds'])}" if x["end"] else "not back on in this time" + _so_far(x, ", ")
+        s.under(f"    {x['how']} {x['start']}{began}, {end}")
+    s.under(*(line for line in (_ruleset_line(d), _masking_line(d)) if line))
+
+    if d["avg_mask_ms"] or d["avg_ms"]:
+        s.topic("Speed", f"Masking took {d['avg_mask_ms']:,} ms per message on average, on {config.this_computer()}.",
+                f"The AI then took {d['avg_ms'] / 1000:.1f} seconds on average to answer.")
+    s.gap()
+    s.rows([("Save or share it:", "`omna report --html report.html`"), ("Another period:", "`omna report --days 30`")], indent=2)
+    return s.text()
 
 
 _HOST_TOOLS = {"chatgpt.com": "ChatGPT (web)", "chat.openai.com": "ChatGPT (web)", "claude.ai": "Claude (web)",
@@ -732,25 +739,21 @@ def merge(shares: list[dict]) -> dict:
 
 
 def render_merge_text(m: dict) -> str:
+    from .screen import Screen
+
     c = m["company"]
-    lines = [
-        f"Omna company report  ·  {m['org']}",
-        f"{_n(m['devices'], 'machine')} reporting"
-        + (f"  ·  {_n(m['duplicates_dropped'], 'duplicate file')} ignored" if m["duplicates_dropped"] else ""),
-        "",
-        f"COMPANY   {c['requests']} AI requests  ·  {c['secrets_caught']} secrets hidden  "
-        f"·  {c['pii_caught']} personal values masked",
-        "",
-        "BY DEPARTMENT",
-    ]
-    width = max((len(d) for d in m["departments"]), default=10)
+    s = Screen()
+    s.topic(f"Omna company report: {m['org']}", f"{_n(m['devices'], 'computer')}"
+            + (f" ({_n(m['duplicates_dropped'], 'duplicate file')} left out)" if m["duplicates_dropped"] else ""))
+    s.ok("The whole company")
+    s.rows([("Requests to AI", f"{c['requests']:,}"), ("Secrets hidden", f"{c['secrets_caught']:,}"),
+            ("Personal details hidden", f"{c['pii_caught']:,}")])
+    s.topic("By department")
     for dept, t in m["departments"].items():
-        lines.append(
-            f"  {dept.ljust(width)}  {t['devices']:>3} machine{'' if t['devices'] == 1 else 's'}  "
-            f"{t['requests']:>6} requests  {t['secrets_caught']:>5} secrets  {t['pii_caught']:>5} personal"
-        )
-    lines += ["", "Counts only. No prompt text, no real values, no usernames — see `omna report --export`."]
-    return "\n".join(lines)
+        s.rows([(dept, f"{_n(t['devices'], 'computer')}, {_n(t['requests'], 'request')}, {_n(t['secrets_caught'], 'secret')}, "
+                       f"{_n(t['pii_caught'], 'personal detail')}")], width=max(map(len, m["departments"])) + 2)
+    s.say("Counts only: no messages, no real values, no names of people.")
+    return s.text()
 
 
 def to_json(d: dict) -> str:
@@ -1017,7 +1020,7 @@ def _so_far(p: dict, lead: str = "") -> str:
 
 
 def _n(n: int, word: str) -> str:
-    return f"{n} {word}{'' if n == 1 else 's'}"
+    return f"{n:,} {word}{'' if n == 1 else 's'}"
 
 
 def list_lines(d: dict) -> list[str]:
@@ -1068,7 +1071,7 @@ def _notes(d: dict) -> list[str]:
         out.append(f"Masking took {d['avg_mask_ms']} ms per message on average, on this Mac.")
     out += list_lines(d)
     if p["errors"]:
-        why = ", ".join(f"{k.replace('the provider', 'the AI service').replace('provider', 'AI service')} {v}"
+        why = ", ".join(f"{_ai_service(k)} {v}"
                         for k, v in p["errors"].items())
         out.append(f"The AI service answered {_n(sum(p['errors'].values()), 'message')} with an error ({why}).")
     closed = p["connections_closed"]

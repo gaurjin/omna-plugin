@@ -44,6 +44,10 @@ def _running(monkeypatch, *commands):
     monkeypatch.setattr(claude_code, "_own_processes", lambda: listing, raising=False)
 
 
+def _first(out):
+    return next(ln.strip() for ln in out.splitlines() if ln.strip())
+
+
 def _status(capsys, *args):
     assert main(["status", *args]) == 0
     return capsys.readouterr().out
@@ -54,13 +58,13 @@ def _status(capsys, *args):
 def test_status_names_a_session_that_skips_user_settings(on, monkeypatch, capsys):
     _running(monkeypatch, "claude", "claude --setting-sources project -p hello")
     out = _status(capsys)
-    assert out.splitlines()[0] == "Omna is on — but 1 Claude Code session is not protected"
-    assert "✓  Claude Code" in out                        # the ordinary sessions still are
-    assert "--setting-sources project" in out and "NOT masked" in out
-    assert f"process {PID + 1}" in out
-    assert "To fix: restart it as ANTHROPIC_BASE_URL=http://127.0.0.1:7788 claude ..." in out
-    assert "user" in out.split("To fix:")[1].splitlines()[1]      # the other way: add user to the list
-    assert "protecting everything" not in out
+    assert _first(out) == "Omna is on, but 1 thing is not protected." and "1 Claude Code session" in out
+    assert "✓ Still protected\n      Claude Code" in out                        # the ordinary sessions still are
+    assert "--setting-sources project" in " ".join(out.split()) and "NOT masked" in " ".join(out.split())
+    assert f"process {PID + 1}" in " ".join(out.split())
+    assert "ANTHROPIC_BASE_URL=http://127.0.0.1:7788 claude\n" in out and "Restart it like this:" in out
+    assert "add user to its" in out.split("To fix:")[1]      # the other way: add user to the list
+    assert "whole Mac is protected" not in out
     assert max(len(l) for l in out.splitlines()) <= 80, max(out.splitlines(), key=len)
 
 
@@ -69,17 +73,17 @@ def test_status_counts_sessions_an_sdk_started_with_no_sources(on, monkeypatch, 
     _running(monkeypatch, "claude --output-format stream-json --setting-sources  --input-format stream-json",
              "node /opt/app/node_modules/@anthropic-ai/claude-agent-sdk/cli.js --setting-sources=local")
     out = _status(capsys)
-    assert out.splitlines()[0] == "Omna is on — but 2 Claude Code sessions are not protected"
-    assert f"processes {PID}, {PID + 1}" in out and "NOT masked" in out
+    assert _first(out) == "Omna is on, but 1 thing is not protected." and "2 Claude Code sessions" in out
+    assert f"processes {PID}, {PID + 1}" in " ".join(out.split()) and "NOT masked" in " ".join(out.split())
     assert max(len(l) for l in out.splitlines()) <= 80, max(out.splitlines(), key=len)
 
 
 def test_status_details_names_the_session_too(on, monkeypatch, capsys):
     _running(monkeypatch, "claude --setting-sources project")
     out = _status(capsys, "--details")
-    line = next(l for l in out.splitlines() if "NOT masked" in l)
-    assert line.startswith("claude code:") and "--setting-sources project" in line and f"process {PID}" in line
-    assert "ANTHROPIC_BASE_URL=http://127.0.0.1:7788" in line
+    out = " ".join(out.split())
+    assert "✗ 1 open Claude Code session is NOT masked" in out and "--setting-sources project" in out and f"process {PID}" in out
+    assert "ANTHROPIC_BASE_URL=http://127.0.0.1:7788" in out
 
 
 def test_ordinary_sessions_get_no_warning(on, monkeypatch, capsys):
@@ -87,7 +91,7 @@ def test_ordinary_sessions_get_no_warning(on, monkeypatch, capsys):
              "claude --setting-sources=user", "/opt/claude-code/bin/claude mcp serve --port 28471",
              "grep -r --setting-sources project docs", "vim notes-on-claude.md")
     out = _status(capsys)
-    assert out.splitlines()[0] == "Omna is on — protecting everything below"
+    assert _first(out) == "Omna is on."
     assert "NOT masked" not in out and "--setting-sources" not in out
     assert "NOT masked" not in _status(capsys, "--details")
 
@@ -97,7 +101,7 @@ def test_no_second_warning_while_omna_is_off(on, monkeypatch, capsys):
     monkeypatch.setattr(cli, "_health", lambda port, **k: None)
     _running(monkeypatch, "claude --setting-sources project")
     out = _status(capsys)
-    assert out.splitlines()[0] == "Omna is OFF — nothing is masked" and "--setting-sources" not in out
+    assert _first(out) == "Omna is OFF. Nothing is masked." and "--setting-sources" not in out
 
 
 # ---------------------------------------------------------------- which sessions

@@ -77,9 +77,9 @@ def test_today_shows_the_part_of_a_pause_that_began_before_midnight(monkeypatch)
     assert d["protection_off_seconds"] == 5 * 60, "only 00:00 to 00:05 is in today"
     assert d["pauses"] == [{"start": "2026-12-18 00:00", "end": "2026-12-18 00:05", "seconds": 300,
                             "how": "Paused", "began": "2026-12-17 23:55"}]
-    assert "never paused" not in text
-    assert "PROTECTION OFF: paused or stopped 1 time, about 5 min in total" in text
-    assert "began 2026-12-17 23:55" in text
+    assert "never paused" not in text.lower()
+    assert "PROTECTION OFF: paused or stopped 1 time, about 5 minutes in total" in " ".join(text.split())
+    assert "began 2026-12-17 23:55" in " ".join(text.split())
     assert "Protection was off" in page and "Omna was paused or stopped 1 time, about 5 minutes in total." in page
     assert report.export_dict(d)["protection_was_off"] == d["pauses"]
 
@@ -94,8 +94,8 @@ def test_today_shows_a_pause_from_before_midnight_that_is_still_going_on(monkeyp
     assert d["protection_off_seconds"] == 10 * 60, "00:00 until the report was made at 00:10"
     assert d["pauses"] == [{"start": "2026-12-18 00:00", "end": None, "seconds": 600,
                             "how": "Stopped", "began": "2026-12-17 23:55"}]
-    assert "never paused" not in text
-    assert "not back on in this period, 10 minutes so far" in text
+    assert "never paused" not in text.lower()
+    assert "not back on in this time, 10 minutes so far" in " ".join(text.split())
     assert "not back on in this period" in page and "10 minutes so far" in page
 
 
@@ -106,7 +106,7 @@ def test_a_pause_that_ended_before_midnight_is_not_in_today(monkeypatch):
         d = _today_at_0010(monkeypatch)
         text = report.render_text(d)
     assert d["protection_off_times"] == 0 and d["protection_off_seconds"] == 0 and d["pauses"] == []
-    assert "masking was never paused or stopped in this period" in text
+    assert "Masking was never paused or stopped in this time" in text
 
 
 def test_a_pause_still_going_on_counts_its_time_so_far(monkeypatch):

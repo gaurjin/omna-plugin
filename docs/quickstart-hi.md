@@ -55,7 +55,7 @@ omna mask --realistic "email jane.doe@example.com, key AKIAIOSFODNN7EXAMPLE, pho
 # email robert.jones@example.org, key [SECRET_AWS_KEY_N], phone 415-555-0128
 #  ...the key stays a label on purpose. See "Two masking styles" below.
 
-omna log         # one line per request: time, route, status, ms, what was masked (and "NOT masked: ..." for anything Omna could not read)
+omna log         # one line per request: time, app, where it went, what was hidden (and "NOT masked: ..." for anything Omna could not read)
 omna log --verify
 ```
 

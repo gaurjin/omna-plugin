@@ -133,10 +133,15 @@ sudo update-ca-certificates
 
 Some apps **pin** their certificate: they check the fingerprint themselves and reject anything
 else, no matter what your trust store says. Omna does not try to defeat that. It refuses the
-request rather than sending it unmasked, and names the app:
+request rather than sending it unmasked, and names the app in `omna status --details`:
 
 ```
-refused:      SomeApp → api.example.com ×3 (pinned)  → omna bypass app "SomeApp"
+  ! Apps that refused Omna today
+      SomeApp  3 times  (api.example.com)
+
+      ...
+      If an app keeps refusing, let it skip Omna:
+          omna bypass app "SomeApp"
 ```
 
 Run that `omna bypass` command if you would rather that app's traffic go straight out untouched.

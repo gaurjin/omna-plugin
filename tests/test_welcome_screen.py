@@ -57,7 +57,7 @@ def test_things_to_do_once_show_only_when_they_apply():
 
 def test_the_commands_are_the_same_list_omna_help_prints(capsys):
     assert cli.main(["help"]) == 0
-    help_rows = [ln.strip() for ln in capsys.readouterr()[0].splitlines() if ln.startswith("  omna ")]
+    help_rows = [ln.strip() for ln in capsys.readouterr()[0].splitlines() if ln.startswith("      omna ")]
     start = APPROVED.index("  Commands you will use")
     welcome_rows = [ln.strip() for ln in APPROVED[start:].splitlines() if ln.startswith("      omna ")]
     assert welcome_rows == help_rows and len(help_rows) == 9

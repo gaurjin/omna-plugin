@@ -265,7 +265,8 @@ def test_48_uninstall_leaves_no_omna_path_in_a_fake_home(tmp_path, monkeypatch, 
             and p != keep and p != keep.parent]
     assert left == [], left
     assert keep.exists()
-    assert "Deleted" in out and "smart masking models" in out and "Keychain" in out
+    out = " ".join(out.split())
+    assert "Omna's data deleted" in out and "smart masking models" in out and "~/.omna" in out
 
 
 # --- 49. the 9 everyday commands: now tests/test_one_help_command.py ---------
@@ -277,7 +278,7 @@ def test_49_commands_off_the_short_list_still_work(capsys):
 def test_51_menubar_and_uninstall_help_say_what_is_true(capsys):
     assert cli.main(["help", "all"]) == 0
     out = capsys.readouterr()[0]
-    menubar = re.search(r"^  omna menubar\s+(.*)$", out, re.M).group(1)
+    menubar = re.search(r"^      omna menubar\s+(.*)$", out, re.M).group(1)
     assert "Uninstall" not in menubar
     with pytest.raises(SystemExit):
         cli.main(["uninstall", "--help"])

@@ -138,25 +138,32 @@ def test_the_record_says_which_masking_a_request_really_got(tmp_path, monkeypatc
     d = report.build(7)
     assert d["by_masking"] == {"fast": 1, "fast-smart-not-ready": 1, "smart": 1}
     text = report.render_text(d)
-    assert "masking used: smart (rules + the on-device model) ×1 · fast (rules only) ×1" in text
-    assert "FAST ONLY ×1 — smart masking was on, but its model had not arrived yet" in text
+    text = " ".join(text.split())
+    assert "Masking used: smart for 1 request, fast for 1 request." in text
+    assert "FAST ONLY for 1 request: smart masking was on, but its model had not arrived yet." in text
 
 
-def test_status_says_failed_when_the_smart_model_did_not_download():
+def test_status_says_failed_when_the_smart_model_did_not_download(monkeypatch):
     """Muse QA B4 (2026-11-17): status said smart masking was "on" (loading)
     forever when the model never arrived. It must say FAILED and that only
     fast masking (rules) is running."""
     from omna_plugin import cli, menubar
 
-    lines = cli.smart_message(True, [], {"privacy filter": "connection refused"})
-    assert lines[0].startswith("smart:        FAILED")
-    assert "fast masking only" in lines[0] and "connection refused" in lines[0]
+    def block(*a, **k):
+        s = cli.Screen()
+        cli._smart_block(s, *a, **k)
+        return " ".join(s.text().split())
+
+    failed = block(True, [], {"compact": "connection refused"})
+    assert "Smart masking is NOT working" in failed and "is ON" not in failed
+    assert "Fast masking still works" in failed and "connection refused" in failed
     # still downloading, nothing failed: say downloading, not failed
-    assert "downloading" in cli.smart_message(True, [], {})[0]
+    assert "downloading now" in block(True, [], {}) and "NOT working" not in block(True, [], {})
     # one model ready, the other failed: on, and the failure named
-    mixed = cli.smart_message(True, ["compact"], {"privacy filter": "disk full"})[0]
-    assert mixed.startswith("smart:        on (compact)") and "privacy filter failed" in mixed
-    assert cli.smart_message(False, [], {})[0] == "smart:        OFF"
+    monkeypatch.setenv("OMNA_RAM_GB", "16")
+    mixed = block(True, ["compact"], {"openai-privacy-filter": "disk full"}, pf_wanted=True)
+    assert "Smart masking is ON" in mixed and "OpenAI privacy filter: did not download (disk full)" in mixed
+    assert "Smart masking is OFF" in block(False, [], {})
 
 
 def test_a_failed_download_is_forgotten_once_it_succeeds(monkeypatch):

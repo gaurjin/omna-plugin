@@ -18,6 +18,7 @@ def off_a_mac(monkeypatch, tmp_path):
     monkeypatch.setenv("OMNA_HOME", str(tmp_path / "omna-home"))
     monkeypatch.setattr("sys.platform", "linux")
     monkeypatch.setattr("omna_plugin.installping.send_uninstall", lambda: None)
+    monkeypatch.setattr(cli, "_open_claude_code", lambda: 0)
 
 
 def _curl_install(tmp_path, monkeypatch, name="omna-plugin"):
@@ -37,7 +38,7 @@ def _curl_install(tmp_path, monkeypatch, name="omna-plugin"):
 
 def _last_line(capsys) -> tuple[str, str]:
     out = capsys.readouterr()[0]
-    return out, out.strip().splitlines()[-1]
+    return out, " ".join(out.strip().split("\n\n")[-1].split())       # the last block, on one line
 
 
 def test_uninstall_removes_the_program_the_install_line_put_there(off_a_mac, tmp_path, monkeypatch, capsys):
@@ -55,7 +56,7 @@ def test_uninstall_leaves_a_copy_that_is_not_the_installed_program(off_a_mac, tm
     assert cli.main(["uninstall"]) == 0
     assert prefix.exists() and link.is_symlink()
     out, last = _last_line(capsys)
-    assert "no longer masks anything" in last and str(prefix) in last
+    assert "no longer masks anything" in last and str(prefix) in last and "The program removed" not in out
     assert "uv tool uninstall" not in out and "brew uninstall" not in out
 
 
@@ -91,7 +92,7 @@ def test_uninstall_says_so_when_the_program_could_not_be_removed(off_a_mac, tmp_
     monkeypatch.setattr(cli.shutil, "rmtree", lambda p, **kw: refuse(p) if str(p) == str(prefix) else real(p, **kw))
     assert cli.main(["uninstall"]) == 1
     _, last = _last_line(capsys)
-    assert "WARNING" in last and str(prefix) in last
+    assert "WARNING" in last and str(prefix) in last and "is removed from" not in last
 
 
 def test_the_command_link_goes_too_when_the_home_folder_sits_behind_a_link(off_a_mac, tmp_path, monkeypatch, capsys):

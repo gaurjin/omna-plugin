@@ -64,7 +64,7 @@ def _run_batch(lines: list[str], why: str, stop_on_error: bool = True) -> int:
         (config.home() / "setup.sh").unlink()
     except OSError:
         pass
-    print(f"omna: {why} — these {len(lines)} commands will run as administrator (one password prompt):")
+    print(f"\n  These {len(lines)} commands run as administrator (one password prompt), for: {why}")
     for l in lines:
         print("      " + l)
     script = ("set -e\n" if stop_on_error else "") + "\n".join(lines) + "\n"

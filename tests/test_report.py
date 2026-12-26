@@ -29,7 +29,7 @@ def test_report_aggregates_receipts():
     assert d["sessions"] == 1 and d["requests_with_catch"] == 1
     assert d["chain"]["intact"] is True and d["chain"]["receipts"] == 3
     text = report.render_text(d)
-    assert "3 AI requests enabled" in text and "1 secret hidden" in text and "INTACT" in text
+    assert "1 secret and 2 personal details" in text and "3 records on this" in text and "none changed" in text
     page = report.render_html(d)
     assert "<html" in page and "AWS key" in page and "@" not in page   # plain kind words (issue 10)
 
@@ -37,7 +37,7 @@ def test_report_aggregates_receipts():
 def test_report_on_empty_receipts():
     d = report.build(days=7)
     assert d["requests"] == 0 and d["by_kind"] == {}
-    assert "no requests" in report.render_text(d)
+    assert "There were no messages in this time." in report.render_text(d)
 
 
 def test_report_by_app_counts():
@@ -91,13 +91,10 @@ def test_render_text_shows_apps_door_and_refused():
     receipts.append({"route": "/v1/messages", "upstream": "api.anthropic.com", "host": "api.anthropic.com", "status": 0, "door": "deep", "app": "Claude Desktop", "masked": {}, "secrets": 0, "pii": 0, "note": "tls-refused"})
     d = report.build(days=7)
     text = report.render_text(d)
-    assert "apps:" in text
-    assert "Google Chrome" in text
-    assert "Claude 1 (bypassed)" in text   # per-app bypass tag, not just a global count
-    assert "refused:" in text
-    assert "Claude Desktop" in text and "api.anthropic.com" in text
-    assert "by door:" in text
-    assert "system" in text and "deep" in text
+    assert "Where your messages went" in text
+    assert "These apps skipped Omna, because you said so: Claude\n" in text   # named, not just a global count
+    assert "closed the connection themselves" in text and "Claude Desktop: 1 time" in text
+    assert "door" not in text                                                  # our own word, never on a screen
 
 
 def test_render_html_shows_apps_and_door_and_stays_safe():
@@ -333,9 +330,9 @@ def test_report_explains_speed_doors_and_provider_errors():
     d = report.build(days=7)
     text = report.render_text(d)
     assert "round trip" not in text
-    assert "before the request leaves this computer" in text and "the AI provider then took" in text
-    assert "coding tools (api)" in text and "browsers and desktop apps (system)" in text
-    assert "sign-in refused by the provider ×1" in text and "provider rate limit ×1" in text
+    assert "Masking took" in text and "The AI then took" in text
+    assert "provider" not in text
+    assert "sign-in refused by the AI service: 1" in text and "AI service rate limit: 1" in text
     html_out = report.render_html(d)
     assert "round trip" not in html_out and "sign-in refused by the AI service" in html_out
     assert "provider" not in html_out
@@ -346,15 +343,14 @@ def test_report_says_medical_facts_stay_visible_when_health_data_was_caught():
     medical facts — the report says so plainly when health data was masked."""
     receipts.append({"route": "/v1/messages", "upstream": "api.anthropic.com", "status": 200, "door": "api", "masked": {"HEALTH": 2}, "secrets": 0, "pii": 2})
     d = report.build(days=7)
-    line = "health: Omna hid who the patient is; illnesses, medicines, lab results and visit dates were left visible on purpose"
-    assert line in report.render_text(d)
-    assert line in report.render_text(d)
+    line = "Health data: Omna hid who the patient is. Illnesses, medicines, lab results and visit dates were left visible on purpose."
+    assert line in " ".join(report.render_text(d).split())
     assert "Health data: Omna hid who the patient is." in report.render_html(d)
 
 
 def test_no_health_line_without_health_data():
     receipts.append({"route": "/v1/messages", "upstream": "api.anthropic.com", "status": 200, "door": "api", "masked": {"EMAIL": 1}, "secrets": 0, "pii": 1})
-    assert "health:" not in report.render_text(report.build(days=7))
+    assert "Health data" not in report.render_text(report.build(days=7))
 
 
 def test_the_terminal_report_uses_the_agreed_counts_and_the_real_period():

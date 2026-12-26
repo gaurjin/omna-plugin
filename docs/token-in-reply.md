@@ -51,7 +51,7 @@ too). What goes back into a tool's commands and files is a separate rule, below.
    omna log
    ```
 
-   `omna status --details` says whether the proxy is running and which doors are open. `omna log`
+   `omna status --details` says whether Omna is running and what it covers. `omna log`
    shows whether the request reached Omna at all. No line there means it never did, and then the
    stand-in was not made by this Omna.
 

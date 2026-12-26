@@ -33,14 +33,12 @@ curl -sS http://127.0.0.1:7788/v1/messages \
 `omna log` shows the record Omna wrote for that request:
 
 ```text
-time                 route                         st     ms  masked
-2026-12-18 10:40:02  /v1/messages                 400      1  -
+  Time      App            Sent to  What was hidden
+  10:40 AM  A coding tool  Claude   Omna did not send it: it held a secret Omna
+                                    could not hide
 ```
 
-- `route` and `time`: which request it was and when.
-- `st: 400`: Omna's own answer. Nothing came back from the provider.
-- `ms`: how long the check took.
-- `masked: -`: nothing was rewritten, because nothing was sent.
+Nothing was hidden, because nothing was sent.
 
 The same record in `omna log --json` carries the reason in its `note` field (shortened here to the fields that matter):
 

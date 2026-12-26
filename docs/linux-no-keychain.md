@@ -14,27 +14,28 @@ Run the full status screen.
 omna status --details
 ```
 
-Look for the line that starts with `registry:`. Example (the line is cut short here, see below):
+Look for **Hidden values**, under "Records":
 
 ```text
-registry:     /home/devuser/.omna/registry.json (3 values, NOT ENCRYPTED)  (no macOS Keychain here, so file permissions are the only protection ...
+      Hidden values  3, NOT ENCRYPTED
+                     There is no macOS Keychain here, so only the file's
+                     permissions protect it. Turn on disk encryption.
+                     ~/.omna/registry.json
 ```
 
 What to read in it:
 
 - `NOT ENCRYPTED` means the file is plain JSON on disk.
-- `no macOS Keychain here, so file permissions are the only protection` means Omna has nowhere to keep a key on this machine.
-- The real line ends with the words `turn FileVault on`. FileVault is the macOS name for full-disk encryption. On Linux, read it as "turn on full-disk encryption" (see step 5).
+- `There is no macOS Keychain here` means Omna has nowhere to keep a key on this machine.
+- `Turn on disk encryption` is step 5 below.
 
-If no values are stored yet, the same line says `empty` and `no values stored yet` instead. There is nothing to protect yet.
+If no values are stored yet, it says `none yet (the list is empty)` instead. There is nothing to protect yet.
 
-The short screen, plain `omna status`, also warns you. While the proxy is running and the registry holds at least one value, it prints a warning line with this text:
+The short screen, plain `omna status`, also warns you. While the proxy is running and the registry holds at least one value, it prints:
 
 ```text
-Your real values are NOT encrypted on this Mac
+  ! Your real values are NOT encrypted on this computer
 ```
-
-It says "Mac" on Linux too. It means the machine you are on.
 
 ## 2. Find the file
 
@@ -150,7 +151,7 @@ Full-disk encryption protects a machine that is off or locked at the boot prompt
 
 ## Quick checklist
 
-- `omna status --details` shows `NOT ENCRYPTED` on the `registry:` line. This is expected on Linux.
+- `omna status --details` shows `NOT ENCRYPTED` next to **Hidden values**. This is expected on Linux.
 - `registry.json` is mode `600` and its folder is mode `700`.
 - Both are owned by your own user.
 - No group, other or ACL entry can read them.

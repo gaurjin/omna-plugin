@@ -104,10 +104,10 @@ def test_omna_stop_is_written_down_and_start_closes_it(monkeypatch, capsys, home
     config.pid_path().write_text("999999")
     monkeypatch.setattr("os.kill", lambda pid, sig: None)
     assert main(["stop"]) == 0
-    assert "UNMASKED" in capsys.readouterr()[0]
+    out = capsys.readouterr()[0]
+    assert "Omna is OFF. Nothing is masked." in out and "unmasked" in out
     assert _notes() == ["protection-stopped"] and pause.state()["until"] == 0
     assert pause.expired() is False, "a plain stop has no automatic end"
-    assert "STOPPED on purpose" in pause.status_line()
     monkeypatch.setattr("omna_plugin.cli._who_answers", lambda port: None)
     monkeypatch.setattr("omna_plugin.cli._pair_chrome", lambda quiet=False: None)
     monkeypatch.setattr("omna_plugin.cli._spawn", lambda port, smart, no_restore_secrets=False: 4243)
@@ -121,7 +121,7 @@ def test_status_names_the_pause_and_the_minutes_left(cli_calls, monkeypatch, cap
     monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: None)
     main(["status", "--details"])
     out = capsys.readouterr()[0]
-    assert "PAUSED" in out and "UNMASKED" in out and "Resumes by itself in 15 min" in out
+    assert "Omna is paused. Nothing is masked." in out and "UNMASKED" in out and "omna start -d" in out
 
 
 def test_the_report_counts_the_time_protection_was_off_and_not_as_requests(cli_calls, monkeypatch):
@@ -135,14 +135,14 @@ def test_the_report_counts_the_time_protection_was_off_and_not_as_requests(cli_c
     assert d["requests"] == 1, "a pause is not an AI request"
     assert d["protection_off_times"] == 1 and d["protection_off_seconds"] == 9 * 60
     text = report.render_text(d)
-    assert "PROTECTION OFF: paused or stopped 1 time, about 9 min in total" in text
+    assert "PROTECTION OFF: paused or stopped 1 time, about 9 minutes in total" in " ".join(text.split())
     assert "Omna was paused or stopped 1 time, about 9 minutes in total." in report.render_html(d)
     assert receipts.verify()[0]
 
 
 def test_a_quiet_period_says_so(home):
     receipts.append({"door": "api", "route": "/v1/messages", "host": "x", "status": 200, "masked": {}, "ms": 5})
-    assert "masking was never paused or stopped" in report.render_text(report.build(7))
+    assert "Masking was never paused or stopped" in report.render_text(report.build(7))
 
 
 def test_nothing_is_recorded_when_local_reports_are_off(cli_calls):

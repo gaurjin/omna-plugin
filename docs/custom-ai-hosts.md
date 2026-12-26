@@ -27,8 +27,8 @@ omna hosts add llm.example.com
 ```
 
 ```text
-omna: saved. Omna restarted, so this applies now.
-omna: added llm.example.com
+  ✓ Omna now checks llm.example.com
+      Saved. Omna restarted, so this applies now.
 ```
 
 What this does:
@@ -57,8 +57,9 @@ omna hosts remove llm.example.com
 ```
 
 ```text
-omna: saved. Omna restarted, so this applies now.
-omna: removed llm.example.com
+  ○ Omna no longer checks llm.example.com
+      Messages to it go out as they are.
+      Saved. Omna restarted, so this applies now.
 ```
 
 After the restart the site goes straight to the internet again and nothing on it is masked.
@@ -67,8 +68,8 @@ Things to know:
 
 - **Removing a built-in site** (for example `chatgpt.com`) is remembered. It stays off the list after you update Omna, even though newer versions still ship it as built in. Run `omna hosts add chatgpt.com` to bring it back.
 - **Removing a subdomain does not help if its parent is on the list.** With `llm.example.com` listed, `omna hosts remove chat.llm.example.com` changes nothing, because the parent entry still covers it. Remove the parent instead.
-- **Removing a hostname that is not on the list** still prints `omna: removed ...`. Run `omna hosts` to check what is actually listed.
-- `omna hosts add` and `omna hosts remove` without a hostname stop with `needs a HOST` and change nothing.
+- **Removing a hostname that is not on the list** still prints `Omna no longer checks ...`. Run `omna hosts` to check what is actually listed.
+- `omna hosts add` and `omna hosts remove` without a hostname ask `Which address?` and change nothing.
 
 ## Hosts or bypass?
 
