@@ -647,7 +647,7 @@ upload is refused, never sent.
 
 ## Free vs paid
 
-Everything in this repository is free. The paid layer, for teams, is the proof: a signed weekly evidence pack
+Everything in this repository is free. The paid layer, for one person or a team, is the proof: a signed weekly evidence pack
 built from these receipts, per-machine coverage, and org-wide rulesets. See a sample at
 [omna.dev/sample-report](https://omna.dev/sample-report).
 

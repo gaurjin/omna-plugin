@@ -22,7 +22,7 @@ So we decided to run an experiment, and we would like you in it.
 
 From **January 1 to June 30, 2027**, take Omna into your real work. There is no assignment. It is a blank canvas. Use it every day. Guard your team. Teach a class. Make videos. Bring a client. Or do something we never thought of. Then tell us what you found: where it held, and where it broke.
 
-**One thing is certain.** Today the proof report for your own computer is free for everyone. Teams pay for the team report. For every Guardian's team of up to 20 people, it stays free until June 30, 2029.
+**One thing is certain.** Everyone gets the proof report free for 30 days, and pays for it after that. Guardians don't: for you and your team of up to 20 people, the report stays free until June 30, 2029.
 
 **And if your work moves us?**
 
