@@ -69,6 +69,7 @@ REPORT_LABEL = "See what Omna hid today…"
 SETTINGS_LABEL = "Settings…"
 LOG_LABEL = "Open log"
 UNINSTALL_LABEL = "Uninstall Omna…"
+FINISH_LABEL = "Finish update"
 
 ROUTE_SECONDS = 30   # how often to re-read which network carries this Mac's internet
 _route_cache: dict = {"at": 0.0, "val": None}
@@ -452,19 +453,22 @@ def _open_report(port: int = config.DEFAULT_PORT) -> None:
 
 def menu_view(h: dict | None, today: tuple[int, int] | None = None, route=None,
               claude_code_on: bool = True) -> dict:
-    """What the menu says, in plain words. {"on", "paused_min", "panel", "count"}."""
+    """What the menu says, in plain words. {"on", "paused_min", "panel", "count", "unfinished"}."""
     from . import ruleset, updatecheck
 
-    new = updatecheck.available()            # open item 55
+    old = updatecheck.not_finished(h)        # item 68: an update that stopped half-way
+    new = None if old else updatecheck.available()            # open item 55
     update = [(f"Update available: Omna {new}", "text")] if new else []
+    if old:
+        update = [(f"Update not finished. Omna {old} is still running." + ("" if sys.platform == "darwin" else " See: omna status"), "text")]
     update += [(said, "text") for said in ruleset.notes()]
     if not h or pause.masking_off():
         left = pause.minutes_left()
         if left is not None:
-            return {"on": False, "paused_min": left, "count": None, "panel": [
+            return {"on": False, "paused_min": left, "count": None, "unfinished": old, "panel": [
                 ("Omna is paused — nothing is hidden", "alert"),
                 (f"It turns back on by itself in {left} min", "text"), *update]}
-        return {"on": False, "paused_min": None, "count": None, "panel": [
+        return {"on": False, "paused_min": None, "count": None, "unfinished": old, "panel": [
             ("Omna is off — nothing is hidden", "alert"),
             ("AI apps and websites see everything you send", "text"), *update]}
     _msgs, details = today or (0, 0)
@@ -484,7 +488,7 @@ def menu_view(h: dict | None, today: tuple[int, int] | None = None, route=None,
                        + ("Claude Code, Chrome, Mac apps" if claude_code_on else "Chrome, Mac apps"), "text"))
     if h.get("masking") == "fast-smart-not-ready" and h.get("smart_failed"):
         panel.append(("Names in sentences are NOT hidden — restart Omna", "alert"))
-    return {"on": True, "paused_min": None, "count": count, "panel": panel + update}
+    return {"on": True, "paused_min": None, "count": count, "unfinished": old, "panel": panel + update}
 
 
 TICK_ROWS = [("item", RESTORE_LABEL, "restore", "restore"), ("item", STYLE_LABEL, "style", "style"),
@@ -505,6 +509,8 @@ def menu_rows(v: dict) -> list:
     Info lines, then the two things a person does here, the three ticks,
     settings and the log, then uninstall and quit."""
     rows = [("info", text, style) for text, style in v["panel"]] + [("sep",), _pause_row(v)]
+    if sys.platform == "darwin" and v["unfinished"]:
+        rows.insert(-2, ("item", FINISH_LABEL, "finish", None))
     if v["on"]:
         rows.append(("item", REPORT_LABEL, "report", None))
     return rows + [("sep",), *TICK_ROWS, ("sep",),
@@ -577,6 +583,8 @@ def _wiring(state: dict, seen: dict, port: int) -> tuple[dict, dict]:
 
         return app_bundle.login_item_enabled()
 
+    from . import menupanel
+
     actions = {
         "pause": lambda: _toggle_masking(seen["h"], state),
         "report": lambda: _open_report(port),
@@ -586,6 +594,7 @@ def _wiring(state: dict, seen: dict, port: int) -> tuple[dict, dict]:
         "style": lambda: _toggle_realistic_style(),
         "settings": lambda: threading.Thread(target=_settings_dialog, args=(actions, checks), daemon=True).start(),
         "log": lambda: _open_log(),
+        "finish": lambda: menupanel.finish_update(),
         "uninstall": lambda icon: _confirm_and_uninstall(icon, state),
         "quit": lambda icon: _quit(icon),
     }

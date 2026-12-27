@@ -17,8 +17,10 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 import time
+from pathlib import Path
 
 import httpx
 
@@ -40,8 +42,48 @@ def update_line() -> str:
     return "brew upgrade omna" if getattr(sys, "frozen", False) else "curl -fsSL https://omna.dev/cli/install.sh | bash"
 
 
+def finish_line() -> str:
+    """The one line that finishes an update that stopped half-way (item 68). The install line
+    also repairs files that were only partly copied. `brew upgrade` does nothing the
+    second time; there only the setup is left."""
+    return "omna init" if getattr(sys, "frozen", False) else update_line()
+
+
 def installed() -> str:
+    """The version on disk now, which after an update is not the one this program started as."""
+    if getattr(sys, "frozen", False):
+        # Homebrew: .../Caskroom/omna/1.24/omna/omna, one folder per version.
+        there = Path(sys.executable).resolve().parents[2]
+        found = [p.parent.parent.name for p in there.glob("*/omna/omna") if _numbers(p.parent.parent.name)]
+        if found:
+            return max(found, key=_numbers)
     return config.plugin_version()
+
+
+def older_running(h: dict | None) -> str | None:
+    """The version of the running service (its health answer) when it is OLDER than the
+    installed one, else None. Only when both numbers are known."""
+    running = (h or {}).get("plugin")
+    mine, its = _numbers(installed()), _numbers(running)
+    return running if mine and its and its < mine else None
+
+
+# An update at work: uv copying the files, or the setup (it waits for the Mac password, then
+# replaces the old copy). Never a program that merely mentions them.
+_AT_WORK = re.compile(r"^\S*uv tool install .*omna-plugin|/omna init(?: --\S+(?: \d+)?)*$", re.M)
+
+
+def not_finished(h: dict | None) -> str | None:
+    """The old version that still runs because an update stopped half-way (item 68: Terminal
+    closed at the password question), or None. An update still at work is not that."""
+    running = older_running(h)
+    if not running:
+        return None
+    try:
+        programs = subprocess.run(["ps", "-axo", "command="], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return None if _AT_WORK.search(programs) else running
 
 
 def _numbers(v) -> tuple[int, ...] | None:

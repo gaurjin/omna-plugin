@@ -81,8 +81,10 @@ def warnings(health: dict | None) -> list[str]:
     return out
 
 
-def state(running: bool, now: float | None = None, login=_login_on, health: dict | None = None) -> dict:
-    """Everything the panel shows. ``running``: did the service answer? ``health``: its answer."""
+def state(running: bool, now: float | None = None, login=_login_on, health: dict | None = None,
+          unfinished: str | None = None) -> dict:
+    """Everything the panel shows. ``running``: did the service answer? ``health``: its answer.
+    ``unfinished``: updatecheck.not_finished, read with that answer."""
     from . import company, ruleset
     from .policy import Policy
 
@@ -126,8 +128,9 @@ def state(running: bool, now: float | None = None, login=_login_on, health: dict
         # A company's computer (open item 17): who decides, and which switches are locked.
         "company": company.load().get("company_name") if company.joined() else None,
         "locked": [k for k, n in (("uploads", "file_uploads"), ("restore", "restore_browser")) if company.set_by(n)],
-        "version": _version(),
-        "update": updatecheck.available(),      # open item 55: "Update available: Omna 1.22" + one button
+        "version": unfinished or _version(),
+        "unfinished": unfinished,       # item 68: "Update not finished. Omna 1.24 is still running." + one button
+        "update": None if unfinished else updatecheck.available(),      # open item 55: "Update available: Omna 1.22" + one button
         "proof_line": PROOF_LINE,
     }
 
@@ -258,13 +261,18 @@ def export(period: str, fmt: str, out_dir: Path | None = None, now: float | None
     return path
 
 
-def update_now() -> None:
+def update_now(line: str | None = None) -> None:
     """The panel's Update button (open item 55): the update line, in a real
     Terminal window like the old menu's Uninstall, so the person sees it work
     and can type the Mac password if it is asked. Setup reopens the O."""
     if sys.platform == "darwin":
-        subprocess.run(["osascript", "-e", f'tell application "Terminal" to do script "{updatecheck.update_line()}"',
+        subprocess.run(["osascript", "-e", f'tell application "Terminal" to do script "{line or updatecheck.update_line()}"',
                         "-e", 'tell application "Terminal" to activate'], capture_output=True, check=False)
+
+
+def finish_update() -> None:
+    """The same button when an update stopped half-way (item 68)."""
+    update_now(updatecheck.finish_line())
 
 
 def quit_omna() -> None:

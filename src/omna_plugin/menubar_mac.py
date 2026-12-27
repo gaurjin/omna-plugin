@@ -72,6 +72,7 @@ class Controller(NSObject, protocols=_PROTOCOLS):
         self.state = {"paused": False}
         self.running = False
         self.health = None
+        self.unfinished = None
         self.look = None
         self.dark = True
         self.open_timer = None
@@ -117,7 +118,11 @@ class Controller(NSObject, protocols=_PROTOCOLS):
             h = None
         running = h is not None
         look = "on" if running and not menupanel.pause.masking_off() else ("paused" if running else "off")
-        self.health = h
+        try:
+            unfinished = menupanel.updatecheck.not_finished(h)      # here, not on the main thread: it runs `ps`
+        except Exception:  # noqa: BLE001
+            unfinished = None
+        self.health, self.unfinished = h, unfinished
         AppHelper.callAfter(self._apply, running, look)
 
     @objc.python_method
@@ -164,7 +169,7 @@ class Controller(NSObject, protocols=_PROTOCOLS):
     @objc.python_method
     def push(self):
         try:
-            s = menupanel.state(self.running, health=self.health)
+            s = menupanel.state(self.running, health=self.health, unfinished=self.unfinished)
         except Exception as e:  # noqa: BLE001
             print(f"omna menubar: state failed: {type(e).__name__}: {e}", flush=True)
             return
@@ -222,6 +227,8 @@ class Controller(NSObject, protocols=_PROTOCOLS):
             menupanel.open_logs()
         elif action == "update":
             self._background(menupanel.update_now)
+        elif action == "finish":
+            self._background(menupanel.finish_update)
         elif action == "feedback":
             NSWorkspace.sharedWorkspace().openURL_(NSURL.URLWithString_(menupanel.FEEDBACK_URL))
         elif action == "preview":
