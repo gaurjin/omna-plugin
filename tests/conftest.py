@@ -51,7 +51,7 @@ def _never_reconnect_the_real_browsers(monkeypatch):
     no browser is open, unless the test says so."""
     from omna_plugin.mac import browsers
 
-    monkeypatch.setattr(browsers, "_ps", lambda *a: "")
+    monkeypatch.setattr(browsers, "_pids", lambda: [])
 
 
 @pytest.fixture(autouse=True)

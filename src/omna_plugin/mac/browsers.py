@@ -16,7 +16,7 @@ import errno
 import json
 import os
 import signal
-import subprocess
+import time
 from pathlib import Path
 
 from .. import config
@@ -29,12 +29,15 @@ def _path() -> Path:
     return config.home() / "around.json"
 
 
-def _ps(*args: str) -> str | None:
-    """What `ps` says; None when it could not be asked."""
+def _pids() -> list[int]:
+    """Every running program's number."""
     try:
-        return subprocess.run(["ps", *args], capture_output=True, text=True, timeout=5).stdout
-    except (OSError, subprocess.SubprocessError):
-        return None
+        ask = ctypes.CDLL(None).proc_listallpids
+    except (AttributeError, OSError):
+        return []
+    found = (ctypes.c_int * 100_000)()            # macOS runs a few thousand at most
+    n = ask(found, ctypes.c_int(ctypes.sizeof(found)))
+    return [p for p in found[:max(n, 0)] if p > 0]
 
 
 def _program(pid: int) -> str | None:
@@ -69,20 +72,24 @@ def _is_helper(pid: int, app: str) -> bool | None:
 def open_now() -> dict[str, list[int]]:
     """These browsers, when open, with their helpers."""
     found: dict[str, list[int]] = {}
-    for line in (_ps("-axo", "pid=,comm=") or "").splitlines():
-        pid, _, comm = line.strip().partition(" ")
-        if comm.strip().endswith(HELPER) and (app := _owner(int(pid))) in BROWSERS:
-            found.setdefault(app, []).append(int(pid))
+    for pid in _pids():
+        if (_program(pid) or "").endswith(HELPER) and (app := _owner(pid)) in BROWSERS:
+            found.setdefault(app, []).append(pid)
     return found
 
 
-def note() -> None:
+def note() -> dict[str, list[int]]:
     """Remember the browsers that are open now: they were before the setting went on."""
-    if found := open_now():
-        config.ensure_home()
-        _path().write_text(json.dumps(found))
-    else:
-        _path().unlink(missing_ok=True)
+    found = open_now()
+    try:
+        if found:
+            config.ensure_home()
+            _path().write_text(json.dumps(found))
+        else:
+            _path().unlink(missing_ok=True)
+    except OSError:
+        pass                                      # a full disk must not stop Omna from going on
+    return found
 
 
 def _still_open() -> dict[str, list[int]]:
@@ -93,7 +100,10 @@ def _still_open() -> dict[str, list[int]]:
         return {}
     found = {app: pids for app, pids in found.items() if pids}
     if not found:
-        _path().unlink(missing_ok=True)
+        try:
+            _path().unlink(missing_ok=True)
+        except OSError:
+            pass
     return found
 
 
@@ -114,14 +124,18 @@ def button(apps: list[str]) -> str:
 
 def bring_back() -> None:
     """The Mac-wide setting just went on: reconnect the browsers that were open before."""
-    note()
-    reconnect()
+    _end(note())
 
 
 def reconnect() -> list[str]:
-    """End the old helpers; each browser gets a fresh one."""
+    """The button, where bring_back could not."""
+    return _end(_still_open())
+
+
+def _end(helpers: dict[str, list[int]]) -> list[str]:
+    """End these helpers; each browser gets a fresh one."""
     done = []
-    for app, pids in _still_open().items():
+    for app, pids in helpers.items():
         for pid in pids:
             if not _is_helper(pid, app):
                 continue
@@ -129,5 +143,9 @@ def reconnect() -> list[str]:
                 os.kill(pid, signal.SIGKILL)      # it ignores the polite signal
             except (ProcessLookupError, PermissionError):
                 continue
-            done.append(app)
-    return sorted(set(done))
+            done.append((pid, app))
+    for _ in range(20):                           # gone within a moment; at most 1 second
+        if not any(_is_helper(pid, app) for pid, app in done):
+            break
+        time.sleep(0.05)
+    return sorted({app for _, app in done})

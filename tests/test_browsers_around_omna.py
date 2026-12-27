@@ -13,7 +13,7 @@ from omna_plugin import cli, config, menubar, menupanel, pause
 from omna_plugin.mac import browsers, netproxy
 
 ON = {"ok": True, "plugin": "1.24", "doors": {"system": True, "api": True}, "door_ready": True}
-REAL_PROGRAM = browsers._program
+REAL_PROGRAM, REAL_PIDS = browsers._program, getattr(browsers, "_pids", None)
 HELPER = "/System/Library/Frameworks/WebKit.framework/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking"
 SAID = "Safari was open while Omna was off. Messages there may not be hidden."
 
@@ -27,7 +27,7 @@ def mac(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "plugin_version", lambda: "1.24")
     programs = {10: (HELPER, "Safari"), 11: (HELPER, "omna-menubar"), 12: (HELPER, "Mail"), 13: ("/usr/bin/ssh", "Safari")}
 
-    monkeypatch.setattr(browsers, "_ps", lambda *a: "".join(f"{p} {c}\n" for p, (c, _) in programs.items()))
+    monkeypatch.setattr(browsers, "_pids", lambda: list(programs))
     monkeypatch.setattr(browsers, "_program", lambda pid: programs.get(pid, ("", ""))[0])
     monkeypatch.setattr(browsers, "_owner", lambda pid: programs[pid][1])
     return programs
@@ -158,14 +158,14 @@ def test_no_screen_calls_the_mac_protected_while_a_browser_goes_around(monkeypat
 def test_a_look_starts_no_program(mac, monkeypatch):
     """The menu looks every 10 seconds, also when nobody uses the Mac."""
     browsers.note()
-    monkeypatch.setattr(browsers.subprocess, "run", lambda *a, **k: pytest.fail("started a program"))
-    monkeypatch.setattr(browsers, "_ps", lambda *a: pytest.fail("started ps"))
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("started a program"))
     assert browsers.around() == ["Safari"]
+    browsers.note()                                # nor does the look when Omna goes on: a slow `ps` hid a browser
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="asks macOS")
 def test_macos_names_a_program_and_says_when_it_is_gone():
-    assert REAL_PROGRAM(os.getpid()).startswith("/")
+    assert REAL_PROGRAM(os.getpid()).startswith("/") and {1, os.getpid()} <= set(REAL_PIDS())
     p = subprocess.Popen(["/usr/bin/true"])
     p.wait()
     assert REAL_PROGRAM(p.pid) == ""
@@ -175,3 +175,47 @@ def test_a_browser_opened_after_omna_went_on_is_left_alone(mac, monkeypatch):
     monkeypatch.setattr(netproxy, "_aside_path", lambda: config.home() / "none")
     monkeypatch.setattr(browsers.os, "kill", lambda *a: pytest.fail("cut a browser that was fine"))
     assert netproxy.come_back() == []              # asked every 5 seconds; nothing was switched
+
+
+def test_a_note_that_cannot_be_saved_stops_nothing(mac, monkeypatch):
+    def full(*a, **k):
+        raise OSError("disk full")
+    monkeypatch.setattr(browsers.Path, "write_text", full)
+    monkeypatch.setattr(browsers.os, "kill", lambda pid, sig: mac.pop(pid))
+    browsers.bring_back()
+    assert 10 not in mac
+
+
+def test_it_waits_until_the_old_helper_is_gone(mac, monkeypatch):
+    """`omna init` looks right after: a helper still on its way out is no reason to say "Quit Safari"."""
+    naps = []
+    monkeypatch.setattr(browsers.os, "kill", lambda pid, sig: None)
+    monkeypatch.setattr(browsers.time, "sleep", lambda s: naps.append(s) or (len(naps) == 3 and mac.pop(10)))
+    browsers.bring_back()
+    assert browsers.around() == [] and len(naps) == 3
+    naps.append(0)                                 # one that never goes: not for ever
+    mac[10] = (HELPER, "Safari")
+    browsers.bring_back()
+    assert browsers.around() == ["Safari"] and len(naps) < 60
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+def test_init_reconnects_and_asks_only_when_that_failed(mac, monkeypatch, capsys, allowed):
+    def kill(pid, sig):
+        if not allowed:
+            raise PermissionError
+        del mac[pid]
+    monkeypatch.setattr(browsers.os, "kill", kill)
+    monkeypatch.setattr("omna_plugin.mac.setup.apply", lambda api_port=None: {"sudo_rc": 0})
+    monkeypatch.setattr(cli, "_system_door_on", lambda: None)
+    assert cli.main(["init"]) == 0
+    out = capsys.readouterr().out
+    assert (10 in mac, "Quit Safari and reopen it." in out) == (not allowed, not allowed) and "Quit Chrome and reopen it." in out
+
+
+def test_a_failed_password_step_reconnects_nothing(mac, monkeypatch):
+    monkeypatch.setattr(browsers.os, "kill", lambda *a: pytest.fail("the setting is not on"))
+    monkeypatch.setattr("omna_plugin.mac.setup.apply", lambda api_port=None: {"sudo_rc": 1})
+    monkeypatch.setattr(cli, "_system_door_on", lambda: None)
+    monkeypatch.setattr(cli, "_mac_apps_route", lambda: None)
+    assert cli.main(["init"]) == 1
