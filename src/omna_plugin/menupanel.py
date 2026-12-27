@@ -86,7 +86,7 @@ def state(running: bool, now: float | None = None, login=_login_on, health: dict
           unfinished: str | None = None, around: list[str] | None = None) -> dict:
     """Everything the panel shows. ``running``: did the service answer? ``health``: its answer.
     ``unfinished``: updatecheck.not_finished, read with that answer. ``around``: browsers.around."""
-    from . import company, ruleset
+    from . import company, report, ruleset
     from .policy import Policy
 
     now = time.time() if now is None else now
@@ -113,7 +113,7 @@ def state(running: bool, now: float | None = None, login=_login_on, health: dict
         "pause_left": left,
         "counts": [t["fields_masked"], t["uploads_protected"], t["sent_as_is"]],
         "labels": list(COUNT_LABELS),
-        "recent": [{"what": r.get("what", ""), "app": r.get("app", ""), "ago": _ago(float(r.get("at") or now), now)}
+        "recent": [{"what": r.get("what", ""), "app": report.app_words(r.get("app")) or "", "ago": _ago(float(r.get("at") or now), now)}
                    for r in t["recent"][:5]],
         "settings": {
             # Issue 13 (owner 2026-12-08): a working switch, on by default.

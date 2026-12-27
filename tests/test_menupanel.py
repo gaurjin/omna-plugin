@@ -27,7 +27,9 @@ def test_the_three_counts_come_from_the_running_totals_never_the_records(monkeyp
     s = _state()
     assert s["counts"] == [1, 1, 0]
     assert s["labels"] == ["Fields masked", "Uploads protected", "Sent as-is"]   # same words as Omna for Chrome (issue 9)
-    assert s["recent"][0]["app"] == "Google Chrome"
+    assert s["recent"][0]["app"] == "Chrome"
+    totals.add({"door": "api", "app": "claude", "masked": {"EMAIL": 1}, "finds": [{"entity": "EMAIL", "n": 1, "fp": ["bbbbbbbbbbbbbbbb"]}]})
+    assert _state()["recent"][0]["app"] == "Claude Code"      # never "claude": that reads as the Claude app
     assert "Zero-knowledge" not in s["proof_line"]                               # flagged: not true
 
 
