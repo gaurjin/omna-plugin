@@ -161,6 +161,8 @@ def test_records_only_for_the_chat_send_never_for_background_traffic(tmp_path, m
     send("chatgpt.com", "/backend-api/f/conversation", _chatgpt_picture(f"mail {EMAIL}"))
     recs = receipts.tail(0)
     assert len(recs) == 1 and recs[0]["route"].startswith("/backend-api/f/conversation")
+    send("chatgpt.com", "/backend-api/f/steer_turn", _chatgpt_picture("about coral reefs"))      # sent while it still answers
+    assert [r["route"] for r in receipts.tail(0)][1:] == ["/backend-api/f/steer_turn"]
 
 
 # ---------------------------------------------------------------- decision 20's exception, any bytes

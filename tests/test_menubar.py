@@ -518,6 +518,7 @@ def test_today_counts_only_real_messages(tmp_path, monkeypatch):
     recs = [
         rec("api.anthropic.com", "/v1/messages"),                                    # counted
         rec("chatgpt.com", "/backend-api/f/conversation"),                           # counted
+        rec("chatgpt.com", "/backend-api/f/steer_turn"),                             # counted: sent while it still answers
         rec("api.anthropic.com", "/v1/messages", "file-not-masked:image"),           # counted
         rec("api.anthropic.com", "/v1/code/sessions/cse_1/worker/heartbeat", "passthrough-remote-control"),
         rec("api.anthropic.com", "/v1/code/sessions/cse_1/worker/events"),           # old receipt, before #52
@@ -536,7 +537,7 @@ def test_today_counts_only_real_messages(tmp_path, monkeypatch):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(json.dumps(r) + "\n" for r in recs))
     msgs, refused, _details = cli.today_counts()
-    assert (msgs, refused) == (5, 1)
+    assert (msgs, refused) == (6, 1)
 
 
 def test_today_counts_one_message_per_send_with_omna_for_chrome_and_the_mac_wide_door(tmp_path, monkeypatch):

@@ -219,6 +219,7 @@ SITES: tuple[Site, ...] = (
         # The chat send (decision 1): the website and the desktop app post the
         # message here (the 422 of 2026-12-07 was on /backend-api/f/conversation).
         sends=(("chatgpt.com", r"^/backend-api/(?:f/)?conversation$"),
+               ("chatgpt.com", r"^/backend-api/f/steer_turn$"),   # sent while ChatGPT still answers (live 2026-12-27)
                ("chat.openai.com", r"^/backend-api/(?:f/)?conversation$"),
                # Signed out: a web form, sent once on Enter ("…/prepare" before it
                # carries no typed text — checked live the same night).
