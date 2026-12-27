@@ -177,9 +177,19 @@ def test_a_broken_ruleset_is_named_not_silently_dropped(home, capsys):
     MaskingSession()
     config.ruleset_path().write_text('{"allowlist": ["("]}')
     lines = _details(capsys)
-    assert "PROBLEM" in lines and "Messages are refused" in lines
-    with pytest.raises(Exception):
-        MaskingSession().mask_text(TEXT)            # refused (the doors answer 400), never sent unmasked
+    assert "PROBLEM" in lines and "Omna still hides private data, but not with your lists" in lines
+
+
+@pytest.mark.parametrize("broken", ['{"allowlist": ["("]}', '{broken', '[]', '{"custom_rules": [{"label": "X", "pattern": "\\ud800ab"}]}'])
+def test_a_broken_list_file_never_switches_masking_off(home, broken):
+    """A list file the engine cannot use is set aside; the starting lists take its place."""
+    s = MaskingSession()
+    config.ruleset_path().write_text(broken)
+    out = s.mask_text(f"key {TOKEN} on 127.0.0.1").masked
+    assert TOKEN not in out and "127.0.0.1" in out
+    assert config.ruleset_path().read_text() == broken          # the person's file is left alone
+    ruleset_file.write({"allowlist": [], "custom_rules": [ruleset_file.always_rule("Acme Harbor")]})
+    assert "Acme Harbor" not in s.mask_text("the Acme Harbor plan").masked      # fixed: the lists work again
 
 
 # ------------------------------------------------- #32: the client's own lists
@@ -301,4 +311,4 @@ def test_an_inline_flag_entry_does_not_hide_the_entries_after_it(home):
 
 def test_an_entry_that_cannot_compile_is_skipped_by_the_count_not_raised(home):
     _set(["(", "acme"])
-    assert ruleset_file.never_hide_count("acme and acme") == 2
+    assert ruleset_file.never_hide_count("acme and acme") == 0      # the engine refuses such a file, so its words are hidden, not left

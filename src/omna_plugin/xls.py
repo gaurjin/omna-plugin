@@ -317,15 +317,16 @@ class _Reader:
         self.pieces, self.i, self.at = pieces, 0, 0
 
     def take(self, n: int) -> bytes:
-        out = b""
-        while len(out) < n:
-            part = self.pieces[self.i][self.at:self.at + n - len(out)]
+        out = []
+        while n:
+            part = self.pieces[self.i][self.at:self.at + n]
             if part:
-                out += part
+                out.append(part)
+                n -= len(part)
                 self.at += len(part)
             else:
                 self.i, self.at = self.i + 1, 0
-        return out
+        return b"".join(out)
 
     def text(self, count: int, wide: int) -> bytes:
         """``count`` characters as UTF-16; each next piece says again how wide its characters are."""

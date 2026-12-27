@@ -394,3 +394,26 @@ async def test_both_doors_refuse_that_secret(tmp_path, monkeypatch):
     flow.request.headers["x-entity-length"] = str(len(fixture("shared.xls")))
     await addon.request(flow)
     assert flow.response is not None and flow.response.status_code == 400
+
+
+@pytest.mark.parametrize("ext", ["xlsx", "xlsb"])
+@pytest.mark.parametrize("read", [True, False])
+def test_a_secret_beside_a_damaged_part_is_hidden_or_refused(pipe, ext, read):
+    """A file with one damaged part is masked, or refused when it holds a key."""
+    key, bad = "ghp_" + "fgYFNmLOZlhOWtmhi0EwWcTCEsLvKQdOrH3k", "docProps/app.xml" if read else "xl/other.xml"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("xl/workbook." + ("xml" if ext == "xlsx" else "bin"), "<workbook/>" if ext == "xlsx" else b"")
+        z.writestr("docProps/core.xml", f"<cp:coreProperties><dc:title>{key}</dc:title></cp:coreProperties>")
+        z.writestr(bad, "<x>" + "abc " * 200 + "</x>")
+    raw = bytearray(buf.getvalue())
+    at = raw.index(bad.encode()) + len(bad)
+    raw[at:at + 6] = b"\xff" * 6
+    if read:                                # the damaged part is one Omna reads: no masked file can be made
+        with pytest.raises(office.SecretNotHidden):
+            pipe.mask_file(bytes(raw), "")
+    else:
+        masked, stats = pipe.mask_file(bytes(raw), "")
+        assert stats.secrets == 1 and stats.not_masked == "office-unchecked"
+        with zipfile.ZipFile(io.BytesIO(masked)) as z:
+            assert key.encode() not in z.read("docProps/core.xml")

@@ -128,6 +128,10 @@ main() {
 check_system() {
   case "$(uname -s)" in
     Darwin)
+      # In a Terminal opened with Rosetta an Apple Silicon Mac answers x86_64 too.
+      if [ "$(uname -m)" = x86_64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null)" != 1 ]; then
+        unsupported "this Mac has an Intel processor, and Omna needs Apple Silicon (M1 or newer)."
+      fi
       HAVE=$(sw_vers -productVersion 2>/dev/null) || HAVE=""
       [ "$HAVE" != 10.16 ] || HAVE=""       # what a newer macOS tells old programs
       if older "$HAVE" 13 0; then unsupported "this Mac has macOS $HAVE, which is too old for Omna."; fi ;;
@@ -154,7 +158,7 @@ older() {
 
 unsupported() {
   echo "omna: $1 Nothing was changed." >&2
-  echo "Omna works on a Mac with macOS 13 or newer, on Ubuntu 24.04 or newer (any Linux with glibc 2.38 or newer), and on Windows inside WSL." >&2
+  echo "Omna works on an Apple Silicon Mac with macOS 13 or newer, on Ubuntu 24.04 or newer (any Linux with glibc 2.38 or newer), and on Windows inside WSL." >&2
   exit 1
 }
 

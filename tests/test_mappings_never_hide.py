@@ -61,8 +61,7 @@ def test_it_never_says_done_when_nothing_changed(session):
     config.ruleset_path().write_text("{ broken")
     ok, msg = mappings.never_hide(session, label)
     assert not ok and "nothing changed" in msg
-    with pytest.raises(ValueError):                 # a broken list file: Omna refuses to send, never sends unmasked
-        session.mask_text(TEXT)
+    assert MAIL not in session.mask_text(TEXT).masked       # a broken list file is not used, and never switches masking off
     assert [r["label"] for r in session.registry_rows()] == [label]                  # the row is still there
 
 

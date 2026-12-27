@@ -405,6 +405,10 @@ def apply(session) -> None:
         session._cache.clear()
 
 
+def _minutes(v) -> int:
+    return min(60, max(1, v)) if type(v) is int else 5
+
+
 def start_loop(session, first_delay: float = 5.0) -> None:
     """Background thread for the running proxy. On a computer in no company it reads one small file every
     minute and calls nobody."""
@@ -416,7 +420,7 @@ def start_loop(session, first_delay: float = 5.0) -> None:
             if now or was:
                 tick(session)
             was = now
-            time.sleep(60 * max(1, int(load().get("check_minutes") or 5)) if now else 60)
+            time.sleep(60 * _minutes(load().get("check_minutes")) if now else 60)
 
     threading.Thread(target=_loop, name="omna-company", daemon=True).start()
 

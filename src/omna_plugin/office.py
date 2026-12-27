@@ -89,6 +89,8 @@ _DOC_PROPS = _Rules(unit=frozenset({"creator", "lastModifiedBy", "title", "subje
                                     "keywords", "Company", "Manager"}))
 
 
+# What a damaged or unusual zip raises while it is read.
+_BAD_ZIP = (zipfile.BadZipFile, zipfile.LargeZipFile, zlib.error, ValueError, KeyError, OSError, EOFError, NotImplementedError)
 _OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
 
@@ -103,7 +105,7 @@ def kind(data: bytes) -> str | None:
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             names = set(z.namelist())
-    except (zipfile.BadZipFile, ValueError, OSError):
+    except _BAD_ZIP:
         return None
     if "word/document.xml" in names:
         return "docx"
@@ -115,7 +117,7 @@ def kind(data: bytes) -> str | None:
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 return _ODF_KINDS.get(z.read("mimetype").decode("ascii", "replace").strip())
-        except (zipfile.BadZipFile, ValueError, OSError, KeyError):
+        except _BAD_ZIP:
             return None
     return None
 
@@ -157,7 +159,7 @@ def unmaskable_kind(data: bytes) -> str:
                     # An .xlsb that could not be opened: named as the Excel
                     # file it is, not "a zip" (owner item 43, 2026-12-09).
                     return "old-office"
-        except (zipfile.BadZipFile, ValueError, OSError):
+        except _BAD_ZIP:
             return ""
     return ""
 
@@ -263,7 +265,7 @@ def not_read(data: bytes, detect: Callable[[str], list]) -> list[str]:
                     continue
                 if _left_behind_in(text, detect):
                     out.append("office-hidden")
-    except (zipfile.BadZipFile, zipfile.LargeZipFile, ValueError, KeyError, OSError, EOFError, NotImplementedError):
+    except (*_BAD_ZIP, RuntimeError):
         return ["office-unchecked"]
     return out
 
@@ -700,7 +702,7 @@ def mask_office(data: bytes, mask: Mask, _depth: int = 0, same_size: bool = Fals
         if len(out) != len(data):
             raise SizeChanged(f"masked {len(out)} bytes, original {len(data)}")
         return out
-    except (zipfile.BadZipFile, zipfile.LargeZipFile, ValueError, KeyError, OSError, EOFError, NotImplementedError):
+    except _BAD_ZIP:
         if changed and not _depth:              # a value was found, and the file cannot be written without it
             raise SizeChanged("damaged") from None
         return None

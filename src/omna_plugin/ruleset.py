@@ -174,11 +174,58 @@ _joined_lock = threading.Lock()
 
 
 def _company_words(rules: dict, which: str) -> list[str]:
-    return [w.strip() for w in rules.get(which) or [] if isinstance(w, str) and len(w.strip()) >= 2]
+    # The rule of every list entry: one the engine cannot take would make it refuse all of them.
+    return [w.strip() for w in rules.get(which) or [] if check_value(w) is None and w.isprintable()]
+
+
+_checked: dict[str, tuple] = {}     # path -> (time and size of the file, what the engine said)
+
+
+def problem(p) -> str:
+    """Why the masking engine cannot use this list file, or "". Looked at again only when it changed."""
+    try:
+        st = p.stat()
+        stamp = (str(p), st.st_mtime_ns, st.st_size, st.st_ino)
+        if _checked.get(str(p), (None,))[0] != stamp:
+            said = ""
+            try:
+                if not isinstance(json.loads(p.read_bytes()), dict):
+                    said = "cannot be read"
+                elif check := getattr(omna_pii_mask, "ruleset_check", None):
+                    check(str(p))
+            except ValueError as e:
+                said = str(e) if "invalid ruleset" in str(e) else "cannot be read"
+            _checked[str(p)] = (stamp, said)
+        return _checked[str(p)][1]
+    except FileNotFoundError:
+        return ""
+    except OSError:
+        return "cannot be read"
+
+
+def _start() -> dict:
+    from .engine import DEFAULT_ALLOWLIST
+    return {"allowlist": list(DEFAULT_ALLOWLIST), "custom_rules": []}
 
 
 def in_use():
-    """The file the masking engine reads: the person's own, or, on a computer in a company
+    """The file the masking engine reads. Never one it cannot use, because then nothing would be
+    hidden at all: the lists every install starts with take its place, and `omna status` says so."""
+    own = config.ruleset_path()
+    for p in dict.fromkeys((_joined_file(), own)):
+        if not problem(p):
+            return p
+    start = config.home() / "ruleset-start.json"
+    if not start.exists() or problem(start):
+        try:
+            write(_start(), start)
+        except OSError:
+            return config.home() / "no-ruleset"         # a full disk: the engine's own rules, without lists
+    return start
+
+
+def _joined_file():
+    """The person's own file, or, on a computer in a company
     with rules, a copy with the company's words and kinds added. The own file is never changed,
     so leaving the company brings it back as it was. Never raises: a message is being masked."""
     from . import company
@@ -194,9 +241,7 @@ def in_use():
         if _joined[0] == key and both.exists():
             return both
         try:
-            data = json.loads(text())
-            if not isinstance(data, dict):
-                return own
+            data = _start() if problem(own) else json.loads(text())
             mine = data.get("allowlist") or []
             if rules.get("own_exceptions") is False:
                 mine = [x for x in mine if str(x) in _BUILT_IN]
@@ -213,7 +258,7 @@ def in_use():
             # The console shows every kind as hidden until it is unticked, so no list = hide them all.
             data["mask_off"] = [str(k) for k in rules.get("mask_off") or [] if str(k) in _KINDS]
         except (OSError, ValueError, TypeError):
-            return own          # a broken own file: requests are refused and `omna status` says why, as always
+            return own
         try:
             write(data, both)
         except OSError:         # a full disk: the last copy still holds the company's words; tried again next time
@@ -248,7 +293,7 @@ def summary() -> dict:
                 out["mask_off"] = [str(c) for c in (data.get("mask_off") or [])]
                 out["never_patterns"] = [str(x) for x in data.get("allowlist") or [] if str(x) not in _BUILT_IN]
                 if p != config.ruleset_path():
-                    data = json.loads(config.ruleset_path().read_bytes()) if config.ruleset_path().exists() else {}
+                    data = {} if problem(config.ruleset_path()) else json.loads(text())
                 out["never"] = [_shown(str(x)) for x in data.get("allowlist") or [] if str(x) not in _BUILT_IN]
                 out["always_values"] = [_shown(str(r.get("pattern", ""))) for r in data.get("custom_rules") or []
                                         if isinstance(r, dict)]
@@ -262,6 +307,7 @@ def summary() -> dict:
                 out["ignored_allowlist"] = [str(x) for x in check(str(p)).get("ignored_allowlist", [])]
             except ValueError as e:
                 out["error"] = str(e)
+    out["error"] = problem(config.ruleset_path()) or out["error"]
     if not company.rules() or _joined[0] == (str(config.ruleset_path()), *stamp):    # a copy that could not be written is tried again
         _cache[home] = (stamp, out)
     return out
@@ -299,14 +345,13 @@ def text() -> str:
     try:
         return config.ruleset_path().read_text()
     except OSError:
-        from .engine import DEFAULT_ALLOWLIST
-        return json.dumps({"allowlist": DEFAULT_ALLOWLIST, "custom_rules": []}, indent=2) + "\n"
+        return json.dumps(_start(), indent=2) + "\n"
 
 
 def text_in_use() -> str:
     """The same for the file in use (Omna for Chrome masks with it, company words included)."""
     p = in_use()
-    return p.read_text() if p != config.ruleset_path() else text()
+    return p.read_text() if p != config.ruleset_path() and p.exists() else text()
 
 
 def check_value(value: str) -> str | None:
@@ -377,7 +422,7 @@ def never_hide_count(text: str) -> int:
     the one alternation this used to build, so a single such entry made
     masking raise ``re.error`` for every request (found 2026-12-13). An entry
     that does not compile at all is skipped here; ``summary()`` reports it and
-    ``omna status`` says requests are refused until it is fixed.
+    ``omna status`` says the lists are not used until it is fixed.
     """
     pats = summary()["never_patterns"]
     if not pats:

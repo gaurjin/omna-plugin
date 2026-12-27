@@ -966,7 +966,7 @@ def _status_details(a) -> int:
                f"It matches everything, so it would switch masking off. Take it out of {_tilde(config.ruleset_path())}")
     if r["error"]:
         s.bad(f"PROBLEM: your lists {r['error']}",
-              f"Messages are refused until this file is fixed or removed: {_tilde(config.ruleset_path())}")
+              f"Omna still hides private data, but not with your lists. Fix or remove this file: {_tilde(config.ruleset_path())}")
 
     total, bad = receipts.bad_receipts()
     ok, msg = not bad, receipts.verify()[2] if bad else ""

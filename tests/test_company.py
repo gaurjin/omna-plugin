@@ -533,3 +533,25 @@ def test_joining_again_while_the_running_omna_is_told_removed_loses_no_hours(ser
     monkeypatch.setattr(company, "_call", call)
     main(JOIN)
     assert company.joined() and company.load()["joined_at"] == first
+
+
+@pytest.mark.parametrize("bad", ["k" * 99_000, "Fal\ncon", "Fal\0con", 7, None])
+def test_one_bad_company_word_never_switches_masking_off(service, bad):
+    """A word the engine cannot use is skipped; the rest of the list works."""
+    _, answers = service
+    _rules(answers, always_mask=["Falcon", bad], never_hide=[bad])
+    company.join("K", "", "https://x.example", "pub")
+    key = "ghp_" + "fgYFNmLOZlhOWtmhi0EwWcTCEsLvKQdOrH3k"
+    out = _hides(f"Falcon uses {key}")
+    assert key not in out and "Falcon" not in out
+    from omna_plugin import config, ruleset
+    assert ruleset._company_words({"always_mask": ["Falcon", "\ud800ab"]}, "always_mask") == ["Falcon"]
+    config.ruleset_path().write_text("{broken")             # the person's own file breaks too: the company's words stay hidden
+    out = _hides(f"Falcon uses {key}")
+    assert key not in out and "Falcon" not in out
+    assert ruleset.summary()["error"] == "cannot be read"
+
+
+@pytest.mark.parametrize("said, minutes", [(5, 5), (0, 1), (9_999, 60), ("x", 5), (None, 5), ([], 5)])
+def test_the_service_cannot_stop_the_check_for_rules(said, minutes):
+    assert company._minutes(said) == minutes

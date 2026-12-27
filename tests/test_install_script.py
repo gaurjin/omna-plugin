@@ -192,6 +192,7 @@ def _on(tmp_path, system: str, uv: bool = True, **answers: str):
     return r, calls.read_text() if calls.exists() else ""
 
 
+INTEL = '[ "$1" = -m ] && echo x86_64 || echo Darwin'
 UBUNTU_22_LDD = "echo 'ldd (Ubuntu GLIBC 2.35-0ubuntu3.8) 2.35'; echo 'Copyright (C) 2022'"
 ALPINE_LDD = "echo 'musl libc (x86_64)' >&2; echo 'Version 1.2.5' >&2; exit 1"
 
@@ -202,13 +203,14 @@ ALPINE_LDD = "echo 'musl libc (x86_64)' >&2; echo 'Version 1.2.5' >&2; exit 1"
     ("Linux", {"ldd": UBUNTU_22_LDD}, "glibc 2.35"),                         # no getconf
     ("Linux", {"ldd": ALPINE_LDD}, "musl"),
     ("Darwin", {"sw_vers": "echo 12.7.6"}, "macOS 12.7.6"),
+    ("Darwin", {"uname": INTEL, "sysctl": "exit 1", "sw_vers": "echo 13.0"}, "Intel"),
     ("MINGW64_NT-10.0-22631", {}, "WSL"),
 ])
 def test_a_computer_omna_cannot_run_on_is_told_before_anything_is_installed(tmp_path, system, answers, why):
     r, calls = _on(tmp_path, system, **answers)
     assert r.returncode == 1 and calls == "" and not (tmp_path / ".omna").exists()
     assert why in r.stderr and "Nothing was changed" in r.stderr
-    for works in ("macOS 13 or newer", "Ubuntu 24.04 or newer", "glibc 2.38 or newer", "WSL"):
+    for works in ("Apple Silicon Mac with macOS 13 or newer", "Ubuntu 24.04 or newer", "glibc 2.38 or newer", "WSL"):
         assert works in r.stderr
 
 
@@ -219,6 +221,7 @@ def test_a_computer_omna_cannot_run_on_is_told_before_anything_is_installed(tmp_
     ("Linux", {"ldd": "echo 'ldd (Debian GLIBC 2.41-12) 2.41'"}),
     ("Darwin", {"sw_vers": "echo 13.0"}),
     ("Darwin", {"sw_vers": "echo 27.3"}),
+    ("Darwin", {"uname": INTEL, "sysctl": "echo 1", "sw_vers": "echo 27.3"}),   # Apple Silicon, Terminal opened with Rosetta
     # What cannot be read never stops an install that may work.
     ("Linux", {}),
     ("Linux", {"getconf": "echo something else", "ldd": "echo no idea"}),
@@ -236,7 +239,7 @@ def test_a_computer_that_works_or_cannot_be_read_is_never_refused(tmp_path, syst
 def test_the_readme_names_the_same_versions_as_the_installer():
     said = next(ln for ln in SCRIPT.read_text().splitlines() if "Omna works on" in ln)
     readme = (ROOT / "README.md").read_text()
-    for works in ("macOS 13 or newer", "Ubuntu 24.04 or newer", "glibc 2.38 or newer", "WSL"):
+    for works in ("Apple Silicon Mac with macOS 13 or newer", "Ubuntu 24.04 or newer", "glibc 2.38 or newer", "WSL"):
         assert works in said and works in readme
 
 

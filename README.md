@@ -59,7 +59,7 @@ Same compiled engine as the Omna Chrome extension and the `omna` Python library.
 curl -fsSL https://omna.dev/cli/install.sh | bash
 ```
 
-Omna works on a Mac with macOS 13 or newer, on Ubuntu 24.04 or newer (any Linux with glibc 2.38 or newer),
+Omna works on an Apple Silicon Mac with macOS 13 or newer, on Ubuntu 24.04 or newer (any Linux with glibc 2.38 or newer),
 and on Windows inside WSL. On an older system the installer says so and changes nothing.
 
 That installs the `omna` command (via [uv](https://docs.astral.sh/uv/)), wires Claude Code, and starts the
@@ -294,6 +294,7 @@ The proxy relays the stream as it arrives (pings included), forwards `anthropic-
 | `proxy.log`, `omna.pid` | background-process housekeeping | |
 | `policy.json` | which tools/apps/hosts are covered, and — only if you ran `omna enroll` — an organisation name, a department name, and a random device id. | 0600 |
 | `company.json` | only if this computer joined a company with `omna enroll --key`: the company's name and rules, this computer's own signing key and access token. | 0600 |
+| `ruleset-start.json` | only if your own list file cannot be read: the lists every install starts with, used until you fix yours. | 0600 |
 | `ruleset-company.json` | only then: your two lists plus the company's words, as the masking engine reads them. After leaving, the company's words are taken out. | 0600 |
 | `crashes.jsonl` | the last 50 crashes: error type, message, stack frames (filenames only), versions. Masked by the engine before it is written, so a value that leaked into an error message is a token here too. Sent to omna.dev only if you say so (`omna crash`). | 0600 |
 | `dashboard.token` | the local secret the dashboard asks for. | 0600 |
