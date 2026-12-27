@@ -1,7 +1,9 @@
 """Open item 77: a browser that was open before Omna went on is named, with one button to reconnect it."""
 import json
-import sys
+import os
 import signal
+import subprocess
+import sys
 from importlib.resources import files
 
 import pytest
@@ -10,6 +12,7 @@ from omna_plugin import cli, config, menubar, menupanel, pause
 from omna_plugin.mac import browsers, netproxy
 
 ON = {"ok": True, "plugin": "1.24", "doors": {"system": True, "api": True}, "door_ready": True}
+REAL_PROGRAM = browsers._program
 HELPER = "/System/Library/Frameworks/WebKit.framework/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking"
 SAID = "Safari was open while Omna was off. Messages there may not be hidden."
 
@@ -23,11 +26,8 @@ def mac(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "plugin_version", lambda: "1.24")
     programs = {10: (HELPER, "Safari"), 11: (HELPER, "omna-menubar"), 12: (HELPER, "Mail"), 13: ("/usr/bin/ssh", "Safari")}
 
-    def ps(*args):
-        if args[0] == "-axo":
-            return "".join(f"{p:>6} {c}\n" for p, (c, _) in programs.items())
-        return programs.get(int(args[-1]), ("", ""))[0] + "\n"
-    monkeypatch.setattr(browsers, "_ps", ps)
+    monkeypatch.setattr(browsers, "_ps", lambda *a: "".join(f"{p} {c}\n" for p, (c, _) in programs.items()))
+    monkeypatch.setattr(browsers, "_program", lambda pid: programs.get(pid, ("", ""))[0])
     monkeypatch.setattr(browsers, "_owner", lambda pid: programs[pid][1])
     return programs
 
@@ -122,7 +122,7 @@ def test_it_is_noted_each_time_the_mac_wide_setting_goes_on(mac, monkeypatch, ho
 
 def test_a_failed_look_keeps_the_line_and_ends_nothing(mac, monkeypatch):
     browsers.note()
-    monkeypatch.setattr(browsers, "_ps", lambda *a: None)
+    monkeypatch.setattr(browsers, "_program", lambda pid: None)
     monkeypatch.setattr(browsers.os, "kill", lambda *a: pytest.fail("ended without looking"))
     assert browsers.around() == ["Safari"] and browsers.reconnect() == []
 
@@ -144,3 +144,19 @@ def test_no_screen_calls_the_mac_protected_while_a_browser_goes_around(monkeypat
     assert all(f"{a} Open since before Omna went on. Messages there may not be hidden." in flat for a in apps), out
     assert f'then "{browsers.button(sorted(apps))}"' in flat and flat.count("may not be hidden") == len(apps)
     assert menupanel.state(True, login=lambda: False, health=ON, around=sorted(apps))["status"] == ["warn", "Partly protected"]
+
+
+def test_a_look_starts_no_program(mac, monkeypatch):
+    """The menu looks every 10 seconds, also when nobody uses the Mac."""
+    browsers.note()
+    monkeypatch.setattr(browsers.subprocess, "run", lambda *a, **k: pytest.fail("started a program"))
+    monkeypatch.setattr(browsers, "_ps", lambda *a: pytest.fail("started ps"))
+    assert browsers.around() == ["Safari"]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="asks macOS")
+def test_macos_names_a_program_and_says_when_it_is_gone():
+    assert REAL_PROGRAM(os.getpid()).startswith("/")
+    p = subprocess.Popen(["/usr/bin/true"])
+    p.wait()
+    assert REAL_PROGRAM(p.pid) == ""

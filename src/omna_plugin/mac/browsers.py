@@ -11,6 +11,7 @@ nothing until the saved program is gone.
 from __future__ import annotations
 
 import ctypes
+import errno
 import json
 import os
 import signal
@@ -35,6 +36,19 @@ def _ps(*args: str) -> str | None:
         return None
 
 
+def _program(pid: int) -> str | None:
+    """The path of a running program, "" when it is gone, None when macOS does not say.
+    Asked directly: the menu looks every 10 seconds, and starting `ps` each time costs more."""
+    try:
+        ask = ctypes.CDLL(None, use_errno=True).proc_pidpath
+    except (AttributeError, OSError):
+        return None
+    path = ctypes.create_string_buffer(4096)
+    if ask(ctypes.c_int(pid), path, ctypes.c_uint32(len(path))) > 0:
+        return os.fsdecode(path.value)
+    return "" if ctypes.get_errno() == errno.ESRCH else None
+
+
 def _owner(pid: int) -> str:
     """The app a helper works for ("Safari"), or "" when macOS does not say."""
     try:
@@ -42,13 +56,13 @@ def _owner(pid: int) -> str:
     except (AttributeError, OSError):
         return ""
     ask.argtypes, ask.restype = [ctypes.c_int], ctypes.c_int
-    return Path((_ps("-o", "comm=", "-p", str(ask(pid))) or "").strip()).name
+    return Path(_program(ask(pid)) or "").name
 
 
 def _is_helper(pid: int, app: str) -> bool | None:
     """Still this browser's helper? macOS gives a number to another program later. None = could not ask."""
-    comm = _ps("-o", "comm=", "-p", str(pid))
-    return None if comm is None else comm.strip().endswith(HELPER) and _owner(pid) == app
+    path = _program(pid)
+    return None if path is None else path.endswith(HELPER) and _owner(pid) == app
 
 
 def open_now() -> dict[str, list[int]]:
