@@ -222,8 +222,10 @@ class OmnaAddon:
             st = path.stat()
         except OSError:
             return self.policy
-        if st.st_mtime != self._policy_mtime:
-            self._policy_mtime = st.st_mtime
+        from . import company
+        stamp = (st.st_mtime, company.stamp())
+        if stamp != self._policy_mtime:
+            self._policy_mtime = stamp
             self._live = Policy.load()
         return self._live
 

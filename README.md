@@ -218,6 +218,7 @@ For a simple prompt-level before-and-after example, see
 | `omna report --export FILE` | Write a **counts-only** copy of that report, safe to hand to a company admin — numbers plus your org/department tags. No prompt text, no real values, no usernames, no file paths, no app names. |
 | `omna report --merge FILE...` | Add up exported files into one company view plus a per-department view. A machine whose file is collected twice is counted once. |
 | `omna enroll [--org NAME] [--dept NAME] [--forget]` | Tag this machine so its exports can be grouped. With no arguments, shows the current tags. Nothing is sent anywhere — see below. |
+| `omna enroll --key KEY …` | Join your company, from the install line your Omna admin gives you. The company sees counts, never text; `omna enroll` shows exactly what, and what it decides. `omna enroll --forget` leaves. |
 | `omna mask [TEXT or -]` | Mask a string or stdin. |
 | `omna style [tokens\|realistic]` | How a masked value is written: a numbered token (the default, every door) or a realistic fake value (your browser only — refused for anything that writes files). Prints what changed and which doors it affects. |
 | `omna allow VALUE` | **Never hide**: leave this exact word or value visible from now on (a false alarm). Same list as Never hide in the menu bar and the Omna Chrome extension. Worked example: [docs/allow-false-positive.md](docs/allow-false-positive.md). |
@@ -289,6 +290,8 @@ The proxy relays the stream as it arrives (pings included), forwards `anthropic-
 | `paused.json` | only while masking is paused or stopped on purpose: since when, and when the pause ends by itself. | 0600 |
 | `proxy.log`, `omna.pid` | background-process housekeeping | |
 | `policy.json` | which tools/apps/hosts are covered, and — only if you ran `omna enroll` — an organisation name, a department name, and a random device id. | 0600 |
+| `company.json` | only if this computer joined a company with `omna enroll --key`: the company's name and rules, this computer's own signing key and access token. | 0600 |
+| `ruleset-company.json` | only then: your two lists plus the company's words, as the masking engine reads them. | 0600 |
 | `crashes.jsonl` | the last 50 crashes: error type, message, stack frames (filenames only), versions. Masked by the engine before it is written, so a value that leaked into an error message is a token here too. Sent to omna.dev only if you say so (`omna crash`). | 0600 |
 | `dashboard.token` | the local secret the dashboard asks for. | 0600 |
 | `install_id` | a random id made on the first `omna init`, so the uninstall and daily counts match the install count. Nothing else. | 0600 |
@@ -372,7 +375,7 @@ want their prompts. So the rollup is done with files, not a backend. Step by ste
 example output: [Read your first Omna report](docs/report.md).
 
 1. IT tags each machine at install time (or later with `omna enroll`):
-   `curl -fsSL https://omna.dev/cli/install.sh | sh -s -- --org "Acme Inc" --dept engineering`
+   `curl -fsSL https://omna.dev/cli/install.sh | bash -s -- --org "Acme Inc" --dept engineering`
 2. Each machine writes a counts-only file: `omna report --export machine.json`
 3. Whoever is collecting them runs `omna report --merge *.json` and gets a
    company total plus a per-department breakdown.

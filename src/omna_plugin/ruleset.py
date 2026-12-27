@@ -18,18 +18,21 @@ import hashlib
 import json
 import os
 import re
+import threading
 
 import omna_pii_mask
 
 from . import config
 
-_cache: dict[str, tuple[tuple[int, int] | None, dict]] = {}
+_cache: dict[str, tuple[tuple, dict]] = {}
+# The kinds that may be switched off (cli.CATEGORIES). Never a secret.
+_KINDS = {"PERSON", "EMAIL", "PHONE", "ADDRESS", "GOV_ID", "FINANCIAL", "HEALTH", "EMPLOYMENT", "DIGITAL", "BIRTH"}
 
 
-def write(data: dict) -> None:
+def write(data: dict, p=None) -> None:
     """Save the ruleset, owner-only, in one step."""
     config.ensure_home()
-    p = config.ruleset_path()
+    p = p or config.ruleset_path()
     tmp = p.with_suffix(".json.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
@@ -57,20 +60,68 @@ def _stamp() -> tuple[int, int] | None:
     return (st.st_mtime_ns, st.st_size)
 
 
+def always_rule(value: str, label: str = "CLIENT") -> dict:
+    """The engine's rule for one Always-mask word: whole words only, any capitals."""
+    edge = lambda c: r"\b" if c.isalnum() or c == "_" else ""   # noqa: E731
+    return {"label": label, "pattern": "(?i)" + edge(value[0]) + re.escape(value) + edge(value[-1])}
+
+
+_joined: list = [None]      # what the company copy below was last made from
+_joined_lock = threading.Lock()
+
+
+def in_use():
+    """The file the masking engine reads: the person's own, or, on a computer in a company
+    with rules, a copy with the company's words and kinds added. The own file is never changed,
+    so leaving the company brings it back as it was."""
+    from . import company
+
+    own, rules = config.ruleset_path(), company.locked()
+    if not company.rules():
+        return own
+    both = config.home() / "ruleset-company.json"
+    key = (str(own), _stamp(), company.stamp())
+    with _joined_lock:
+        if _joined[0] == key and both.exists():
+            return both
+        try:
+            data = json.loads(text())
+            if not isinstance(data, dict):
+                return own
+            words = lambda k: [w.strip() for w in rules.get(k) or [] if isinstance(w, str) and len(w.strip()) >= 2]  # noqa: E731
+            mine = data.get("allowlist") or []
+            if rules.get("own_exceptions") is False:
+                mine = [x for x in mine if str(x) in _BUILT_IN]
+            always = [re.compile(always_rule(w)["pattern"]) for w in words("always_mask")]
+            # A person's own exception never takes out a word the company always hides.
+            mine = [x for x in mine if not any(rx.search(_shown(str(x))) for rx in always)]
+            data["allowlist"] = [*mine, *(re.escape(w) for w in words("never_hide"))]
+            data["custom_rules"] = [*(data.get("custom_rules") or []), *map(always_rule, words("always_mask"))]
+            # The console shows every kind as hidden until it is unticked, so no list = hide them all.
+            data["mask_off"] = [str(k) for k in rules.get("mask_off") or [] if str(k) in _KINDS]
+        except (ValueError, TypeError):
+            return own          # a broken own file: requests are refused and `omna status` says why, as always
+        write(data, both)
+        _joined[0] = key
+        return both
+
+
 def summary() -> dict:
-    """What the ruleset holds right now: its fingerprint (first 16 hex of the
+    """What the ruleset in use holds right now: its fingerprint (first 16 hex of the
     file's SHA-256; "" when there is no file), how many entries of each kind,
-    and the allowlist patterns the engine refused. Re-read only when the
-    file changed."""
+    and the allowlist patterns the engine refused. ``never`` and ``always`` are the
+    person's own lists. Re-read only when a file changed."""
+    from . import company
+
     home = str(config.home())
-    stamp = _stamp()
+    stamp = (_stamp(), company.stamp())
     hit = _cache.get(home)
     if hit and hit[0] == stamp:
         return hit[1]
     out = {"fingerprint": "", "allowlist": 0, "custom_rules": 0, "mask_off": [], "ignored_allowlist": [], "error": "",
            "never": [], "always": [], "always_values": [], "never_patterns": []}
-    p = config.ruleset_path()
-    if stamp is not None:
+    p = in_use()
+    if p.exists():
         try:
             raw = p.read_bytes()
             out["fingerprint"] = hashlib.sha256(raw).hexdigest()[:16]
@@ -80,7 +131,9 @@ def summary() -> dict:
                 out["custom_rules"] = len(data.get("custom_rules") or [])
                 out["mask_off"] = [str(c) for c in (data.get("mask_off") or [])]
                 out["never_patterns"] = [str(x) for x in data.get("allowlist") or [] if str(x) not in _BUILT_IN]
-                out["never"] = [_shown(x) for x in out["never_patterns"]]
+                if p != config.ruleset_path():
+                    data = json.loads(config.ruleset_path().read_bytes()) if config.ruleset_path().exists() else {}
+                out["never"] = [_shown(str(x)) for x in data.get("allowlist") or [] if str(x) not in _BUILT_IN]
                 out["always_values"] = [_shown(str(r.get("pattern", ""))) for r in data.get("custom_rules") or []
                                         if isinstance(r, dict)]
                 out["always"] = [_shown(str(r.get("pattern", ""))) + ("" if r.get("label") == "CLIENT" else f" (as {r.get('label')})")
@@ -124,13 +177,19 @@ def lists() -> dict[str, list[str]]:
 
 
 def text() -> str:
-    """The ruleset exactly as the masking engine reads it (the file), or the
-    one every install starts with when there is no file yet."""
+    """The person's own ruleset (the file), or the one every install starts
+    with when there is no file yet."""
     try:
         return config.ruleset_path().read_text()
     except OSError:
         from .engine import DEFAULT_ALLOWLIST
         return json.dumps({"allowlist": DEFAULT_ALLOWLIST, "custom_rules": []}, indent=2) + "\n"
+
+
+def text_in_use() -> str:
+    """The same for the file in use (Omna for Chrome masks with it, company words included)."""
+    p = in_use()
+    return p.read_text() if p != config.ruleset_path() else text()
 
 
 def check_value(value: str) -> str | None:
@@ -141,12 +200,18 @@ def check_value(value: str) -> str | None:
     return None
 
 
+def never_hide_locked() -> str | None:
+    """A sentence when the company does not let people add their own Never hide words."""
+    from . import company
+    return company.set_by("own_exceptions") if company.locked().get("own_exceptions") is False else None
+
+
 def change(which: str, op: str, value) -> str | None:
     """Add a word to, or remove it from, one of the two lists. Returns a plain
     sentence when nothing changed because of a problem, or None."""
     if which not in (NEVER_HIDE, ALWAYS_MASK) or op not in ("add", "remove"):
         return "Choose the Never hide or Always mask list, and add or remove."
-    err = check_value(value)
+    err = check_value(value) or (never_hide_locked() if (which, op) == (NEVER_HIDE, "add") else None)
     if err:
         return err
     value = value.strip()

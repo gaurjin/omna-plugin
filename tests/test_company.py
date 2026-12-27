@@ -110,3 +110,210 @@ def test_a_broken_file_reads_as_not_joined(service):
     company.config.ensure_home()
     company.path().write_text("{broken")
     assert company.load() == {} and not company.joined()
+
+
+# ------------------------------------------------------------------ the company's rules (part 2)
+
+# Built from pieces: Omna on the writer's own computer must not swap them for stand-ins.
+MINE, PUBLIC_ADDRESS = "dana.reed" + "@" + "example.com", "help" + "@" + "acme-corp.com"
+CALL = "(415) 555" + "-0132"
+
+
+def _rules(answers, version=1, defaults=None, **locked):
+    answers["omna_join"] = {**answers["omna_join"], "rules": {"version": version, "locked": locked, "defaults": defaults or {}}}
+
+
+def _hides(text):
+    from omna_plugin.engine import MaskingSession
+    return MaskingSession().mask_text(text).masked
+
+
+def test_locked_settings_win_and_the_persons_own_come_back_after_leaving(service, capsys):
+    from omna_plugin.policy import Policy, live_policy
+    _, answers = service
+    pol = Policy.load()
+    pol.file_uploads = False
+    pol.save()
+    _rules(answers, file_uploads=True, restore_secrets=False, tool_calls={"secrets": True, "personal": True})
+    main(JOIN)
+    for p in (Policy.load(), live_policy()):
+        assert p.file_uploads and not p.restore_secrets
+        assert p.tool_calls == {"secrets": False, "personal": False}       # "hide" on = not put back
+    pol = Policy.load()
+    pol.file_uploads = False            # a switch clicked anyway, and another setting saved
+    pol.style = "realistic"
+    pol.save()
+    assert Policy.load().file_uploads and live_policy().file_uploads
+    main(["enroll", "--forget"])
+    after = Policy.load()
+    assert after.file_uploads is False and after.restore_secrets is True and after.style == "realistic"
+    assert after.tool_calls == {"secrets": False, "personal": True}
+
+
+def test_company_words_kinds_and_exceptions(service):
+    _, answers = service
+    main(["allow", "Bluebird"])
+    main(["allow", MINE])
+    main(["categories", "off", "PHONE"])
+    own = company.config.ruleset_path().read_text()
+    _rules(answers, always_mask=["Bluebird"], never_hide=[PUBLIC_ADDRESS], mask_off=["BIRTH", "SECRET"])
+    main(JOIN)
+    out = _hides(f"bluebird, {PUBLIC_ADDRESS}, {MINE}, call {CALL}")
+    assert "bluebird" not in out                                # the company's word beats a person's exception
+    assert PUBLIC_ADDRESS in out and MINE in out
+    assert CALL not in out                          # the company hides this kind again
+    from omna_plugin import ruleset
+    assert ruleset.summary()["mask_off"] == ["BIRTH"]           # secrets can never be switched off
+    assert ruleset.lists()["never_hide"] == ["Bluebird", MINE]      # only the person's own are listed as theirs
+    assert company.config.ruleset_path().read_text() == own
+    main(["enroll", "--forget"])
+    assert not (company.config.home() / "ruleset-company.json").exists()
+    assert "bluebird" in _hides("bluebird") and CALL in _hides(f"call {CALL}")
+
+
+def test_no_own_exceptions_and_refused_commands_say_who_decides(service, capsys):
+    _, answers = service
+    main(["allow", MINE])
+    _rules(answers, own_exceptions=False, smart=False, tool_calls={"secrets": True})
+    main(JOIN)
+    assert MINE not in _hides(f"mail {MINE}")
+    capsys.readouterr()
+    for cmd in (["allow", "other"], ["smart", "on"], ["tool-calls", "secrets", "on"], ["categories", "off", "PHONE"]):
+        assert main(cmd) == 1, cmd
+        assert "Acme decides" in " ".join(capsys.readouterr().err.split()), cmd
+
+
+def test_the_longest_pause(service, monkeypatch):
+    from omna_plugin import pause
+    monkeypatch.setattr(pause, "_mac_wide", lambda step: None)
+    _, answers = service
+    _rules(answers, max_pause_minutes=15)
+    main(JOIN)
+    for asked in (None, 3600, 60):
+        st = pause.begin("menubar", now=1000.0, seconds=asked)
+        assert st["until"] - st["since"] == min(asked or 900, 900) and "forever" not in st
+        pause.end("test", now=1001.0)
+
+
+def test_starting_values_are_given_once_and_a_persons_choice_stays(service):
+    from omna_plugin.policy import Policy
+    calls, answers = service
+    _rules(answers, defaults={"restore_browser": True})
+    main(JOIN)
+    assert Policy.load().restore_browser is True
+    pol = Policy.load()
+    pol.restore_browser = False
+    pol.save()
+    answers["omna_rules"] = {"rules": {"version": 2, "locked": {}, "defaults": {"restore_browser": True}}}
+    assert company.check_rules() is True
+    assert Policy.load().restore_browser is False
+    main(["enroll", "--forget"])
+    assert Policy.load().restore_browser is False
+
+
+def test_rules_stay_when_the_service_does_not_answer_and_go_when_the_company_removes_us(service, capsys):
+    from omna_plugin.policy import Policy
+    calls, answers = service
+    _rules(answers, file_uploads=False)
+    main(JOIN)
+    answers["omna_rules"] = httpx.ConnectError("offline")
+    company.tick()
+    assert Policy.load().file_uploads is False
+    answers["omna_rules"] = {"same": True}
+    assert company.check_rules() is False and calls[-1][1] == {"p_token": "t" * 64, "p_have": 1}
+    answers["omna_rules"] = {"removed": True}
+    company.tick()
+    assert not company.joined() and Policy.load().file_uploads is True
+    capsys.readouterr()
+    main(["enroll"])
+    assert "Acme removed this computer" in capsys.readouterr().out
+
+
+def test_a_running_omna_takes_the_two_start_settings_without_a_restart(service):
+    from omna_plugin.engine import MaskingSession
+    _, answers = service
+    s = MaskingSession(restore_secrets=True)
+    _rules(answers, restore_secrets=False)
+    main(JOIN)
+    company.apply(s)
+    assert s.restore_secrets is False
+
+
+# ------------------------------------------------------------------ hourly counts (part 3)
+
+H = 495_000             # an hour number (hours since 1970, UTC)
+
+
+def _record(hour, minute=5, **more):
+    import time as t
+    from omna_plugin import receipts
+    receipts.append({"v": receipts.FORMAT, "product": "curl", "door": "api", "route": "/secret-path", "host": "secret.example",
+                     "ts": t.strftime("%Y-%m-%dT%H:%M:%S%z", t.localtime(hour * 3600 + minute * 60)), "finds": [], **more})
+
+
+def _sent(entity, n):
+    return [{"entity": entity, "layer": "L1", "n": n}]
+
+
+def test_counts_are_signed_per_hour_and_hold_nothing_else(service, monkeypatch):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    calls, answers = service
+    answers["omna_counts"] = {"ok": True}
+    monkeypatch.setattr(company.time, "time", lambda: H * 3600.0)
+    _record(H - 1, sent=_sent("EMAIL", 50))                     # before joining: not the company's
+    main(JOIN)
+    _record(H, sent=_sent("EMAIL", 2))
+    _record(H, 50, sent=_sent("EMAIL", 1))
+    _record(H + 1, sent=_sent("PHONE", 4), note="mask-failed")
+    _record(H + 1, door="control", note="protection-paused")
+    _record(H + 3, sent=_sent("EMAIL", 9))                      # this hour is not over yet
+    now = (H + 3) * 3600 + 600
+    assert company.send_counts(now) == 2
+    got = [(json.loads(c[1]["p_batch"]), c[1]) for c in calls if c[0].endswith("omna_counts")]
+    assert got[0][0]["counts"] == {"EMAIL": 3} and got[0][0]["blocked"] == got[0][0]["pauses"] == 0
+    assert got[1][0]["counts"] == {"PHONE": 4} and got[1][0]["blocked"] == 1 and got[1][0]["pauses"] == 1
+    assert got[1][0]["seq"] > got[0][0]["seq"]
+    pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(calls[0][1]["p_public_key"]))
+    for batch, args in got:
+        assert set(batch) == {"hour", "seq", "rules_version", "counts", "blocked", "pauses"}
+        pub.verify(base64.b64decode(args["p_sig"]), args["p_batch"].encode())
+        assert len(args["p_sig"]) == 88 and "secret" not in args["p_batch"]
+    assert company.send_counts(now) == 0                        # nothing twice
+    assert company.send_counts(now + 3600) == 1
+
+
+def test_an_hour_not_answered_is_sent_later_and_a_refused_one_is_skipped(service, monkeypatch):
+    calls, answers = service
+    monkeypatch.setattr(company.time, "time", lambda: H * 3600.0)
+    main(JOIN)
+    _record(H, sent=_sent("EMAIL", 2))
+    _record(H + 1, sent=_sent("EMAIL", 3))
+    now = (H + 2) * 3600 + 600
+    answers["omna_counts"] = httpx.ConnectError("offline")
+    assert company.send_counts(now) == 0
+    answers["omna_counts"] = (400, {"message": "omna: That count batch is the wrong size."})
+    assert company.send_counts(now) == 0
+    assert [json.loads(c[1]["p_batch"])["seq"] for c in calls if c[0].endswith("omna_counts")] == [H, H, H + 1]
+    answers["omna_counts"] = {"ok": True}
+    assert company.send_counts(now) == 0
+
+
+def test_the_menu_names_the_company_and_its_locked_switches(service):
+    from omna_plugin import menupanel
+    _, answers = service
+    assert menupanel.state(True)["company"] is None
+    _rules(answers, file_uploads=True)
+    main(JOIN)
+    st = menupanel.state(True)
+    assert st["company"] == "Acme" and st["locked"] == ["uploads"]
+
+
+def test_the_company_screen_says_what_is_sent_and_decided(service, capsys):
+    _, answers = service
+    _rules(answers, file_uploads=True, always_mask=["Falcon"], max_pause_minutes=15)
+    main(JOIN)
+    capsys.readouterr()
+    main(["enroll"])
+    out = " ".join(capsys.readouterr().out.split())
+    for words in ("Once an hour", "Never your messages", "File uploads: on", "Always mask: Falcon", "Longest pause: 15 minutes"):
+        assert words in out

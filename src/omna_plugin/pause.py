@@ -24,7 +24,7 @@ import sys
 import threading
 import time
 
-from . import config, receipts
+from . import company, config, receipts
 from .policy import Policy
 
 PAUSE_SECONDS = 15 * 60
@@ -114,6 +114,9 @@ def begin(by: str = "menubar", now: float | None = None, seconds: int | None = P
         return have
     now = time.time() if now is None else now
     auto = by == "menubar"
+    longest = company.locked().get("max_pause_minutes") if auto else None
+    if isinstance(longest, int) and not isinstance(longest, bool) and longest > 0:
+        seconds = min(seconds or longest * 60, longest * 60)      # the company's longest pause
     forever = auto and seconds is None
     st = {"since": now, "until": now + int(seconds) if auto and not forever else 0, "by": by}
     if forever:

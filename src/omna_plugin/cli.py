@@ -443,6 +443,7 @@ def _no_restore_secrets_wanted(a) -> bool:
     if want != pol.restore_secrets:
         pol.restore_secrets = want
         pol.save()
+        want = Policy.load().restore_secrets      # a company may decide it
         _say("ok", *(("Saved: secrets are put back in the answers you read",) if want else
                      ("Saved: secrets stay hidden for good", "Also after a restart.  Undo:  `omna start --restore-secrets`")))
     return not want
@@ -644,6 +645,8 @@ def cmd_smart(a) -> int:
         _smart_block(s, pol.smart == "on", ready, failed, pol.privacy_filter == "on")
         s.show()
         return 0
+    if (no := _company_decides("smart")) is not None:
+        return no
     pol.smart = a.state
     pol.save()
     if a.state == "off":
@@ -706,6 +709,8 @@ def cmd_tool_calls(a) -> int:
     if a.kind is not None and a.state is None:
         return _oops("Say on or off", f"`omna tool-calls {a.kind} on`", f"`omna tool-calls {a.kind} off`")
     if a.kind is not None:
+        if (no := _company_decides("tool_calls")) is not None:
+            return no
         pol.tool_calls = {**pol.tool_calls, a.kind: a.state == "on"}
         pol.save()
     secrets_on, personal_on = bool(pol.tool_calls.get("secrets")), bool(pol.tool_calls.get("personal", True))
@@ -760,8 +765,10 @@ def _ruleset_data() -> dict:
 
 def cmd_categories(a) -> int:
     """`omna categories` — list; `omna categories off PHONE …` / `on PHONE …`."""
+    from . import company
+
     data = _ruleset_data()
-    off = [c for c in data.get("mask_off", []) if c in CATEGORIES]
+    off = [c for c in (company.locked() if company.rules() else data).get("mask_off") or [] if c in CATEGORIES]
     if a.action:
         wanted = []
         for raw in a.names:
@@ -774,6 +781,9 @@ def cmd_categories(a) -> int:
             wanted.append(key)
         if not wanted:
             return _oops("Name at least one category", "For example:  `omna categories off PHONE`")
+        if company.rules():
+            return _oops("Nothing changed", f"{company.load().get('company_name')} decides which kinds are hidden. "
+                         "Ask your Omna admin.", "See what it decides:  `omna enroll`", rc=1)
         off = sorted(set(off) | set(wanted)) if a.action == "off" else [c for c in off if c not in wanted]
         data["mask_off"] = off
         from . import ruleset as ruleset_file
@@ -990,7 +1000,12 @@ def _status_details(a) -> int:
     else:
         s.under("Nothing was hidden today.")
     s.rows([("Hidden values", "\n".join(_registry_lines()))])
-    if pol.org or pol.dept:
+    from . import company
+    if company.joined():
+        s.topic("Your company")
+        s.rows([("Company", company.load()["company_name"]), ("Team", company.load().get("team") or "(none)")])
+        _company_facts(s)
+    elif pol.org or pol.dept:
         s.topic("Your company")
         s.rows([("Company", pol.org or "(none)"), ("Department", pol.dept or "(none)"), ("Device", pol.device_id)])
 
@@ -1727,8 +1742,11 @@ def _ruleset_broken(e: Exception) -> int:
 
 
 def cmd_allow(a) -> int:
+    from . import ruleset as ruleset_file
     from .engine import MaskingSession
 
+    if why := ruleset_file.never_hide_locked():
+        return _oops("Nothing changed", why, "See what it decides:  `omna enroll`", rc=1)
     try:
         MaskingSession().allow(a.value)
     except ValueError as e:
@@ -2297,9 +2315,29 @@ def _company_screen(d: dict, title: str) -> Screen:
     s = Screen()
     s.ok(title)
     s.rows([("Company", d["company_name"]), ("Team", d.get("team") or "(none)")])
-    s.under("", "Your company can see this computer's name, its system, its Omna version and when it was last seen.",
-            "It never sees your messages or what Omna hid.", "Undo:  `omna enroll --forget`")
+    return _company_facts(s)
+
+
+def _company_facts(s: Screen) -> Screen:
+    from . import company
+
+    s.topic("What your company sees")
+    s.under("This computer's name, its system, its Omna version, your team and when it was last seen.",
+            "Once an hour: how many of each kind Omna hid (like 12 emails), how many messages it blocked, "
+            "and how often it was paused.",
+            "Never your messages, what Omna hid, your files or the websites you use.")
+    s.topic("What your company decides here")
+    s.under(*(company.decides() or ["Nothing yet. Your own settings apply."]))
+    s.under("", "Leave the company:  `omna enroll --forget`")
     return s
+
+
+def _company_decides(setting: str) -> int | None:
+    """The refusal when the company locked this setting, else None."""
+    from . import company
+
+    why = company.set_by(setting)
+    return _oops("Nothing changed", why, "See what it decides:  `omna enroll`", rc=1) if why else None
 
 
 def cmd_enroll(a) -> int:
@@ -2328,6 +2366,9 @@ def cmd_enroll(a) -> int:
     elif company.joined():
         _company_screen(company.load(), "This computer is in a company").show()
         return 0
+    elif gone := company.load().get("removed_from"):
+        return _say("off", f"{gone} removed this computer", "Its rules no longer apply here, and nothing is sent to it.",
+                    "Omna still hides your private data.")
     s = Screen()
     if not (pol.org or pol.dept):
         s.off("This computer is not enrolled in a company", "A company can group its reports by department:",

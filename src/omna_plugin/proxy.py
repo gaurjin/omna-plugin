@@ -425,7 +425,7 @@ def create_app(
 
     def _lists_reply() -> dict:
         from . import ruleset as ruleset_file
-        return {"ruleset": ruleset_file.text(), "lists": ruleset_file.lists()}
+        return {"ruleset": ruleset_file.text_in_use(), "lists": ruleset_file.lists()}
 
     async def change_lists(request: Request) -> Response:
         """Owner item 47: Omna for Chrome adds a word to, or removes it from,

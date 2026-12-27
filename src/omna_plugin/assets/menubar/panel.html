@@ -127,6 +127,7 @@ button{cursor:default;font-family:inherit}
     <div class="sep"></div>
     <div class="body">
       <div class="sect">PROTECTION</div>
+      <div id="company" class="s hidden" style="padding:8px 0"></div>
       <div class="row"><div><div class="n">File uploads</div><div class="s">On: files are checked and masked before upload. Off: files go as they are.</div></div><button id="s-uploads" class="sw" aria-label="File uploads"></button></div>
       <div class="row"><div><div class="n">Restore on reply<span class="badge">(shield mode)</span></div><div class="s">On: replies show your real values, in every app. Off: they show stand-ins like [PERSON_1].</div></div><button id="s-restore" class="sw"></button></div>
       <div class="row" id="s-never"><div><div class="n">Never hide</div><div class="s">Words and values Omna always leaves visible.</div></div><div class="right"><span id="never-count">None</span> ›</div></div>
@@ -226,6 +227,12 @@ function render(s) {
   }
   $("fdot").className = "d " + s.status[0];
   $("ftext").textContent = s.status[1];
+  $("company").classList.toggle("hidden", !s.company);
+  $("company").textContent = s.company ? s.company + " manages Omna on this Mac. See what it sees and decides: omna enroll" : "";
+  for (const k of ["uploads", "restore"]) {
+    const off = (s.locked || []).includes(k);
+    $("s-" + k).disabled = off; $("s-" + k).style.opacity = off ? ".45" : "";
+  }
   $("fver").textContent = s.version ? "v" + s.version : "";
   $("pline").textContent = s.proof_line;
   send("resize", document.querySelector(".panel").offsetHeight);

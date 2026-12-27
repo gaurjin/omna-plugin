@@ -111,10 +111,16 @@ class Policy:
     # apart (and spot a re-send of the same one) without a username, hostname,
     # serial or any other real identifier being involved.
     device_id: str = ""
+    # The person's own values under a company's locked ones (never saved as such).
+    _mine: dict = field(default_factory=dict, repr=False, compare=False)
 
     # ------------------------------------------------------------ persistence
     @classmethod
     def load(cls) -> "Policy":
+        return cls._own_settings()._with_company()
+
+    @classmethod
+    def _own_settings(cls) -> "Policy":
         p = config.policy_path()
         if not p.exists():
             return cls()
@@ -156,6 +162,38 @@ class Policy:
         except Exception:
             return cls()
 
+    # A company's locked settings (company.py) are laid over the person's own
+    # when they are read, and never written into this file: leaving the company
+    # brings the person's own settings back.
+    def _with_company(self) -> "Policy":
+        from . import company
+        rules = company.locked()
+        self._mine = {}
+        for k in ("file_uploads", "restore_browser", "restore_secrets"):
+            if isinstance(rules.get(k), bool):
+                self._mine[k] = getattr(self, k)
+                setattr(self, k, rules[k])
+        if isinstance(rules.get("smart"), bool):
+            self._mine["smart"] = self.smart
+            self.smart = "on" if rules["smart"] else "off"
+        tools = rules.get("tool_calls")
+        if isinstance(tools, dict) and any(isinstance(v, bool) for v in tools.values()):
+            # The console asks "hide it in tool results"; this setting is "put it back".
+            self._mine["tool_calls"] = dict(self.tool_calls)
+            self.tool_calls = {**self.tool_calls, **{k: not v for k, v in tools.items()
+                                                     if k in ("secrets", "personal") and isinstance(v, bool)}}
+        return self
+
+    def own(self, setting: str):
+        """The person's own value, also while the company locks another one."""
+        return self._mine.get(setting, getattr(self, setting)) if self._mine else getattr(self, setting)
+
+    def set_own(self, setting: str, value) -> None:
+        if setting in self._mine:
+            self._mine[setting] = value
+        else:
+            setattr(self, setting, value)
+
     def save(self) -> None:
         config.ensure_home()
         p = config.policy_path()
@@ -186,6 +224,9 @@ class Policy:
             "dept": self.dept,
             "device_id": self.device_id,
         }
+        payload.update({k: self._mine[k] for k in self._mine})
+        payload["restore_chosen"] = payload["restore_browser"]
+        payload["smart_chosen"] = payload["smart"] == "on"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         os.fchmod(fd, 0o600)  # Guarantee 0600 even if tmp file existed at different mode
         with os.fdopen(fd, "w") as f:
@@ -279,11 +320,12 @@ def live_policy() -> "Policy":
     file changed (one ``stat`` per call otherwise)."""
     global _live_cache
     path = config.policy_path()
+    from . import company
     try:
         st = path.stat()
     except OSError:
-        return Policy()
-    stamp = (str(path), st.st_mtime_ns, st.st_size)
+        return Policy()._with_company()
+    stamp = (str(path), st.st_mtime_ns, st.st_size, company.stamp())
     if _live_cache is None or _live_cache[0] != stamp:
         _live_cache = (stamp, Policy.load())
     return _live_cache[1]

@@ -798,7 +798,7 @@ class MaskingSession:
             ruleset_file.secure()      # 0644 before 0.6.21: readable by other users of the Mac (finding 15)
 
     def _ruleset_arg(self) -> str | None:
-        p = config.ruleset_path()
+        p = ruleset_file.in_use()
         return str(p) if p.exists() else None
 
     def allow(self, value: str) -> None:
@@ -834,8 +834,7 @@ class MaskingSession:
         if not isinstance(rules, list):
             raise ValueError("custom_rules is not a list")
         data["custom_rules"] = rules
-        edge = lambda c: r"\b" if c.isalnum() or c == "_" else ""   # noqa: E731
-        rule = {"label": label, "pattern": "(?i)" + edge(value[0]) + re.escape(value) + edge(value[-1])}
+        rule = ruleset_file.always_rule(value, label)
         if rule not in rules:
             rules.append(rule)
         ruleset_file.write(data)
@@ -1937,7 +1936,7 @@ def _public_page(text: str, a: int, b: int, entity) -> bool:
         return False
     # An email, key or Always-mask word inside the link. Engines before 1.21 also find the profile link itself, and that
     # find swallows an email or key in it: so read the link once more behind a plain site name.
-    rules = str(config.ruleset_path()) if config.ruleset_path().exists() else None
+    rules = str(ruleset_file.in_use()) if ruleset_file.in_use().exists() else None
     return not any(sp["entity"] not in ("PERSONAL_URL", "URL")
                    for link in (text[wa:wb], "https://example.com" + text[wa + m.end("host"):wb])
                    for sp in omna_pii_mask.detect(link, model=False, ruleset=rules))

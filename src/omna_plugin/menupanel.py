@@ -83,6 +83,7 @@ def warnings(health: dict | None) -> list[str]:
 
 def state(running: bool, now: float | None = None, login=_login_on, health: dict | None = None) -> dict:
     """Everything the panel shows. ``running``: did the service answer? ``health``: its answer."""
+    from . import company
     from .policy import Policy
 
     now = time.time() if now is None else now
@@ -121,6 +122,9 @@ def state(running: bool, now: float | None = None, login=_login_on, health: dict
         **_lists(),
         "status": list(status),
         "warnings": warn,
+        # A company's computer (open item 17): who decides, and which switches are locked.
+        "company": company.load().get("company_name") if company.joined() else None,
+        "locked": [k for k, n in (("uploads", "file_uploads"), ("restore", "restore_browser")) if company.set_by(n)],
         "version": _version(),
         "update": updatecheck.available(),      # open item 55: "Update available: Omna 1.22" + one button
         "proof_line": PROOF_LINE,
