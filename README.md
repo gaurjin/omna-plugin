@@ -291,7 +291,7 @@ The proxy relays the stream as it arrives (pings included), forwards `anthropic-
 | `proxy.log`, `omna.pid` | background-process housekeeping | |
 | `policy.json` | which tools/apps/hosts are covered, and — only if you ran `omna enroll` — an organisation name, a department name, and a random device id. | 0600 |
 | `company.json` | only if this computer joined a company with `omna enroll --key`: the company's name and rules, this computer's own signing key and access token. | 0600 |
-| `ruleset-company.json` | only then: your two lists plus the company's words, as the masking engine reads them. | 0600 |
+| `ruleset-company.json` | only then: your two lists plus the company's words, as the masking engine reads them. After leaving, the company's words are taken out. | 0600 |
 | `crashes.jsonl` | the last 50 crashes: error type, message, stack frames (filenames only), versions. Masked by the engine before it is written, so a value that leaked into an error message is a token here too. Sent to omna.dev only if you say so (`omna crash`). | 0600 |
 | `dashboard.token` | the local secret the dashboard asks for. | 0600 |
 | `install_id` | a random id made on the first `omna init`, so the uninstall and daily counts match the install count. Nothing else. | 0600 |
@@ -331,6 +331,13 @@ To us, small counts, the same ones the Omna Chrome extension sends, to `https://
 No prompts, no values, no hosts, app names, username, hostname or file path. Your computer type
 (Mac or Linux) is in the request's user-agent. The code is one short file,
 `src/omna_plugin/installping.py`. Turn it all off with `OMNA_NO_TELEMETRY=1` or `DO_NOT_TRACK=1`.
+
+Only if this computer joined a company (`omna enroll --key`), to Omna's company service: the computer's
+name, system, Omna version, team, a random id and a public key when it joins; a question for new rules
+every 5 minutes; and once an hour how many of each kind were hidden, how many messages were blocked, how
+often Omna was paused or stopped and which rules version it uses, signed by this computer. Never text, values, file
+names or websites. A label you made up yourself is sent as `CUSTOM`. The two settings above do not turn
+this off; `omna enroll --forget` does. The code is `src/omna_plugin/company.py`.
 
 Once a day Omna also reads the newest version number from the install script of the latest release
 on GitHub (the file the install line itself downloads), so `omna status` and the menu bar can say

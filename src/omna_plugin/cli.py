@@ -645,8 +645,6 @@ def cmd_smart(a) -> int:
         _smart_block(s, pol.smart == "on", ready, failed, pol.privacy_filter == "on")
         s.show()
         return 0
-    if (no := _company_decides("smart")) is not None:
-        return no
     pol.smart = a.state
     pol.save()
     if a.state == "off":
@@ -2322,9 +2320,11 @@ def _company_facts(s: Screen) -> Screen:
     from . import company
 
     s.topic("What your company sees")
-    s.under("This computer's name, its system, its Omna version, your team and when it was last seen.",
+    s.under("This computer's name, its system, its Omna version, your team, which version of the rules it uses "
+            "and when it was last seen.",
             "Once an hour: how many of each kind Omna hid (like 12 emails), how many messages it blocked, "
-            "and how often it was paused.",
+            "and how often it was paused or stopped.",
+            "Omna's company service also gets a random ID and a public key for this computer, to know the counts are its own.",
             "Never your messages, what Omna hid, your files or the websites you use.")
     s.topic("What your company decides here")
     s.under(*(company.decides() or ["Nothing yet. Your own settings apply."]))
@@ -2354,6 +2354,7 @@ def cmd_enroll(a) -> int:
     if a.forget:
         left = company.load() if company.joined() else None
         told = company.leave() if left else True
+        pol = Policy.load()         # leaving put the person's own settings back
         pol.unenroll()
         pol.save()
         if left:

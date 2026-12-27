@@ -80,7 +80,9 @@ those upstream, though we would still like to hear about it so we can pin or pat
 - **Nothing you type is sent to Omna.** Your requests go only to your own provider. Omna gets
   counts only: one install (first `omna init`), one uninstall (`omna uninstall`), and one per day of
   use with how many of each kind were masked (e.g. `{"EMAIL": 5}`) — a random id, the version,
-  `"source": "cli"`, nothing else (`installping.py`; off with `OMNA_NO_TELEMETRY=1`). A test reads our crash-reporting module's own source code and fails the build if
+  `"source": "cli"`, nothing else (`installping.py`; off with `OMNA_NO_TELEMETRY=1`).
+  A computer that joined a company with `omna enroll --key` also sends that company's page its name, system,
+  version, team and signed hourly counts, never text (`company.py`; off with `omna enroll --forget`). A test reads our crash-reporting module's own source code and fails the build if
   networking is ever added to it.
 - **Crash reports are off by default**, masked by the engine before they are written to disk, and
   sent only if you say yes when asked.

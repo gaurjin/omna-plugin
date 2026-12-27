@@ -17,6 +17,8 @@ ones stay, and masking never waits for the company service.
 from __future__ import annotations
 
 import base64
+import contextlib
+import fcntl
 import json
 import os
 import platform
@@ -73,7 +75,7 @@ def stamp() -> tuple[int, int] | None:
 
 # What a company can decide, in the words of the screens.
 _WORDS = {"file_uploads": "File uploads", "restore_browser": "Restore on reply", "restore_secrets": "Secrets in replies",
-          "tool_calls": "Secrets and personal data in commands agents run", "smart": "Smart masking",
+          "tool_calls": "In commands and files agents write",
           "max_pause_minutes": "Longest pause", "own_exceptions": "Your own Never hide words"}
 
 
@@ -89,13 +91,18 @@ def decides() -> list[str]:
         if k == "max_pause_minutes" and v:
             out.append(f"{name}: {v} minutes")
         elif k == "tool_calls" and v:
-            out.append(name + ": " + ", ".join(f"{'secrets' if x == 'secrets' else 'personal data'} "
-                                               f"{'stay hidden' if hide else 'put back'}" for x, hide in sorted(v.items())))
+            said = [w for x, hide, w in (("secrets", True, "secrets stay hidden"), ("personal", True, "personal data stays hidden"),
+                                         ("personal", False, "personal data is put back")) if v.get(x) is hide]
+            if said:
+                out.append(name + ": " + ", ".join(said))
         elif isinstance(v, bool):
             out.append(f"{name}: {('allowed' if v else 'not allowed') if k == 'own_exceptions' else ('on' if v else 'off')}")
     for k, name in (("always_mask", "Always mask"), ("never_hide", "Never hide")):
         if lock.get(k):
             out.append(f"{name}: " + ", ".join(map(str, lock[k])))
+    for k, v in (rules().get("defaults") or {}).items():
+        if k in _STARTING and isinstance(v, bool):
+            out.append(f"{_WORDS[k]}: starts {'on' if v else 'off'}, and you can change it")
     return out
 
 
@@ -123,14 +130,34 @@ def locked() -> dict:
 
 def set_by(setting: str) -> str | None:
     """A sentence when the company decides this setting, else None."""
-    if setting not in locked():
+    value = locked().get(setting)
+    if value is None or (setting == "tool_calls" and not policy_tools(value)):
         return None
     return f"{load().get('company_name')} decides this setting. Ask your Omna admin."
 
 
+def policy_tools(tools) -> dict[str, bool]:
+    """The company's rule for agents' commands and files, as Omna's own setting ("put it back").
+    A company can keep secrets hidden there, never put them back: only the person may (Constitution)."""
+    tools = tools if isinstance(tools, dict) else {}
+    return {k: not v for k, v in tools.items() if (k, v) in (("secrets", True), ("personal", True), ("personal", False))}
+
+
+@contextlib.contextmanager
+def _lock():
+    """One program at a time changes the company file: `omna enroll` and the running Omna are two."""
+    config.ensure_home()
+    fd = os.open(config.home() / "company.lock", os.O_WRONLY | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def _save(d: dict) -> None:
     config.ensure_home()
-    tmp = path().with_suffix(".json.tmp")
+    tmp = path().with_suffix(f".json.{os.getpid()}-{threading.get_ident()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     os.fchmod(fd, 0o600)
     with os.fdopen(fd, "w") as f:
@@ -182,27 +209,29 @@ def join(key: str, team: str, service: str, service_key: str) -> dict:
         "p_plugin_version": config.plugin_version(), "p_team": team})
     if not answer.get("token") or not answer.get("company_name"):
         raise CompanyError(UNREACHABLE)
-    d = {"device_id": device_id, "private_key": base64.b64encode(private.private_bytes_raw()).decode(),
+    d = {"company_id": answer.get("company_id"), "device_id": device_id, "private_key": base64.b64encode(private.private_bytes_raw()).decode(),
          "service": service, "service_key": service_key, "token": answer["token"],
          "company_name": answer["company_name"], "team": answer.get("team") or "",
          "check_minutes": answer.get("check_minutes") or 5, "joined_at": time.time()}
-    if old.get("token") and old.get("service") == service and old.get("company_name") == d["company_name"]:
-        d.update({k: old[k] for k in ("joined_at", "counted_to", "defaults") if k in old})   # joined again: no gap, nothing twice
-    elif old.get("token"):
-        _undo_defaults(old)
-    with _LOCK:
+    with _lock():
+        old = load()                                # the running Omna may have counted while we asked
+        if old.get("token") and old.get("service") == service and old.get("company_id") == d["company_id"]:
+            d.update({k: old[k] for k in ("joined_at", "counted_to", "defaults") if k in old})   # joined again: no gap, nothing twice
+        elif old.get("token"):
+            _undo_defaults(old)
         _take_rules(d, answer.get("rules"))
-        _save(d)
     return d
 
 
-_LOCK = threading.Lock()
+# The settings a company may give a starting value. Not smart masking: the person turns that on (Constitution).
+_STARTING = ("restore_browser", "file_uploads")
 
 
 def _take_rules(d: dict, new) -> None:
-    """Keep the new rules in ``d``, and give the settings a person may change their starting value.
+    """Save ``d`` with the new rules, and give the settings a person may change their starting value.
     A starting value is set once; when the person changed it since, their choice stays."""
     if not isinstance(new, dict):
+        _save(d)
         return
     from .policy import Policy
 
@@ -210,16 +239,17 @@ def _take_rules(d: dict, new) -> None:
     given = d.setdefault("defaults", {})            # {setting: [value before, value given]}
     pol, changed = Policy.load(), False
     for k, v in (new.get("defaults") or {}).items():
-        if k not in ("restore_browser", "smart", "file_uploads") or not isinstance(v, bool):
+        if k not in _STARTING or not isinstance(v, bool):
             continue
         mine = pol.own(k)
-        value = ("on" if v else "off") if k == "smart" else v
         if k in given and mine != given[k][1]:
             continue                                # the person's own choice
-        given[k] = [given[k][0] if k in given else mine, value]
-        if mine != value:
-            pol.set_own(k, value)
+        given[k] = [given[k][0] if k in given else mine, v]
+        if mine != v:
+            pol.set_own(k, v)
             changed = True
+    _save(d)                                        # what was there before is safe on disk first
+    # shortcut: policy.json has no lock, so a click in the O menu in these same few ms could be lost; lock Policy.save's callers if it ever happens
     if changed:
         pol.save()
 
@@ -240,7 +270,14 @@ def _undo_defaults(d: dict) -> None:
 def _forget(d: dict, **more) -> None:
     _undo_defaults(d)
     _save({**{k: d[k] for k in ("device_id", "private_key") if k in d}, **more})
-    (config.home() / "ruleset-company.json").unlink(missing_ok=True)      # the company's words
+    # The company's words go, but not the file: a message being masked right now may still be reading it.
+    from . import ruleset
+    both = config.home() / "ruleset-company.json"
+    if both.exists():
+        try:
+            ruleset.write(json.loads(ruleset.text()), both)
+        except (OSError, ValueError):
+            both.unlink(missing_ok=True)
 
 
 def check_rules() -> bool:
@@ -248,9 +285,9 @@ def check_rules() -> bool:
     d = load()
     if not d.get("token"):
         return False
-    have = (d.get("rules") or {}).get("version")
+    have = (d.get("rules") or {}).get("id")         # what the rules say, not only their version: a team move changes it too
     answer = _call(d["service"], d["service_key"], "omna_rules", {"p_token": d["token"], "p_have": have})
-    with _LOCK:
+    with _lock():
         now = load()
         if now.get("token") != d["token"]:
             return False                            # left or joined again while we asked
@@ -258,9 +295,8 @@ def check_rules() -> bool:
             _forget(now, removed_from=now.get("company_name"))
             return True
         if isinstance(answer.get("rules"), dict):
-            _take_rules(now, answer["rules"])
             now["checked_at"] = time.time()
-            _save(now)
+            _take_rules(now, answer["rules"])
             return True
         if time.time() - (now.get("checked_at") or 0) >= HOUR:      # not on every check: it only feeds the screen
             now["checked_at"] = time.time()
@@ -277,6 +313,18 @@ def _at(rec: dict) -> float | None:
         return None
 
 
+def _kinds(counts: dict[str, int]) -> dict[str, int]:
+    """Omna's own kind names only. A label someone made up (`omna mask-always --label`) can be a project's name."""
+    from .fakes import KNOWN_ENTITIES
+    from .report import KIND_WORDS
+
+    out: dict[str, int] = {}
+    for kind, n in counts.items():
+        kind = kind if kind in KNOWN_ENTITIES or kind in KIND_WORDS or kind == "CLIENT" else "CUSTOM"
+        out[kind] = out.get(kind, 0) + n
+    return out
+
+
 def hour_counts(first: int, last: int, since: float) -> dict[int, dict]:
     """{hour: {"counts", "blocked", "pauses"}} for hours ``first``..``last`` (hours since 1970, UTC),
     from this computer's own records made after ``since``. The same count as every Omna screen."""
@@ -284,13 +332,18 @@ def hour_counts(first: int, last: int, since: float) -> dict[int, dict]:
 
     days = [datetime.fromtimestamp(t).date() for t in (first * HOUR, (last + 1) * HOUR)]
     by_hour: dict[int, list[dict]] = {}
-    for rec in receipts.tail(0, since=days[0], until=days[1]):
-        at = _at(rec)
+    paused = False
+    for at, rec in sorted(((_at(r), r) for r in receipts.tail(0, since=days[0], until=days[1])), key=lambda x: x[0] or 0):
+        if (note := rec.get("note")) in pause.NOTES:
+            again = paused and note == pause.NOTE_STOPPED      # `omna stop` during a Pause: one pause, as in the person's own report
+            paused = note == pause.NOTE_PAUSED or again
+            if again:
+                continue
         if at is not None and at >= since and first <= int(at // HOUR) <= last:
             by_hour.setdefault(int(at // HOUR), []).append(rec)
     out = {}
     for hour, recs in by_hour.items():
-        got = {"counts": receipts.details_once(recs), "blocked": sum(map(receipts.was_blocked, recs)),
+        got = {"counts": _kinds(receipts.details_once(recs)), "blocked": sum(map(receipts.was_blocked, recs)),
                "pauses": sum(r.get("note") in (pause.NOTE_PAUSED, pause.NOTE_STOPPED) for r in recs)}
         if any(got.values()):
             out[hour] = got
@@ -311,7 +364,7 @@ def send_counts(now: float | None = None) -> int:
     sent = 0
 
     def done(hour: int) -> bool:
-        with _LOCK:
+        with _lock():
             cur = load()
             if cur.get("token") != d["token"]:
                 return False
@@ -348,18 +401,13 @@ def tick(session=None) -> None:
 
 
 def apply(session) -> None:
-    """The two settings a running Omna was started with, as they are now. Everything else is read live."""
+    """The one company setting a running Omna was started with, as it is now. Everything else is read live."""
     from .policy import Policy
 
-    pol = Policy.load()
-    if session.restore_secrets != pol.restore_secrets:
-        session.restore_secrets = pol.restore_secrets
+    want = Policy.load().restore_secrets
+    if session.restore_secrets != want:
+        session.restore_secrets = want
         session._cache.clear()
-    if session.smart != (pol.smart == "on"):
-        session.smart = pol.smart == "on"
-        if session.smart:
-            from . import smart
-            smart.start_downloads()
 
 
 def start_loop(session, first_delay: float = 5.0) -> None:
@@ -386,6 +434,6 @@ def leave() -> bool:
         _call(d["service"], d["service_key"], "omna_leave", {"p_token": d["token"]})
     except (CompanyError, KeyError):
         told = False
-    with _LOCK:
+    with _lock():
         _forget(d)
     return told

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import re
 import secrets
 from dataclasses import dataclass, field
@@ -173,15 +174,9 @@ class Policy:
             if isinstance(rules.get(k), bool):
                 self._mine[k] = getattr(self, k)
                 setattr(self, k, rules[k])
-        if isinstance(rules.get("smart"), bool):
-            self._mine["smart"] = self.smart
-            self.smart = "on" if rules["smart"] else "off"
-        tools = rules.get("tool_calls")
-        if isinstance(tools, dict) and any(isinstance(v, bool) for v in tools.values()):
-            # The console asks "hide it in tool results"; this setting is "put it back".
+        if tools := company.policy_tools(rules.get("tool_calls")):
             self._mine["tool_calls"] = dict(self.tool_calls)
-            self.tool_calls = {**self.tool_calls, **{k: not v for k, v in tools.items()
-                                                     if k in ("secrets", "personal") and isinstance(v, bool)}}
+            self.tool_calls = {**self.tool_calls, **tools}
         return self
 
     def own(self, setting: str):
@@ -197,7 +192,7 @@ class Policy:
     def save(self) -> None:
         config.ensure_home()
         p = config.policy_path()
-        tmp = p.with_suffix(".json.tmp")
+        tmp = p.with_suffix(f".json.{os.getpid()}-{threading.get_ident()}.tmp")   # the O menu and the running Omna both write it
         payload = {
             "version": self.version,
             "hosts": sorted(set(h.lower() for h in self.hosts)),

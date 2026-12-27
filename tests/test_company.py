@@ -120,7 +120,7 @@ CALL = "(415) 555" + "-0132"
 
 
 def _rules(answers, version=1, defaults=None, **locked):
-    answers["omna_join"] = {**answers["omna_join"], "rules": {"version": version, "locked": locked, "defaults": defaults or {}}}
+    answers["omna_join"] = {**answers["omna_join"], "rules": {"version": version, "id": f"r{version}", "locked": locked, "defaults": defaults or {}}}
 
 
 def _hides(text):
@@ -167,18 +167,18 @@ def test_company_words_kinds_and_exceptions(service):
     assert ruleset.lists()["never_hide"] == ["Bluebird", MINE]      # only the person's own are listed as theirs
     assert company.config.ruleset_path().read_text() == own
     main(["enroll", "--forget"])
-    assert not (company.config.home() / "ruleset-company.json").exists()
+    assert "luebird" not in str(json.loads((company.config.home() / "ruleset-company.json").read_text())["custom_rules"])
     assert "bluebird" in _hides("bluebird") and CALL in _hides(f"call {CALL}")
 
 
 def test_no_own_exceptions_and_refused_commands_say_who_decides(service, capsys):
     _, answers = service
     main(["allow", MINE])
-    _rules(answers, own_exceptions=False, smart=False, tool_calls={"secrets": True})
+    _rules(answers, own_exceptions=False, tool_calls={"secrets": True})
     main(JOIN)
     assert MINE not in _hides(f"mail {MINE}")
     capsys.readouterr()
-    for cmd in (["allow", "other"], ["smart", "on"], ["tool-calls", "secrets", "on"], ["categories", "off", "PHONE"]):
+    for cmd in (["allow", "other"], ["tool-calls", "secrets", "on"], ["categories", "off", "PHONE"]):
         assert main(cmd) == 1, cmd
         assert "Acme decides" in " ".join(capsys.readouterr().err.split()), cmd
 
@@ -220,7 +220,7 @@ def test_rules_stay_when_the_service_does_not_answer_and_go_when_the_company_rem
     company.tick()
     assert Policy.load().file_uploads is False
     answers["omna_rules"] = {"same": True}
-    assert company.check_rules() is False and calls[-1][1] == {"p_token": "t" * 64, "p_have": 1}
+    assert company.check_rules() is False and calls[-1][1] == {"p_token": "t" * 64, "p_have": "r1"}
     answers["omna_rules"] = {"removed": True}
     company.tick()
     assert not company.joined() and Policy.load().file_uploads is True
@@ -317,3 +317,136 @@ def test_the_company_screen_says_what_is_sent_and_decided(service, capsys):
     out = " ".join(capsys.readouterr().out.split())
     for words in ("Once an hour", "Never your messages", "File uploads: on", "Always mask: Falcon", "Longest pause: 15 minutes"):
         assert words in out
+
+
+# ------------------------------------------------------------------ edge cases
+
+def test_a_full_disk_never_stops_masking(service, monkeypatch):
+    from omna_plugin import ruleset
+    _, answers = service
+    _rules(answers, always_mask=["Falcon"])
+    main(JOIN)
+    assert "falcon" not in _hides("falcon")
+    def full(*a):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(ruleset, "write", full)
+    for forget_last_copy in (False, True):
+        ruleset._joined[0] = None
+        if forget_last_copy:
+            (company.config.home() / "ruleset-company.json").unlink()
+        out = _hides(f"falcon {MINE}")
+        assert MINE not in out and ("falcon" not in out or forget_last_copy)
+
+
+def test_two_programs_rebuilding_the_copy_never_break_a_message(service):
+    import subprocess
+    import sys
+    _, answers = service
+    _rules(answers, always_mask=["Falcon"])
+    main(JOIN)
+    code = ("import os\nfrom omna_plugin import company, ruleset\n"
+            "for i in range(300):\n    os.utime(company.path(), ns=(i, i))\n    ruleset.json.loads(ruleset.in_use().read_text())\n")
+    both = [subprocess.Popen([sys.executable, "-c", code], stderr=subprocess.PIPE, text=True) for _ in range(3)]
+    assert [p.communicate()[1] for p in both] == [""] * 3
+
+
+def test_a_secret_on_the_companys_never_hide_list_is_still_hidden(service):
+    key = "AKIA" + "IOSFODNN7EXAMPLE"
+    _, answers = service
+    _rules(answers, never_hide=[key, PUBLIC_ADDRESS])
+    main(JOIN)
+    out = _hides(f"{key} {PUBLIC_ADDRESS}")
+    assert key not in out and PUBLIC_ADDRESS in out
+
+
+@pytest.mark.parametrize("pattern", ["Fal[c]on", "Falc.n", ".{6}"])
+def test_a_hand_written_pattern_cannot_show_a_company_word(service, pattern):
+    from omna_plugin import ruleset
+    ruleset.write({"allowlist": [pattern, "127\\.0\\.0\\.1"], "custom_rules": []})
+    _, answers = service
+    _rules(answers, always_mask=["Falcon"])
+    main(JOIN)
+    assert "Falcon" not in _hides("about Falcon now")
+
+
+def test_a_company_cannot_put_secrets_back_in_commands_or_turn_smart_masking_on(service, capsys):
+    from omna_plugin.policy import Policy
+    _, answers = service
+    _rules(answers, defaults={"smart": True, "restore_browser": True}, smart=True, tool_calls={"secrets": False})
+    main(JOIN)
+    pol = Policy.load()
+    assert pol.tool_calls["secrets"] is False and pol.smart == "off"
+    assert company.set_by("tool_calls") is None
+    out = " ".join(capsys.readouterr().out.split())
+    assert "Restore on reply: starts on, and you can change it" in out and "mart masking" not in out
+
+
+def test_leaving_while_the_running_omna_writes_stays_left(service, monkeypatch):
+    calls, answers = service
+    main(JOIN)
+    real = company._call
+    def leave_meanwhile(service_, key, name, args):
+        if name == "omna_rules":
+            company.leave()
+            return {"rules": {"version": 9, "id": "r9", "locked": {}, "defaults": {}}}
+        return real(service_, key, name, args)
+    monkeypatch.setattr(company, "_call", leave_meanwhile)
+    assert company.check_rules() is False and not company.joined()
+
+
+def test_a_made_up_label_is_not_sent(service, monkeypatch):
+    _, answers = service
+    monkeypatch.setattr(company.time, "time", lambda: H * 3600.0)
+    main(JOIN)
+    _record(H, sent=_sent("PROJECT_NIMBUS", 2) + _sent("EMAIL", 1) + _sent("CLIENT", 1))
+    assert company.hour_counts(H, H, 0)[H]["counts"] == {"CUSTOM": 2, "EMAIL": 1, "CLIENT": 1}
+
+
+def test_a_stop_during_a_pause_is_one_pause(service):
+    for minute, note in ((1, "protection-paused"), (2, "protection-stopped"), (3, "protection-resumed"), (4, "protection-stopped")):
+        _record(H, minute, door="control", note=note)
+    assert company.hour_counts(H, H, 0)[H]["pauses"] == 2
+
+
+def test_the_longest_pause_ends_one_that_was_already_on(service, monkeypatch):
+    import time as t
+    from omna_plugin import pause
+    monkeypatch.setattr(pause, "_mac_wide", lambda step: None)
+    pause.begin("menubar", now=t.time() - 25 * 3600, seconds=None)
+    assert pause.masking_off()
+    _, answers = service
+    _rules(answers, max_pause_minutes=15)
+    main(JOIN)
+    assert not pause.masking_off() and pause.expired()
+
+
+def test_a_failed_save_keeps_the_persons_own_setting(service, monkeypatch):
+    from omna_plugin.policy import Policy
+    _, answers = service
+    main(JOIN)
+    answers["omna_rules"] = {"rules": {"version": 1, "id": "r1", "locked": {}, "defaults": {"restore_browser": True}}}
+    real, fails = company._save, [1]
+    def save(d):
+        if fails:
+            fails.pop()
+            raise OSError(28, "No space left on device")
+        real(d)
+    monkeypatch.setattr(company, "_save", save)
+    company.tick()
+    company.tick()
+    assert Policy.load().restore_browser is True
+    main(["enroll", "--forget"])
+    assert Policy.load().restore_browser is False
+
+
+def test_two_companies_with_one_name_are_two(service, monkeypatch):
+    _, answers = service
+    answers["omna_join"] = {**answers["omna_join"], "company_id": "one"}
+    main(JOIN)
+    first = company.load()["joined_at"]
+    monkeypatch.setattr(company.time, "time", lambda: first + 500)
+    main(JOIN)
+    assert company.load()["joined_at"] == first
+    answers["omna_join"] = {**answers["omna_join"], "company_id": "two"}
+    main(JOIN)
+    assert company.load()["joined_at"] == first + 500

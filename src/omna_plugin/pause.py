@@ -69,6 +69,16 @@ def state() -> dict | None:
     st = {"since": float(data["since"]), "until": float(data.get("until") or 0), "by": str(data.get("by") or "")}
     if data.get("forever") is True:
         st["forever"] = True
+    return _capped(st)
+
+
+def _capped(st: dict) -> dict:
+    """The company's longest pause, also for a pause that was already on when the rule came."""
+    longest = company.locked().get("max_pause_minutes") if st["by"] == "menubar" else None
+    if isinstance(longest, int) and not isinstance(longest, bool) and longest > 0:
+        end = st["since"] + longest * 60
+        st["until"] = min(st["until"] or end, end)
+        st.pop("forever", None)
     return st
 
 
@@ -114,13 +124,11 @@ def begin(by: str = "menubar", now: float | None = None, seconds: int | None = P
         return have
     now = time.time() if now is None else now
     auto = by == "menubar"
-    longest = company.locked().get("max_pause_minutes") if auto else None
-    if isinstance(longest, int) and not isinstance(longest, bool) and longest > 0:
-        seconds = min(seconds or longest * 60, longest * 60)      # the company's longest pause
-    forever = auto and seconds is None
-    st = {"since": now, "until": now + int(seconds) if auto and not forever else 0, "by": by}
-    if forever:
+    st = {"since": now, "until": now + int(seconds) if auto and seconds is not None else 0, "by": by}
+    if auto and seconds is None:
         st["forever"] = True
+    st = _capped(st)
+    forever = "forever" in st
     config.ensure_home()
     _sweep_leftovers()
     # #40: a temp file of its own (a shared one crashed one of two stoppers),
@@ -154,7 +162,7 @@ def begin(by: str = "menubar", now: float | None = None, seconds: int | None = P
     extra: dict[str, object] = (
         {"auto_end_seconds": 0, "forever": True}
         if forever
-        else {"auto_end_seconds": int(seconds)}
+        else {"auto_end_seconds": int(st["until"] - now) if auto else int(seconds)}
     )
     if aside.get("failed"):
         # Pause could not take Omna out of the Mac-wide setting: traffic still

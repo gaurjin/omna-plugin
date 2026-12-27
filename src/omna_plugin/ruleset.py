@@ -33,7 +33,7 @@ def write(data: dict, p=None) -> None:
     """Save the ruleset, owner-only, in one step."""
     config.ensure_home()
     p = p or config.ruleset_path()
-    tmp = p.with_suffix(".json.tmp")
+    tmp = p.with_suffix(f".json.{os.getpid()}-{threading.get_ident()}.tmp")   # the O menu and the running Omna both write
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(json.dumps(data, indent=2) + "\n")
@@ -73,7 +73,7 @@ _joined_lock = threading.Lock()
 def in_use():
     """The file the masking engine reads: the person's own, or, on a computer in a company
     with rules, a copy with the company's words and kinds added. The own file is never changed,
-    so leaving the company brings it back as it was."""
+    so leaving the company brings it back as it was. Never raises: a message is being masked."""
     from . import company
 
     own, rules = config.ruleset_path(), company.locked()
@@ -94,14 +94,21 @@ def in_use():
                 mine = [x for x in mine if str(x) in _BUILT_IN]
             always = [re.compile(always_rule(w)["pattern"]) for w in words("always_mask")]
             # A person's own exception never takes out a word the company always hides.
-            mine = [x for x in mine if not any(rx.search(_shown(str(x))) for rx in always)]
-            data["allowlist"] = [*mine, *(re.escape(w) for w in words("never_hide"))]
+            # A hand-written pattern could (`Falc.n`), so with such words only exact values stay.
+            if always:
+                mine = [x for x in mine if str(x) in _BUILT_IN or (re.escape(_shown(str(x))) == str(x)
+                                                                   and not any(rx.search(_shown(str(x))) for rx in always))]
+            # In a group = a pattern to the engine, and a pattern never spares a secret (the console promises that).
+            data["allowlist"] = [*mine, *(f"(?:{re.escape(w)})" for w in words("never_hide"))]
             data["custom_rules"] = [*(data.get("custom_rules") or []), *map(always_rule, words("always_mask"))]
             # The console shows every kind as hidden until it is unticked, so no list = hide them all.
             data["mask_off"] = [str(k) for k in rules.get("mask_off") or [] if str(k) in _KINDS]
-        except (ValueError, TypeError):
+        except (OSError, ValueError, TypeError):
             return own          # a broken own file: requests are refused and `omna status` says why, as always
-        write(data, both)
+        try:
+            write(data, both)
+        except OSError:         # a full disk: the last copy still holds the company's words; tried again next time
+            return both if both.exists() else own
         _joined[0] = key
         return both
 
