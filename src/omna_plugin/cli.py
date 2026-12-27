@@ -379,7 +379,7 @@ def _replace_older_service(a) -> bool:
 
     port = getattr(a, "port", None) or config.DEFAULT_PORT
     h = _health(port)
-    if not updatecheck.older_running(h) or _restart_in_progress():
+    if not updatecheck.older_running(h, config.plugin_version()) or _restart_in_progress():
         return False
     if _who_answers(port) != "omna":        # finding 6: it must prove it is this computer's Omna
         return False

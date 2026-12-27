@@ -140,3 +140,13 @@ def test_a_homebrew_copy_reads_the_installed_version_from_the_cask_folder(tmp_pa
     monkeypatch.setattr(updatecheck.sys, "frozen", True, raising=False)
     monkeypatch.setattr(updatecheck.sys, "executable", str(tmp_path / "Caskroom" / "omna" / "1.24" / "omna" / "omna"))
     assert updatecheck.installed() == "1.25" and updatecheck.not_finished(OLD) == "1.24"
+
+
+def test_an_old_program_never_restarts_omna_because_a_newer_one_is_on_disk(monkeypatch):
+    """Homebrew: the old program can see the new folder, but what it would start is itself again."""
+    monkeypatch.setattr(updatecheck, "installed", lambda: "1.25")
+    monkeypatch.setattr(config, "plugin_version", lambda: "1.24")
+    monkeypatch.setattr(cli, "_health", lambda port, **kw: OLD)
+    monkeypatch.setattr(cli, "_who_answers", lambda port: "omna")
+    monkeypatch.setattr(cli, "_restart_daemon", lambda *a, **kw: pytest.fail("restarted"))
+    assert cli._replace_older_service(SimpleNamespace(port=7788)) is False

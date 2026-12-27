@@ -60,11 +60,11 @@ def installed() -> str:
     return config.plugin_version()
 
 
-def older_running(h: dict | None) -> str | None:
-    """The version of the running service (its health answer) when it is OLDER than the
-    installed one, else None. Only when both numbers are known."""
+def older_running(h: dict | None, than: str) -> str | None:
+    """The version of the running service (its health answer) when it is OLDER than
+    ``than``, else None. Only when both numbers are known."""
     running = (h or {}).get("plugin")
-    mine, its = _numbers(installed()), _numbers(running)
+    mine, its = _numbers(than), _numbers(running)
     return running if mine and its and its < mine else None
 
 
@@ -76,7 +76,7 @@ _AT_WORK = re.compile(r"^\S*uv tool install .*omna-plugin|/omna init(?: --\S+(?:
 def not_finished(h: dict | None) -> str | None:
     """The old version that still runs because an update stopped half-way (item 68: Terminal
     closed at the password question), or None. An update still at work is not that."""
-    running = older_running(h)
+    running = older_running(h, installed())
     if not running:
         return None
     try:
