@@ -359,6 +359,23 @@ def test_a_secret_on_the_companys_never_hide_list_is_still_hidden(service):
     assert key not in out and PUBLIC_ADDRESS in out
 
 
+def test_the_two_lists_of_a_company_and_of_the_person(service, capsys):
+    """Item 72: a company's list wins over the person's, and the person is told instead of "done"."""
+    from omna_plugin import ruleset
+    _, answers = service
+    main(["mask-always", "Falcon"])
+    _rules(answers, always_mask=["Falcon", "Bluebird"], never_hide=["bluebird", "Heron"])
+    main(JOIN)
+    own = company.config.ruleset_path().read_text()
+    capsys.readouterr()
+    for cmd, said in ((["allow", "Falcon"], "always hides this word"), (["mask-always", "heron"], "never hides this word")):
+        assert main(cmd) == 1
+        assert f"Acme {said}" in " ".join(capsys.readouterr().err.split())
+    assert company.config.ruleset_path().read_text() == own and ruleset.lists()["always_mask"] == ["Falcon"]
+    out = _hides("Falcon, bluebird and Heron")
+    assert "Falcon" not in out and "bluebird" not in out and "Heron" in out      # on both of the company's lists: hidden
+
+
 @pytest.mark.parametrize("pattern", ["Fal[c]on", "Falc.n", ".{6}"])
 def test_a_hand_written_pattern_cannot_show_a_company_word(service, pattern):
     from omna_plugin import ruleset

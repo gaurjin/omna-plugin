@@ -17,8 +17,13 @@ concurrency:
 
 jobs:
   test:
-    name: pytest (Linux, Python 3.12)
-    runs-on: ubuntu-latest
+    name: pytest (${{ matrix.os }}, Python 3.12)
+    # The oldest and the newest Ubuntu that Omna supports (README, Install).
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
       OMNA_NO_TELEMETRY: "1"

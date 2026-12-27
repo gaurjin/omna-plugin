@@ -30,7 +30,7 @@ from PIL import Image
 from PyObjCTools import AppHelper
 from WebKit import WKUserContentController, WKWebView, WKWebViewConfiguration
 
-from . import config, menubar, menupanel
+from . import config, menubar, menupanel, ruleset
 
 TICK_SECONDS = 10
 OPEN_REFRESH_SECONDS = 1.0
@@ -72,6 +72,7 @@ class Controller(NSObject, protocols=_PROTOCOLS):
         self.state = {"paused": False}
         self.running = False
         self.health = None
+        self.unfinished = None
         self.look = None
         self.dark = True
         self.open_timer = None
@@ -117,7 +118,11 @@ class Controller(NSObject, protocols=_PROTOCOLS):
             h = None
         running = h is not None
         look = "on" if running and not menupanel.pause.masking_off() else ("paused" if running else "off")
-        self.health = h
+        try:
+            unfinished = menupanel.updatecheck.not_finished(h)      # here, not on the main thread: it runs `ps`
+        except Exception:  # noqa: BLE001
+            unfinished = None
+        self.health, self.unfinished = h, unfinished
         AppHelper.callAfter(self._apply, running, look)
 
     @objc.python_method
@@ -156,6 +161,7 @@ class Controller(NSObject, protocols=_PROTOCOLS):
         if self.open_timer is not None:
             self.open_timer.invalidate()
             self.open_timer = None
+            ruleset.told()              # what Omna changed in the lists by itself is said once
 
     def openTick_(self, _timer):
         self.push()
@@ -163,7 +169,7 @@ class Controller(NSObject, protocols=_PROTOCOLS):
     @objc.python_method
     def push(self):
         try:
-            s = menupanel.state(self.running, health=self.health)
+            s = menupanel.state(self.running, health=self.health, unfinished=self.unfinished)
         except Exception as e:  # noqa: BLE001
             print(f"omna menubar: state failed: {type(e).__name__}: {e}", flush=True)
             return
@@ -211,8 +217,8 @@ class Controller(NSObject, protocols=_PROTOCOLS):
         elif action in ("never_add", "always_add"):
             # The two lists (owner item 50): "Never hide" and "Always mask".
             add = menupanel.add_never_hide if action == "never_add" else menupanel.add_always_mask
-            err = add(str(arg or ""))
-            self._js(f"listError({json.dumps(action.split('_')[0])}, {json.dumps(err or '')})")
+            err, moved = add(str(arg or ""))
+            self._js(f"listSaid({json.dumps(action.split('_')[0])}, {json.dumps(err or '')}, {json.dumps(moved or '')})")
             self.push()
         elif action in ("never_remove", "always_remove"):
             (menupanel.remove_never_hide if action == "never_remove" else menupanel.remove_always_mask)(str(arg or ""))
@@ -221,6 +227,8 @@ class Controller(NSObject, protocols=_PROTOCOLS):
             menupanel.open_logs()
         elif action == "update":
             self._background(menupanel.update_now)
+        elif action == "finish":
+            self._background(menupanel.finish_update)
         elif action == "feedback":
             NSWorkspace.sharedWorkspace().openURL_(NSURL.URLWithString_(menupanel.FEEDBACK_URL))
         elif action == "preview":

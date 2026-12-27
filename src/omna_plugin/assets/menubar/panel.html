@@ -35,7 +35,7 @@ html,body{margin:0;padding:0;background:#fff;color:var(--ink);font:14px/1.4 -app
 .sep{border-top:1px solid var(--line)}
 .pausebox{background:var(--amber-bg);border:1px solid var(--amber-line);border-radius:12px;padding:12px;margin-bottom:12px}
 .pausebox .t{color:var(--amber-ink);font-weight:600;font-size:13px;display:flex;align-items:center;gap:8px}
-.pausebox .t::before{content:"";width:8px;height:8px;border-radius:50%;background:#FCD34D}
+.pausebox .t::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:#FCD34D}
 .prow{display:flex;gap:6px;align-items:center;margin-top:10px}
 .chip{border:1px solid transparent;background:#FFFDF5;color:var(--amber-ink);border-radius:8px;padding:5px 9px;font-size:12px}
 .chip.sel{background:#FDF0C4;border-color:#F0B54A;font-weight:600}
@@ -206,10 +206,12 @@ function render(s) {
     document.querySelectorAll("[data-pause]").forEach((b) => b.classList.toggle("sel", b.dataset.pause === s.pause_kind));
   }
   const wb = $("warnbox"); wb.textContent = "";
-  wb.classList.toggle("hidden", !(s.warnings && s.warnings.length));
-  for (const w of s.warnings || []) wb.append(el("div", "t", w));
-  $("updatebox").classList.toggle("hidden", !s.update);
-  $("updatetext").textContent = s.update ? "Update available: Omna " + s.update : "";
+  const said = [...(s.warnings || []), ...(s.notes || [])];
+  wb.classList.toggle("hidden", !said.length);
+  for (const w of said) wb.append(el("div", "t", w));
+  $("updatebox").classList.toggle("hidden", !s.update && !s.unfinished);
+  $("updatetext").textContent = s.unfinished ? "Update not finished. Omna " + s.unfinished + " is still running." : s.update ? "Update available: Omna " + s.update : "";
+  $("update").textContent = s.unfinished ? "Finish update" : "Update";
   const cards = $("cards"); cards.textContent = "";
   s.counts.forEach((n, i) => { const c = el("div", "card" + (n > 0 && i < 2 ? " on" : "")); c.append(el("b", null, String(n)), el("span", null, s.labels[i])); cards.append(c); });
   const r = $("recent"); r.textContent = "";
@@ -243,13 +245,13 @@ function preview(p) {
   const n = $("pnums"); n.textContent = "";
   p.counts.forEach((v, i) => { const d = el("div"); d.append(el("b", null, String(v)), el("span", null, S ? S.labels[i] : "")); n.append(d); });
 }
-function listError(k, t) { $(k + "-err").textContent = t || ""; if (!t) $(k + "-in").value = ""; }
+function listSaid(k, t, moved) { $(k + "-err").textContent = t || moved || ""; $(k + "-err").style.color = t ? "" : "var(--gray)"; if (!t) $(k + "-in").value = ""; }
 
 $("sw").onclick = () => send("toggle", !(S && S.on));
 $("nav").onclick = () => show(view === "main" ? "settings" : (view === "never" || view === "always") ? "settings" : "main");
 document.querySelectorAll("[data-pause]").forEach((b) => b.onclick = () => send("pause", b.dataset.pause));
 $("resume").onclick = () => send("resume");
-$("update").onclick = () => send("update");
+$("update").onclick = () => send(S && S.unfinished ? "finish" : "update");
 $("clear").onclick = () => send("clear_recent");
 $("export").onclick = () => show("export");
 $("s-restore").onclick = () => send("restore", !(S && S.settings.restore));

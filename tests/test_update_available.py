@@ -112,7 +112,7 @@ def test_one_click_runs_the_install_line_in_a_terminal_window(monkeypatch):
 def test_the_panel_has_the_update_button():
     from importlib.resources import files
     page = files("omna_plugin").joinpath("assets/menubar/panel.html").read_text(encoding="utf-8")
-    assert 'id="updatebox"' in page and 'send("update")' in page and "Update available: Omna " in page
+    assert 'id="updatebox"' in page and ': "update")' in page and "Update available: Omna " in page
 
 
 def test_a_homebrew_install_is_told_to_update_with_homebrew(home, monkeypatch, capsys):

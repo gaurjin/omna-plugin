@@ -17,8 +17,6 @@ ones stay, and masking never waits for the company service.
 from __future__ import annotations
 
 import base64
-import contextlib
-import fcntl
 import json
 import os
 import platform
@@ -143,16 +141,9 @@ def policy_tools(tools) -> dict[str, bool]:
     return {k: not v for k, v in tools.items() if (k, v) in (("secrets", True), ("personal", True), ("personal", False))}
 
 
-@contextlib.contextmanager
 def _lock():
     """One program at a time changes the company file: `omna enroll` and the running Omna are two."""
-    config.ensure_home()
-    fd = os.open(config.home() / "company.lock", os.O_WRONLY | os.O_CREAT, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
-    finally:
-        os.close(fd)
+    return config.file_lock("company.lock")
 
 
 def _save(d: dict) -> None:

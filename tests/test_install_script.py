@@ -7,6 +7,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "install.sh"
 
@@ -169,3 +171,76 @@ def test_things_to_do_once_show_only_when_init_asked_for_them(tmp_path):
 def test_an_init_crash_still_shows_the_log(tmp_path):
     rc, screen = _install_with_init_saying(tmp_path, "Traceback (most recent call last):\nOSError: boom", 1)
     assert rc == 1 and "setup did not finish" in screen and "OSError: boom" in screen
+
+
+# --------------------------------------------- a computer Omna cannot run on (item 69)
+
+def _on(tmp_path, system: str, uv: bool = True, **answers: str):
+    """Run install.sh on a made-up computer: each answer is a fake command's shell lines."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "calls.log"
+    fakes = {"uname": f"echo {system}", "getconf": "exit 1", "ldd": "exit 127", "sw_vers": "exit 127",
+             "curl": f'echo "curl $*" >> "{calls}"', "omna": f'echo "omna $*" >> "{calls}"', **answers}
+    if uv:
+        fakes["uv"] = f'echo "uv $*" >> "{calls}"'
+    for name, lines in fakes.items():
+        (bin_dir / name).write_text(f"#!/bin/sh\n{lines}\n")
+        (bin_dir / name).chmod(0o755)
+    r = subprocess.run(["sh", str(SCRIPT)], env={"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path), "OMNA_NO_INIT": "1"},
+                       capture_output=True, text=True)
+    return r, calls.read_text() if calls.exists() else ""
+
+
+UBUNTU_22_LDD = "echo 'ldd (Ubuntu GLIBC 2.35-0ubuntu3.8) 2.35'; echo 'Copyright (C) 2022'"
+ALPINE_LDD = "echo 'musl libc (x86_64)' >&2; echo 'Version 1.2.5' >&2; exit 1"
+
+
+@pytest.mark.parametrize("system, answers, why", [
+    ("Linux", {"getconf": "echo glibc 2.35"}, "glibc 2.35"),                 # Ubuntu 22.04
+    ("Linux", {"getconf": "echo glibc 2.36"}, "glibc 2.36"),                 # Debian 12
+    ("Linux", {"ldd": UBUNTU_22_LDD}, "glibc 2.35"),                         # no getconf
+    ("Linux", {"ldd": ALPINE_LDD}, "musl"),
+    ("Darwin", {"sw_vers": "echo 12.7.6"}, "macOS 12.7.6"),
+    ("MINGW64_NT-10.0-22631", {}, "WSL"),
+])
+def test_a_computer_omna_cannot_run_on_is_told_before_anything_is_installed(tmp_path, system, answers, why):
+    r, calls = _on(tmp_path, system, **answers)
+    assert r.returncode == 1 and calls == "" and not (tmp_path / ".omna").exists()
+    assert why in r.stderr and "Nothing was changed" in r.stderr
+    for works in ("macOS 13 or newer", "Ubuntu 24.04 or newer", "glibc 2.38 or newer", "WSL"):
+        assert works in r.stderr
+
+
+@pytest.mark.parametrize("system, answers", [
+    ("Linux", {"getconf": "echo glibc 2.39"}),                               # Ubuntu 24.04
+    ("Linux", {"getconf": "echo glibc 2.38"}),
+    ("Linux", {"getconf": "echo glibc 3.0"}),
+    ("Linux", {"ldd": "echo 'ldd (Debian GLIBC 2.41-12) 2.41'"}),
+    ("Darwin", {"sw_vers": "echo 13.0"}),
+    ("Darwin", {"sw_vers": "echo 27.3"}),
+    # What cannot be read never stops an install that may work.
+    ("Linux", {}),
+    ("Linux", {"getconf": "echo something else", "ldd": "echo no idea"}),
+    ("Linux", {"getconf": "echo glibc unknown"}),
+    ("Darwin", {}),
+    ("Darwin", {"sw_vers": "echo 10.16"}),                                   # the answer a newer macOS gives to old programs
+    ("FreeBSD", {}),
+])
+def test_a_computer_that_works_or_cannot_be_read_is_never_refused(tmp_path, system, answers):
+    r, calls = _on(tmp_path, system, **answers)
+    assert r.returncode == 0, r.stderr
+    assert "uv tool install" in calls and "omna welcome" in calls
+
+
+def test_the_readme_names_the_same_versions_as_the_installer():
+    said = next(ln for ln in SCRIPT.read_text().splitlines() if "Omna works on" in ln)
+    readme = (ROOT / "README.md").read_text()
+    for works in ("macOS 13 or newer", "Ubuntu 24.04 or newer", "glibc 2.38 or newer", "WSL"):
+        assert works in said and works in readme
+
+
+def test_without_internet_it_says_uv_could_not_be_installed(tmp_path):
+    """Item 67: `curl | sh` ends well when curl fails, and the next step blamed Omna's own files."""
+    r, calls = _on(tmp_path, "Darwin", uv=False, sw_vers="echo 15.0", curl="exit 6")
+    assert r.returncode == 1 and "could not install uv" in r.stderr and "omna command" not in r.stderr

@@ -364,21 +364,6 @@ def _replace_running_copy(p, port: int, smart: bool, no_restore_secrets: bool) -
         _not_back_up()
 
 
-def _version_numbers(v) -> tuple[int, ...] | None:
-    """"1.19" -> (1, 19), so 1.9 counts as older than 1.19. None for anything
-    that is not plain numbers (a copy that does not know its own version)."""
-    if not isinstance(v, str) or not re.fullmatch(r"\d+(\.\d+)*", v):
-        return None
-    return tuple(int(n) for n in v.split("."))
-
-
-def _running_is_older(h: dict | None) -> bool:
-    """Is the service that answered an OLDER Omna than this program? Only when
-    both numbers are known; a copy that reports none is left alone."""
-    mine, running = _version_numbers(config.plugin_version()), _version_numbers((h or {}).get("plugin"))
-    return bool(mine and running and running < mine)
-
-
 def _replace_older_service(a) -> bool:
     """Bug 3 (1.20, open item 47): after an update, the service that was already
     running stayed the OLD version until a setting change or a restart, while
@@ -390,9 +375,11 @@ def _replace_older_service(a) -> bool:
     change does. Older only: a newer copy is never replaced by an older
     command, so two installs on one computer cannot keep restarting each
     other. True when a restart was started."""
+    from . import updatecheck
+
     port = getattr(a, "port", None) or config.DEFAULT_PORT
     h = _health(port)
-    if not _running_is_older(h) or _restart_in_progress():
+    if not updatecheck.older_running(h, config.plugin_version()) or _restart_in_progress():
         return False
     if _who_answers(port) != "omna":        # finding 6: it must prove it is this computer's Omna
         return False
@@ -892,7 +879,7 @@ def _status_details(a) -> int:
     mac = sys.platform == "darwin"
     s = Screen()
     s.topic(f"Omna {__version__}", f"masking engine {engine_version()}")
-    _status_new(s)
+    _status_new(s, h)
     if not h:
         st = pause.state()
         s.bad("Omna is OFF. Nothing is masked." if not st or not st.get("until") else "Omna is paused. Nothing is masked.",
@@ -915,7 +902,6 @@ def _status_details(a) -> int:
             s.ok("Fast masking is ON", "Hides secrets and personal IDs before any AI sees them.")
             _smart_block(s, bool(h.get("smart")), h.get("smart_models") or [], h.get("smart_failed") or {},
                          pol.privacy_filter == "on")
-        _status_old_copy(s, h)
 
     api, web = style_for_door("api", pol.style).style, style_for_door("system", pol.style).style
     words = {"tokens": "numbered, like [EMAIL_" + "1]", "realistic": "a made-up value that looks real"}
@@ -974,6 +960,7 @@ def _status_details(a) -> int:
               if r["mask_off"] else []),
             ("Rules fingerprint", (r["fingerprint"] or "none (built-in rules only)")
              + ("  (written on every record)" if r["fingerprint"] else ""))])
+    _status_lists(s)
     for pat in r["ignored_allowlist"]:
         s.note(f"IGNORED: your Never hide entry {pat!r}",
                f"It matches everything, so it would switch masking off. Take it out of {_tilde(config.ruleset_path())}")
@@ -1336,31 +1323,41 @@ def _status_off(a, h: dict | None) -> int:
             # unprotected, so name the step that connects it (F20).
             s.under(f"Omna is not set up on {config.this_computer()} yet. Connect it first:  `omna init`")
     s.say(start)
-    _status_footer(s)
+    _status_footer(s, h)
     s.show()
     return 0
 
 
-def _status_new(s: Screen) -> None:
+def _status_new(s: Screen, h: dict | None = None) -> None:
+    """A newer Omna is out, or an update stopped half-way and the old version is still masking (item 68)."""
     from . import updatecheck
 
+    old, mine, running = updatecheck.not_finished(h), updatecheck.installed(), (h or {}).get("plugin")
+    if old:
+        s.note(f"Update not finished. Omna {old} is still running.", f"Omna {mine} is installed. To finish the update, run:",
+               f"  `{updatecheck.finish_line()}`")
+        return
+    its, ours = updatecheck._numbers(running), updatecheck._numbers(mine)
+    if its and ours and its > ours:         # an older Omna was put back
+        s.note(f"Omna {running} is still running, but {mine} is installed", "To switch:  `omna stop`  then  `omna start -d`")
     new = updatecheck.available()       # open item 55: a small saved file, never the internet
     if new:
         s.note(f"Update available: Omna {new}", f"To update:  `{updatecheck.update_line()}`")
 
 
-def _status_old_copy(s: Screen, h: dict) -> None:
-    """Bug 3 (1.20): after an update, say so while the old version is still masking."""
-    from .proxy import __version__
+def _status_lists(s: Screen) -> None:
+    """A word that was on both lists came off Never hide (item 72): said once."""
+    from . import ruleset
 
-    running = h.get("plugin")
-    if _version_numbers(running) and _version_numbers(__version__) and running != __version__:
-        s.note(f"Omna {running} is still running, but {__version__} is installed",
-               "To switch:  `omna stop`  then  `omna start -d`")
+    ruleset.in_use()
+    for said in ruleset.notes():
+        s.note(said)
+    ruleset.told()
 
 
-def _status_footer(s: Screen) -> None:
-    _status_new(s)
+def _status_footer(s: Screen, h: dict | None) -> None:
+    _status_new(s, h)
+    _status_lists(s)
     s.say("More detail:  `omna status --details`")
 
 
@@ -1462,7 +1459,6 @@ def cmd_status(a) -> int:
               "Already added it? Quit Chrome and open it again.", "Add it here:")
         s.link(welcome.CHROME_LINK)
 
-    _status_old_copy(s, h)
     msgs, refused, details = today_counts()
     s.topic("Today", f"{_count(msgs, 'message')} went to AI",
             f"{_count(details, 'private detail')} {'was' if details == 1 else 'were'} hidden")
@@ -1492,7 +1488,7 @@ def cmd_status(a) -> int:
                 f"Nothing was sent {'that time' if refused == 1 else 'those times'}, so nothing leaked.",
                 "Which app, and what to do:  `omna status --details`")
     s.say("Only the masked message goes to the AI you already use.", "Your content never reaches Omna.")
-    _status_footer(s)
+    _status_footer(s, h)
     s.show()
     return 0
 
@@ -1743,18 +1739,19 @@ def cmd_allow(a) -> int:
     from . import ruleset as ruleset_file
     from .engine import MaskingSession
 
-    if why := ruleset_file.never_hide_locked():
+    if why := ruleset_file.company_refuses(ruleset_file.NEVER_HIDE, a.value):
         return _oops("Nothing changed", why, "See what it decides:  `omna enroll`", rc=1)
     try:
-        MaskingSession().allow(a.value)
+        moved = MaskingSession().allow(a.value)
     except ValueError as e:
         return _ruleset_broken(e)
-    return _say("ok", f'"{a.value}" is on your Never hide list', "Omna leaves it visible, starting with your next message.", "",
+    return _say("ok", moved or f'"{a.value}" is on your Never hide list', "Omna leaves it visible, starting with your next message.", "",
                 "Your list is in the O menu, under Settings." if sys.platform == "darwin" else "See your list:  `omna status --details`",
                 "Is it a key or a password? Then the AI will see it too. All other secrets stay hidden.")
 
 
 def cmd_mask_always(a) -> int:
+    from . import ruleset as ruleset_file
     from .engine import MaskingSession
 
     if not re.fullmatch(r"[A-Z][A-Z_]*", a.label):
@@ -1762,11 +1759,13 @@ def cmd_mask_always(a) -> int:
     value = a.value.strip()
     if len(value) < 2:
         return _oops("The word needs at least 2 characters", "For example:  `omna mask-always \"Acme Corp\"`")
+    if why := ruleset_file.company_refuses(ruleset_file.ALWAYS_MASK, value):
+        return _oops("Nothing changed", why, "See what it decides:  `omna enroll`", rc=1)
     try:
-        MaskingSession().mask_always(value, a.label)
+        moved = MaskingSession().mask_always(value, a.label)
     except ValueError as e:
         return _ruleset_broken(e)
-    return _say("ok", f'"{value}" is on your Always mask list',
+    return _say("ok", moved or f'"{value}" is on your Always mask list',
                 f"Omna hides it every time, in every app, starting with your next message. The AI sees [{a.label}_" + "1] instead.", "",
                 "Your list is in the O menu, under Settings." if sys.platform == "darwin" else "See your list:  `omna status --details`")
 

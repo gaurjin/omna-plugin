@@ -195,7 +195,8 @@ def never_hide(session: MaskingSession, label: str) -> tuple[bool, str]:
     if ruleset.check_value(value):
         return False, "This value is too long, too short or on more than one line for Never hide. Nothing changed."
     was_listed = value in ruleset.lists()[ruleset.NEVER_HIDE]
-    err = ruleset.change(ruleset.NEVER_HIDE, "add", value)
+    before = ruleset.text()
+    err, moved = ruleset.change_and_tell(ruleset.NEVER_HIDE, "add", value)
     if not err:
         try:
             if value not in ruleset.lists()[ruleset.NEVER_HIDE]:
@@ -203,10 +204,12 @@ def never_hide(session: MaskingSession, label: str) -> tuple[bool, str]:
             # Checked inside a sentence, the way it is sent: smart masking can catch
             # part of a bare value that the exact-spelling entry covers in real text (#219).
             elif session.mask_text(f"Please see {value} today.").masked != f"Please see {value} today.":
-                err = "Omna still hides this value (it may also be on Always mask), so nothing changed."
+                err = "Omna still hides this value (another Always mask entry covers it), so nothing changed."
         except ValueError:
             err = "Omna's list file cannot be read, so nothing changed."
-        if err and not was_listed:
+        if err and moved:
+            ruleset.write(json.loads(before))       # back on Always mask, label included
+        elif err and not was_listed:
             ruleset.change(ruleset.NEVER_HIDE, "remove", value)      # take back only what this click added
     if err:
         return False, err if "nothing changed" in err else err + " Nothing changed."
@@ -218,7 +221,7 @@ def never_hide(session: MaskingSession, label: str) -> tuple[bool, str]:
     invalidate_cache()
     if session.mask_known(value).masked != value:
         return False, "On Never hide now, but Omna still swaps this value in an agent's commands. Use Hide again to take it back."
-    return True, ("Now visible everywhere in this exact spelling, from the next message on. "
+    return True, (f"{moved} " if moved else "") + ("Now visible everywhere in this exact spelling, from the next message on. "
                   "Hide again (in the list above) hides it again, with a new stand-in.")
 
 

@@ -59,6 +59,9 @@ Same compiled engine as the Omna Chrome extension and the `omna` Python library.
 curl -fsSL https://omna.dev/cli/install.sh | bash
 ```
 
+Omna works on a Mac with macOS 13 or newer, on Ubuntu 24.04 or newer (any Linux with glibc 2.38 or newer),
+and on Windows inside WSL. On an older system the installer says so and changes nothing.
+
 That installs the `omna` command (via [uv](https://docs.astral.sh/uv/)), wires Claude Code, and starts the
 proxy.
 
@@ -222,7 +225,7 @@ For a simple prompt-level before-and-after example, see
 | `omna mask [TEXT or -]` | Mask a string or stdin. |
 | `omna style [tokens\|realistic]` | How a masked value is written: a numbered token (the default, every door) or a realistic fake value (your browser only — refused for anything that writes files). Prints what changed and which doors it affects. |
 | `omna allow VALUE` | **Never hide**: leave this exact word or value visible from now on (a false alarm). Same list as Never hide in the menu bar and the Omna Chrome extension. Worked example: [docs/allow-false-positive.md](docs/allow-false-positive.md). |
-| `omna mask-always VALUE [--label NAME]` | Always mask this value (a client or project name). The stand-in uses the label: `--label CLIENT` gives `[CLIENT_1]` (default `CLIENT`; capital letters and `_` only). `VALUE` needs at least 2 characters. |
+| `omna mask-always VALUE [--label NAME]` | Always mask this value (a client or project name). The stand-in uses the label: `--label CLIENT` gives `[CLIENT_1]` (default `CLIENT`; capital letters and `_` only). `VALUE` needs at least 2 characters. The same word is never on both lists: your latest choice wins, and Omna says it moved the word. |
 | `omna tls [strict\|default\|pin HOST\|unpin HOST]` | How Omna verifies the AI provider on the way out. With no argument it shows the current mode and pinned hosts. `strict` checks providers against the certifi bundle instead of this machine's trust store. `pin HOST` shows the live keys; add `--save` to store them (a pinned host stops working if its certificate rotates). |
 | `omna version` | Print the plugin and engine versions. |
 | `omna forget` | Wipe the token registry and its encryption key (personal-data tokens renumber; a secret's stand-in number is never reused, even after this). |
@@ -621,7 +624,7 @@ upload is refused, never sent.
 - Fast masking (rules + checksums) always runs. It finds a first name and surname written together
   ("Emma Clarke", "Rahul Sharma") from public name lists, but a name alone ("marcus") or an address
   in a sentence needs smart masking: turn it on with `omna smart on` (off by default).
-- Windows: no engine wheel yet (WSL works).
+- Windows: no engine wheel yet (WSL works, with Ubuntu 24.04 or newer in it).
 - The Gemini Mac app ignores the system proxy, and `omna capture app Gemini` stops it from reaching Google
   (no reply, nothing sent): it cannot be masked today. Use gemini.google.com in a browser.
 - Antigravity CLI (`agy`) goes through Omna only when it is started with `HTTPS_PROXY=http://127.0.0.1:7789`;
