@@ -1897,7 +1897,8 @@ def _init(a) -> int:
              "The O icon in the menu bar shows what Omna hides.")
         from .mac import browsers
 
-        todo += [f"Quit {app} and reopen it." for app in ("Chrome", *sorted(browsers.open_now()))]      # item 77
+        browsers.bring_back()       # item 77; a service that starts after this does it once more
+        todo += [f"Quit {app} and reopen it." for app in ("Chrome", *browsers.around())]
         if cert.exists() and cert.read_bytes() != cert_before and _open_claude_code():
             # Owner 2026-12-12: a Claude Code window open since before this
             # certificate trusts only the old one, and refuses Omna until restarted.

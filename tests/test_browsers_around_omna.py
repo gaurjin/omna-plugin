@@ -1,4 +1,5 @@
-"""Open item 77: a browser that was open before Omna went on is named, with one button to reconnect it."""
+"""Open item 77: Omna reconnects a browser that was open before Omna went on. Where that
+fails, every screen names the browser, with one button."""
 import json
 import os
 import signal
@@ -101,7 +102,14 @@ def test_a_damaged_note_is_no_problem(mac, bad):
 
 
 @pytest.mark.parametrize("how", ["start", "resume"])
-def test_it_is_noted_each_time_the_mac_wide_setting_goes_on(mac, monkeypatch, how):
+@pytest.mark.parametrize("allowed", [True, False])
+def test_an_open_browser_is_reconnected_each_time_the_mac_wide_setting_goes_on(mac, monkeypatch, how, allowed):
+    def kill(pid, sig):
+        assert net["Wi-Fi"][1], "reconnected before the setting was on"
+        if not allowed:
+            raise PermissionError
+        del mac[pid]
+    monkeypatch.setattr(browsers.os, "kill", kill)
     pac = "http://127.0.0.1:7788" + netproxy.OMNA_PAC_PATH
     net = {"Wi-Fi": [pac, True]}
     monkeypatch.setattr(netproxy, "list_services", lambda **kw: list(net))
@@ -115,9 +123,10 @@ def test_it_is_noted_each_time_the_mac_wide_setting_goes_on(mac, monkeypatch, ho
         netproxy.call_apps_back(pac, sleep=lambda s: None)
     else:
         netproxy.step_aside()
-        assert not (config.home() / "around.json").exists()
+        assert 10 in mac                           # a Pause itself reconnects nothing
         netproxy.come_back()
-    assert json.loads((config.home() / "around.json").read_text()) == {"Safari": [10]}
+    assert (10 in mac, browsers.around()) == ((False, []) if allowed else (True, ["Safari"]))
+    assert {11, 12, 13} <= set(mac)                # nobody else's
 
 
 def test_a_failed_look_keeps_the_line_and_ends_nothing(mac, monkeypatch):
@@ -160,3 +169,9 @@ def test_macos_names_a_program_and_says_when_it_is_gone():
     p = subprocess.Popen(["/usr/bin/true"])
     p.wait()
     assert REAL_PROGRAM(p.pid) == ""
+
+
+def test_a_browser_opened_after_omna_went_on_is_left_alone(mac, monkeypatch):
+    monkeypatch.setattr(netproxy, "_aside_path", lambda: config.home() / "none")
+    monkeypatch.setattr(browsers.os, "kill", lambda *a: pytest.fail("cut a browser that was fine"))
+    assert netproxy.come_back() == []              # asked every 5 seconds; nothing was switched

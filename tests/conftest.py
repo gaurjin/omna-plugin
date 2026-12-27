@@ -46,6 +46,15 @@ def _never_touch_the_real_home_folder(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _never_reconnect_the_real_browsers(monkeypatch):
+    """Omna reconnects Safari and DuckDuckGo when it goes on (item 77). In a test
+    no browser is open, unless the test says so."""
+    from omna_plugin.mac import browsers
+
+    monkeypatch.setattr(browsers, "_ps", lambda *a: "")
+
+
+@pytest.fixture(autouse=True)
 def _never_send_install_counts(monkeypatch):
     """`omna init` / `omna uninstall` send one install/uninstall count to
     omna.dev. No test may reach the network or inflate the real count; the

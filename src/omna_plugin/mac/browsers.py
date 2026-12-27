@@ -1,11 +1,12 @@
 """Browsers that were already open when Omna went on (open item 77).
 
 Safari, DuckDuckGo and Orion keep one background program for all their internet
-traffic, and it reads the Mac's settings anew only when it starts. ``note()``
-runs each time the Mac-wide setting goes on and saves which of them were open;
-the menu then offers one button, ``reconnect()``. macOS starts a fresh program
-at once, and windows, tabs and typed text stay. After the note a look costs
-nothing until the saved program is gone.
+traffic, and it reads the Mac's settings anew only when it starts. So each time
+the Mac-wide setting goes on, ``bring_back()`` ends that program (owner
+2026-12-27: by itself, no click). macOS starts a fresh one at once; windows, tabs
+and typed text stay, an answer or upload running at that moment may stop. Where
+it could not be ended, every screen names the browser, and the menu has one
+button, ``reconnect()``.
 """
 
 from __future__ import annotations
@@ -76,7 +77,7 @@ def open_now() -> dict[str, list[int]]:
 
 
 def note() -> None:
-    """The Mac-wide setting just went on: remember the browsers that were open before."""
+    """Remember the browsers that are open now: they were before the setting went on."""
     if found := open_now():
         config.ensure_home()
         _path().write_text(json.dumps(found))
@@ -111,8 +112,14 @@ def button(apps: list[str]) -> str:
     return "Reconnect " + " and ".join(apps)
 
 
+def bring_back() -> None:
+    """The Mac-wide setting just went on: reconnect the browsers that were open before."""
+    note()
+    reconnect()
+
+
 def reconnect() -> list[str]:
-    """The button: end the old helpers; each browser gets a fresh one."""
+    """End the old helpers; each browser gets a fresh one."""
     done = []
     for app, pids in _still_open().items():
         for pid in pids:

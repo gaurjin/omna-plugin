@@ -196,7 +196,7 @@ def come_back(unless=None) -> list[str]:
             (back if _set_state(s, "on") else left).append(s)
         _save_aside(left)
     if back:
-        browsers.note()
+        browsers.bring_back()
     return back
 
 
@@ -223,5 +223,5 @@ def call_apps_back(pac_url: str, *, gap: float = 2.0, sleep=time.sleep) -> list[
         back = [s for s in ours if current_pac(s)[0] == pac_url and _set_state(s, "on")]
         _save_aside(before + [s for s in ours if s not in back])
     if back:
-        browsers.note()
+        browsers.bring_back()
     return back
