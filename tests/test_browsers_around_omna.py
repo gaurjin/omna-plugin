@@ -1,5 +1,6 @@
 """Open item 77: a browser that was open before Omna went on is named, with one button to reconnect it."""
 import json
+import sys
 import signal
 from importlib.resources import files
 
@@ -54,7 +55,7 @@ def test_every_screen_says_it_with_one_button(mac, monkeypatch, capsys):
         capsys.readouterr()
         cli.main(["status", *more])
         out = capsys.readouterr().out
-        assert "Safari was open while Omna was off." in out and "Reconnect Safari" in out
+        assert "Messages there may not be hidden." in " ".join(out.split()) and "Reconnect Safari" in out
         assert max(len(x) for x in out.splitlines() if "Safari" in x) <= 80
     page = (files("omna_plugin") / "assets/menubar/panel.html").read_text()
     assert 'send("reconnect")' in page and "s.around.text" in page
@@ -124,3 +125,22 @@ def test_a_failed_look_keeps_the_line_and_ends_nothing(mac, monkeypatch):
     monkeypatch.setattr(browsers, "_ps", lambda *a: None)
     monkeypatch.setattr(browsers.os, "kill", lambda *a: pytest.fail("ended without looking"))
     assert browsers.around() == ["Safari"] and browsers.reconnect() == []
+
+
+@pytest.mark.parametrize("apps, n", [({"Safari": [10]}, "1 thing is"), ({"Safari": [10], "DuckDuckGo": [20]}, "2 things are")])
+def test_no_screen_calls_the_mac_protected_while_a_browser_goes_around(monkeypatch, capsys, apps, n):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(cli, "_mac_apps_route", lambda: ("Wi-Fi", True))
+    monkeypatch.setattr(cli, "_health", lambda port, **k: ON | {"doors": {"api": True, "system": True}})
+    monkeypatch.setattr(cli.claude_code, "status", lambda f: {"wired": True, "hook": True, "file": "x"})
+    monkeypatch.setattr(cli.claude_code, "unprotected_sessions", lambda **k: [])
+    monkeypatch.setattr(cli.shutil, "which", lambda n: None)
+    monkeypatch.setattr(cli.continue_dev, "detected", lambda: False)
+    monkeypatch.setattr(browsers, "around", lambda: sorted(apps))
+    cli.main(["status"])
+    out = capsys.readouterr().out
+    assert "whole Mac is protected" not in out and f"Omna is on, but {n} not protected." in out, out
+    flat = " ".join(out.split())
+    assert all(f"{a} Open since before Omna went on. Messages there may not be hidden." in flat for a in apps), out
+    assert f'then "{browsers.button(sorted(apps))}"' in flat and flat.count("may not be hidden") == len(apps)
+    assert menupanel.state(True, login=lambda: False, health=ON, around=sorted(apps))["status"] == ["warn", "Partly protected"]

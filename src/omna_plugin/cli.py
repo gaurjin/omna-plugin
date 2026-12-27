@@ -1361,7 +1361,6 @@ def _status_lists(s: Screen) -> None:
 
 
 def _status_footer(s: Screen, h: dict | None) -> None:
-    _status_around(s, h)
     _status_new(s, h)
     _status_lists(s)
     s.say("More detail:  `omna status --details`")
@@ -1417,6 +1416,11 @@ def cmd_status(a) -> int:
             fixes += [INIT, *(["If this stays: turn the VPN off."] if route[0] == VPN else [])]
         else:
             good.append("Mac apps and browsers")
+        from .mac import browsers
+
+        if around := browsers.around():         # item 77: open since before Omna went on
+            wrong += [(app, "Open since before Omna went on. Messages there may not be hidden.") for app in around]
+            fixes.append(f"Click the O in the menu bar, then \"{browsers.button(around)}\".")
     if h.get("deep_error"):
         for app in pol.deep_apps:
             wrong.append((app, f"Omna cannot check this app yet ({clean(h['deep_error'])}). The rest is not affected."))

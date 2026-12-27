@@ -102,7 +102,7 @@ def state(running: bool, now: float | None = None, login=_login_on, health: dict
     else:
         status = ("on", "Protected on this Mac")
     warn = warnings(health) if running and not paused else []
-    if warn:
+    if warn or (around and running and not paused):
         status = ("warn", "Partly protected")
     return {
         "on": running and not paused,
