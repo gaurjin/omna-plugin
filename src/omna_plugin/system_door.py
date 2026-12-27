@@ -28,6 +28,7 @@ from . import clippy, config, hands_off, onemasker, pause, protobuf, sites, turn
 from .adapters import for_host
 from .adapters.base import RequestView
 from .engine import from_extension
+from .office import SecretNotHidden
 from .pipeline import MaskStats, Pipeline
 from .pipeline import _merge as merge_stats
 from .policy import Policy
@@ -524,7 +525,7 @@ class OmnaAddon:
         from .adapters.generic import _let_go
         body = flow.request.get_content() or b""
         try:
-            secret = _let_go(self.pipeline, RequestView("", "POST", "", "", body)).refused is not None
+            secret = isinstance(e, SecretNotHidden) or _let_go(self.pipeline, RequestView("", "POST", "", "", body)).refused is not None
         except Exception:  # noqa: BLE001 — cannot look either: nothing was read
             secret = False
         if not secret:

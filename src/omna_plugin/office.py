@@ -1,6 +1,7 @@
-"""Mask a Word (.docx) or Excel (.xlsx) file and keep it a Word or Excel file.
+"""Mask a Word (.docx) or Excel (.xlsx, .xlsb, .xls) file and keep it that kind of file.
 
-Both formats are a zip of XML parts. The text a person wrote sits in a few
+Word's and Excel's usual formats are a zip of XML parts (the records of .xls
+and .xlsb: ``xls.py``). The text a person wrote sits in a few
 known elements (Word: ``w:t`` inside ``w:p``; Excel: ``t`` inside a shared or
 inline string, and the number in a value cell). Only the characters inside
 those elements change; every other byte of every part, and every part that
@@ -88,9 +89,15 @@ _DOC_PROPS = _Rules(unit=frozenset({"creator", "lastModifiedBy", "title", "subje
                                     "keywords", "Company", "Manager"}))
 
 
+_OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+
+
 def kind(data: bytes) -> str | None:
-    """"docx" / "xlsx" / "odt" / "ods" when the bytes are a Word, Excel or
-    OpenDocument (LibreOffice) text / spreadsheet file, else None."""
+    """"docx" / "xlsx" / "xlsb" / "xls" / "odt" / "ods" when the bytes are a
+    Word, Excel or OpenDocument (LibreOffice) text / spreadsheet file, else None."""
+    if data.startswith(_OLE_MAGIC):
+        from . import xls
+        return "xls" if xls.is_workbook(data) else None
     if not data.startswith(b"PK\x03\x04"):
         return None
     try:
@@ -102,6 +109,8 @@ def kind(data: bytes) -> str | None:
         return "docx"
     if "xl/workbook.xml" in names:
         return "xlsx"
+    if "xl/workbook.bin" in names:
+        return "xlsb"
     if "mimetype" in names and "content.xml" in names:
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as z:
@@ -113,7 +122,7 @@ def kind(data: bytes) -> str | None:
 
 _UNMASKABLE_MAGIC = (
     (b"%PDF-", "pdf"),
-    (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "old-office"),   # .doc / .xls / .ppt (binary)
+    (_OLE_MAGIC, "old-office"),            # .doc / .ppt, or an .xls that kind() could not open
     (b"\x89PNG\r\n\x1a\n", "image"), (b"\xff\xd8\xff", "image"), (b"GIF8", "image"),
     (b"II*\x00", "image"), (b"MM\x00*", "image"),                  # TIFF (little / big endian)
     (b"\x00\x00\x01\x00", "image"),                                # ICO
@@ -145,9 +154,8 @@ def unmaskable_kind(data: bytes) -> str:
                 if "ppt/presentation.xml" in names:
                     return "pptx"
                 if "xl/workbook.bin" in names:
-                    # Excel's binary workbook (.xlsb). Owner item 43 (2026-12-09):
-                    # it cannot be masked and written back as .xlsb safely, so it
-                    # goes as it is — named as the Excel file it is, not "a zip".
+                    # An .xlsb that could not be opened: named as the Excel
+                    # file it is, not "a zip" (owner item 43, 2026-12-09).
                     return "old-office"
         except (zipfile.BadZipFile, ValueError, OSError):
             return ""
@@ -193,6 +201,15 @@ def _left_behind(text: str, detect: Callable[[str], list]) -> bool:
     return False
 
 
+def _left_behind_in(text: str, detect: Callable[[str], list]) -> bool:
+    # Overlap, so a value cut by the batch edge is still seen.
+    return any(_left_behind(text[max(0, i - 200):i + _BATCH_CHARS], detect) for i in range(0, len(text), _BATCH_CHARS))
+
+
+# The .xlsb parts that hold no sheet data: a program, a printer's settings, a file inside the file.
+_OTHER_BIN_RE = re.compile(r"/embeddings/|/activex/|/ctrlprops/|/printersettings/|vbaproject")
+
+
 def not_read(data: bytes, detect: Callable[[str], list]) -> list[str]:
     """What is still in this (already masked) Word / Excel / OpenDocument file
     that Omna did not read, as receipt words:
@@ -205,6 +222,9 @@ def not_read(data: bytes, detect: Callable[[str], list]) -> list[str]:
     * "office-unchecked" — too big to check for left-over values.
 
     ``detect(text)`` returns the values found (never mints a stand-in)."""
+    if data.startswith(_OLE_MAGIC):
+        from . import xls
+        return xls.not_read(data, detect)
     out: list[str] = []
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
@@ -217,7 +237,8 @@ def not_read(data: bytes, detect: Callable[[str], list]) -> list[str]:
                     if "office-pictures" not in out:
                         out.append("office-pictures")
                     continue
-                if not name.endswith(_TEXT_PART_EXT):
+                records = name.startswith("xl/") and name.endswith(".bin") and not _OTHER_BIN_RE.search(name)
+                if not records and not name.endswith(_TEXT_PART_EXT):
                     if "/embeddings/" in name and name.endswith((".xlsx", ".docx")):
                         continue                    # masked as a file of its own (mask_office)
                     if "office-embedded" not in out and name != "mimetype":
@@ -231,16 +252,17 @@ def not_read(data: bytes, detect: Callable[[str], list]) -> list[str]:
                     continue
                 scanned += info.file_size
                 try:
-                    text = _left_over_text(z.read(info).decode("utf-8"))
+                    if records:
+                        from .xls import bin_readable
+                        text = bin_readable(z.read(info))
+                    else:
+                        text = _left_over_text(z.read(info).decode("utf-8"))
                 except UnicodeDecodeError:
                     if "office-unchecked" not in out:
                         out.append("office-unchecked")
                     continue
-                for i in range(0, len(text), _BATCH_CHARS):
-                    # Overlap, so a value cut by the batch edge is still seen.
-                    if _left_behind(text[max(0, i - 200):i + _BATCH_CHARS], detect):
-                        out.append("office-hidden")
-                        break
+                if _left_behind_in(text, detect):
+                    out.append("office-hidden")
     except (zipfile.BadZipFile, zipfile.LargeZipFile, ValueError, KeyError, OSError, EOFError, NotImplementedError):
         return ["office-unchecked"]
     return out
@@ -264,7 +286,7 @@ def _rules_for(name: str, doc: str) -> _Rules | None:
     if doc == "xlsx" and name.endswith(".xml") and "/_rels/" not in name and (
             name == "xl/sharedStrings.xml" or name.startswith(("xl/worksheets/", "xl/comments"))):
         return _EXCEL_STRINGS
-    if doc == "xlsx" and name.startswith("xl/threadedComments/") and name.endswith(".xml"):
+    if doc in ("xlsx", "xlsb") and name.startswith("xl/threadedComments/") and name.endswith(".xml"):
         return _EXCEL_THREADED      # <threadedComment><text>…</text>: the text sits in the element
     return None
 
@@ -539,6 +561,26 @@ _PREVIEW_TYPE_RE = re.compile(r"<Override\b[^>]*?PartName=\"/(?:docProps/thumbna
 _PREVIEW_ENTRY_RE = re.compile(r"<manifest:file-entry\b[^>]*?manifest:full-path=\"Thumbnails/(?:thumbnail\.\w+)?\"[^>]*?/>\s*", re.I)
 
 
+# An .xlsb sheet's list of where its rows start: optional, and wrong once a row's size changed.
+_ROW_INDEX_RE = re.compile(r"^xl/worksheets/binaryIndex\d+\.bin$", re.I)
+_ROW_INDEX_TYPE_RE = re.compile(r"<Override\b[^>]*?PartName=\"/xl/worksheets/binaryIndex\d+\.bin\"[^>]*?/>", re.I)
+
+
+def _drop_row_indexes(zin: zipfile.ZipFile, infos: list[zipfile.ZipInfo], changed: dict[str, bytes]) -> set[str]:
+    """Like ``_drop_previews``, for an .xlsb file with a changed sheet."""
+    gone = {i.filename for i in infos if _ROW_INDEX_RE.match(i.filename)}
+    for name in [i.filename for i in infos] if gone else ():
+        if name == "[Content_Types].xml":
+            out = _ROW_INDEX_TYPE_RE.sub("", zin.read(name).decode("utf-8"))
+        elif name.startswith("xl/worksheets/_rels/"):
+            out = _PREVIEW_REL_RE.sub(lambda m: "" if "binaryindex" in m.group(0).lower() else m.group(0),
+                                      zin.read(name).decode("utf-8"))
+        else:
+            continue
+        changed[name] = out.encode("utf-8")
+    return gone
+
+
 def _drop_previews(zin: zipfile.ZipFile, infos: list[zipfile.ZipInfo], changed: dict[str, bytes]) -> set[str]:
     """Names of the preview pictures to leave out of a file whose text was
     masked; the lines that point at them (the package's relationship, the
@@ -564,9 +606,17 @@ def _drop_previews(zin: zipfile.ZipFile, infos: list[zipfile.ZipInfo], changed: 
 
 
 class SizeChanged(Exception):
-    """The masked file cannot be made exactly the original size."""
+    """A value was found, but the masked file cannot be made (often: not at
+    exactly the original size)."""
 
 
+class SecretNotHidden(Exception):
+    """A file holds a secret Omna read and cannot hide: it is refused, never
+    sent (constitution §6, the only block)."""
+
+
+# The .xlsb parts with a person's text: shared strings, sheets, comments.
+_BIN_PART_RE = re.compile(r"^xl/(?:sharedStrings|worksheets/[^/]*|comments[^/]*)\.bin$")
 _ZIP_COMMENT_MAX = 0xFFFF
 
 
@@ -584,18 +634,28 @@ def mask_office(data: bytes, mask: Mask, _depth: int = 0, same_size: bool = Fals
     doc = kind(data)
     if doc is None:
         return None
+    if doc == "xls":
+        from . import xls
+        return xls.mask_xls(data, mask, same_size)
+    changed: dict[str, bytes] = {}
     try:
         zin = zipfile.ZipFile(io.BytesIO(data))
         infos = zin.infolist()
         if sum(i.file_size for i in infos) > _MAX_UNZIPPED or any(i.flag_bits & 0x1 for i in infos):
             return None
-        changed: dict[str, bytes] = {}
         for info in infos:
             name = info.filename
             if _depth == 0 and "/embeddings/" in name and name.endswith((".xlsx", ".docx")):
                 inner = mask_office(zin.read(info), mask, _depth + 1)
                 if inner is not None and inner != zin.read(info):
                     changed[name] = inner
+                continue
+            if doc == "xlsb" and _BIN_PART_RE.match(name):
+                from .xls import mask_bin
+                raw = zin.read(info)
+                out = mask_bin(raw, mask)
+                if out is not raw:
+                    changed[name] = out
                 continue
             rules = _rules_for(name, doc)
             if rules is None:
@@ -611,7 +671,8 @@ def mask_office(data: bytes, mask: Mask, _depth: int = 0, same_size: bool = Fals
                 changed[name] = out.encode("utf-8")
         if not changed:
             return data
-        dropped = _drop_previews(zin, infos, changed)
+        dropped = _drop_row_indexes(zin, infos, changed) if any(n.startswith("xl/worksheets/") for n in changed) else set()
+        dropped |= _drop_previews(zin, infos, changed)
         infos = [i for i in infos if i.filename not in dropped]
 
         # Read every part once: ZipFile.writestr updates the ZipInfo it is
@@ -640,6 +701,8 @@ def mask_office(data: bytes, mask: Mask, _depth: int = 0, same_size: bool = Fals
             raise SizeChanged(f"masked {len(out)} bytes, original {len(data)}")
         return out
     except (zipfile.BadZipFile, zipfile.LargeZipFile, ValueError, KeyError, OSError, EOFError, NotImplementedError):
+        if changed and not _depth:              # a value was found, and the file cannot be written without it
+            raise SizeChanged("damaged") from None
         return None
 
 

@@ -5,7 +5,7 @@ import json
 import re
 from urllib.parse import parse_qs, urlsplit
 
-from ..pipeline import WHOLE_FILE_KINDS, MaskStats, Pipeline
+from ..pipeline import WHOLE_FILE_KINDS, MaskStats, Pipeline, holds_secret
 from ..style import TOKENS
 from .base import MaskOutcome, RequestView, ResponseMode
 
@@ -107,8 +107,7 @@ class ChatGptStorageAdapter:
             return MaskOutcome(None, MaskStats(), passthrough=True)
         masked, stats = pipeline.mask_file_same_size(req.body, req.content_type, style)
         if masked is None:
-            from ..report import _is_secret_kind
-            if stats.secrets or any(_is_secret_kind(str(k).upper()) for k in stats.counts):
+            if holds_secret(stats):
                 # The only block (constitution §6): Omna read the file, found a
                 # SECRET, and cannot hide it at the size ChatGPT announced.
                 return MaskOutcome(None, stats, refused="unmaskable-size")
