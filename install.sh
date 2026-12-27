@@ -8,7 +8,10 @@
 # Company rollout: an IT admin can tag every machine at install time, so the
 # per-machine reports can later be grouped by department. This only writes the
 # two names into the local policy file — it does not send anything anywhere.
-#   curl -fsSL https://omna.dev/cli/install.sh | sh -s -- --org "Acme Inc" --dept engineering
+#   curl -fsSL https://omna.dev/cli/install.sh | bash -s -- --org "Acme Inc" --dept engineering
+# A company's own line from omna.dev/console (--key, --team, --service,
+# --service-key) joins this computer to that company: src/omna_plugin/company.py
+# says what is sent.
 #
 # Two safety properties (architecture review, MASTER #178):
 # - Everything is inside `main`, called on the very last line, so a download
@@ -23,12 +26,17 @@ UV_VERSION="0.11.7"
 main() {
   ORG=""
   DEPT=""
+  KEY="" TEAM="" SERVICE="" SERVICE_KEY=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --org)  ORG="${2:-}";  shift 2 ;;
       --dept) DEPT="${2:-}"; shift 2 ;;
       --org=*)  ORG="${1#*=}";  shift ;;
       --dept=*) DEPT="${1#*=}"; shift ;;
+      --key)  KEY="${2:-}";  shift 2 ;;
+      --team) TEAM="${2:-}"; shift 2 ;;
+      --service)     SERVICE="${2:-}";     shift 2 ;;
+      --service-key) SERVICE_KEY="${2:-}"; shift 2 ;;
       *) echo "omna: unknown option: $1" >&2; exit 2 ;;
     esac
   done
@@ -99,6 +107,11 @@ main() {
   if ! (PATH="$FIRST_PATH"; command -v omna) >/dev/null 2>&1; then
     uv tool update-shell >>"$LOG" 2>&1 || true
     WELCOME="$WELCOME --new-window"
+  fi
+  # A company's install line (omna.dev/console). A wrong key never undoes the
+  # install: Omna works, and the screen says why this computer did not join.
+  if [ -n "$KEY" ]; then
+    omna enroll --key "$KEY" --team "$TEAM" --service "$SERVICE" --service-key "$SERVICE_KEY" || true
   fi
   # The welcome screen (owner approved 2026-12-25): printed by the program, so
   # its 9 commands are the same list `omna help` prints. Colours and moving

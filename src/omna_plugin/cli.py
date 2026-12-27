@@ -2041,8 +2041,10 @@ def cmd_uninstall(a) -> int:
     # keeps the key and the last record's fingerprint, so a reinstall
     # continues the same chain.
     # Before ~/.omna (which holds the install id) is deleted below.
-    from . import installping
+    from . import company, installping
 
+    if company.joined():
+        company.leave()
     installping.send_uninstall()
     home = config.home()
     had_models = (home / "models").exists()
@@ -2291,15 +2293,41 @@ def cmd_hosts(a) -> int:
     return _say("off", f"Omna no longer checks {a.host}", "Messages to it go out as they are.", _save_policy(pol, a))
 
 
+def _company_screen(d: dict, title: str) -> Screen:
+    s = Screen()
+    s.ok(title)
+    s.rows([("Company", d["company_name"]), ("Team", d.get("team") or "(none)")])
+    s.under("", "Your company can see this computer's name, its system, its Omna version and when it was last seen.",
+            "It never sees your messages or what Omna hid.", "Undo:  `omna enroll --forget`")
+    return s
+
+
 def cmd_enroll(a) -> int:
+    from . import company
+
+    if a.key:
+        try:
+            d = company.join(a.key, a.team, a.service, a.service_key)
+        except company.CompanyError as e:
+            return _oops("This computer did not join the company", str(e), "Omna still hides your private data.", rc=1)
+        _company_screen(d, f"This computer joined {d['company_name']}").show()
+        return 0
     pol = Policy.load()
     if a.forget:
+        left = company.load() if company.joined() else None
+        told = company.leave() if left else True
         pol.unenroll()
         pol.save()
+        if left:
+            return _say("ok", f"This computer left {left['company_name']}", "Omna still hides your private data.",
+                        *([] if told else ["Your company could not be told: there was no answer. Tell your Omna admin."]))
         return _say("ok", "This computer has no company name on it any more", "Its reports are not grouped under a company or department.")
     if a.org or a.dept:
         pol.enroll(org=a.org or "", dept=a.dept or "")
         pol.save()
+    elif company.joined():
+        _company_screen(company.load(), "This computer is in a company").show()
+        return 0
     s = Screen()
     if not (pol.org or pol.dept):
         s.off("This computer is not enrolled in a company", "A company can group its reports by department:",
@@ -2730,7 +2758,11 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("enroll", help="Put a company name on this computer's reports")
     s.add_argument("--org", default="", help="the company")
     s.add_argument("--dept", default="", help="the department")
-    s.add_argument("--forget", action="store_true", help="take them off again")
+    s.add_argument("--key", default="", help="join your company: from the install line")
+    s.add_argument("--team", default="", help="your team in it")
+    s.add_argument("--service", default="", help="from the install line")
+    s.add_argument("--service-key", default="", help="from the install line")
+    s.add_argument("--forget", action="store_true", help="leave the company, take the names off")
     s.set_defaults(fn=cmd_enroll)
     s = sub.add_parser("tools", help="Your coding tools, on or off"); s.set_defaults(fn=cmd_tools)
     s = sub.add_parser("enable", help="Turn a coding tool on"); s.add_argument("tool"); add_port(s); s.set_defaults(fn=cmd_enable)

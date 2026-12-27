@@ -50,6 +50,22 @@ def test_it_installs_the_pinned_version_and_passes_the_company_tags(tmp_path):
     assert "curl" not in calls            # uv already there: nothing fetched
 
 
+def test_a_company_line_joins_and_a_refused_key_does_not_stop_the_install(tmp_path):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "calls.log"
+    for name in ("uv", "omna"):
+        p = bin_dir / name
+        p.write_text(f'#!/bin/sh\necho "{name} $*" >> "{log}"\n[ "$1" != enroll ]\n')
+        p.chmod(0o755)
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path), "OMNA_NO_INIT": "1"}
+    subprocess.run(["bash", str(SCRIPT), "--key", "ACME-ABCD-EFGH", "--team", "Sales Team",
+                    "--service", "https://x.example", "--service-key", "pub"], env=env, check=True, capture_output=True)
+    calls = log.read_text()
+    assert "omna enroll --key ACME-ABCD-EFGH --team Sales Team --service https://x.example --service-key pub" in calls
+    assert "omna welcome" in calls
+
+
 def test_the_uv_installer_is_pinned_too(tmp_path):
     text = SCRIPT.read_text()
     assert re.search(r"https://astral\.sh/uv/\$\{?UV_VERSION\}?/install\.sh", text)
