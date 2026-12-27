@@ -1,6 +1,6 @@
 # Omna Guardians: a six-month experiment
 
-[![Watch: Did you leak something to AI today?](https://img.youtube.com/vi/UbRyM-NfsvM/maxresdefault.jpg)](https://www.youtube.com/watch?v=UbRyM-NfsvM)
+**Watch the video on YouTube:** [Did you leak something to AI today?](https://www.youtube.com/watch?v=UbRyM-NfsvM)
 
 A few weeks ago we sat down as a team and asked ourselves one hard question.
 
