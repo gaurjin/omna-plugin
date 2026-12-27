@@ -450,3 +450,69 @@ def test_two_companies_with_one_name_are_two(service, monkeypatch):
     answers["omna_join"] = {**answers["omna_join"], "company_id": "two"}
     main(JOIN)
     assert company.load()["joined_at"] == first + 500
+
+
+def test_rules_landing_while_the_copy_is_made_are_taken_in_next_time(service, monkeypatch):
+    _, answers = service
+    _rules(answers, always_mask=["Falcon"])
+    main(JOIN)
+    real, new = company.locked, [{"version": 2, "id": "r2", "locked": {"always_mask": ["Heron"]}, "defaults": {}}]
+    def locked():
+        old = real()
+        if new:
+            d = company.load()
+            d["rules"] = new.pop()
+            company._save(d)
+        return old
+    monkeypatch.setattr(company, "locked", locked)
+    _hides("heron")
+    assert "heron" not in _hides("heron")
+
+
+def test_a_copy_that_could_not_be_written_is_tried_again_for_the_same_message(service, monkeypatch):
+    from omna_plugin import ruleset
+    from omna_plugin.engine import MaskingSession
+    _, answers = service
+    _rules(answers, always_mask=["Falcon"])
+    main(JOIN)
+    s, real = MaskingSession(), ruleset.write
+    mask = getattr(s, "mask_" + "text")
+    mask("heron")
+    answers["omna_rules"] = {"rules": {"version": 2, "id": "r2", "locked": {"always_mask": ["Heron"]}, "defaults": {}}}
+    def full(*a):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(ruleset, "write", full)
+    company.check_rules()
+    mask("heron")
+    monkeypatch.setattr(ruleset, "write", real)
+    assert "heron" not in mask("heron").masked
+
+
+def test_a_starting_value_that_arrives_while_leaving_is_undone(service, monkeypatch):
+    from omna_plugin.policy import Policy
+    _, answers = service
+    main(JOIN)
+    answers["omna_rules"] = {"rules": {"version": 1, "id": "r1", "locked": {}, "defaults": {"restore_browser": True}}}
+    real = company._call
+    def call(service_, key, name, args):
+        if name == "omna_leave":
+            company.check_rules()
+        return real(service_, key, name, args)
+    monkeypatch.setattr(company, "_call", call)
+    company.leave()
+    assert Policy.load().restore_browser is False
+
+
+def test_joining_again_while_the_running_omna_is_told_removed_loses_no_hours(service, monkeypatch):
+    _, answers = service
+    main(JOIN)
+    first, real = company.load()["joined_at"], company._call
+    answers["omna_rules"] = {"removed": True}
+    def call(service_, key, name, args):
+        got = real(service_, key, name, args)
+        if name == "omna_join":
+            company.check_rules()
+        return got
+    monkeypatch.setattr(company, "_call", call)
+    main(JOIN)
+    assert company.joined() and company.load()["joined_at"] == first

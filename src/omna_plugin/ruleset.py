@@ -76,11 +76,12 @@ def in_use():
     so leaving the company brings it back as it was. Never raises: a message is being masked."""
     from . import company
 
-    own, rules = config.ruleset_path(), company.locked()
+    own = config.ruleset_path()
+    key = (str(own), _stamp(), company.stamp())     # before reading, or rules landing in between would look already taken in
+    rules = company.locked()
     if not company.rules():
         return own
     both = config.home() / "ruleset-company.json"
-    key = (str(own), _stamp(), company.stamp())
     with _joined_lock:
         if _joined[0] == key and both.exists():
             return both
@@ -153,7 +154,8 @@ def summary() -> dict:
                 out["ignored_allowlist"] = [str(x) for x in check(str(p)).get("ignored_allowlist", [])]
             except ValueError as e:
                 out["error"] = str(e)
-    _cache[home] = (stamp, out)
+    if not company.rules() or _joined[0] == (str(config.ruleset_path()), *stamp):    # a copy that could not be written is tried again
+        _cache[home] = (stamp, out)
     return out
 
 

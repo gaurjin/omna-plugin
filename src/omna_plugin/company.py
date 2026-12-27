@@ -214,7 +214,11 @@ def join(key: str, team: str, service: str, service_key: str) -> dict:
          "company_name": answer["company_name"], "team": answer.get("team") or "",
          "check_minutes": answer.get("check_minutes") or 5, "joined_at": time.time()}
     with _lock():
-        old = load()                                # the running Omna may have counted while we asked
+        now = load()                                # the running Omna may have counted while we asked,
+        if now.get("token"):
+            old = now
+        else:                                       # or been told "removed": joining again ends the old token
+            old.pop("defaults", None)
         if old.get("token") and old.get("service") == service and old.get("company_id") == d["company_id"]:
             d.update({k: old[k] for k in ("joined_at", "counted_to", "defaults") if k in old})   # joined again: no gap, nothing twice
         elif old.get("token"):
@@ -435,5 +439,5 @@ def leave() -> bool:
     except (CompanyError, KeyError):
         told = False
     with _lock():
-        _forget(d)
+        _forget(load() or d)                        # rules may have come in while we asked
     return told
