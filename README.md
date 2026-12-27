@@ -1,5 +1,10 @@
 # Omna — Mask it. Prove it.
 
+> ### Omna Guardians: join the experiment
+> **January 1 to June 30, 2027.** Use Omna, share it, try to break it. There is no assignment, just a blank canvas.
+>
+> **[Read the invitation](https://github.com/gaurjin/omna-plugin/blob/main/GUARDIANS.md)** · **[Sign up](https://omna.dev/guardians)** · **[Watch the video](https://www.youtube.com/watch?v=UbRyM-NfsvM)**
+
 [![Tests](https://github.com/gaurjin/omna-plugin/actions/workflows/tests.yml/badge.svg)](https://github.com/gaurjin/omna-plugin/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![PyPI](https://img.shields.io/pypi/v/omna-plugin)](https://pypi.org/project/omna-plugin/)
