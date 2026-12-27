@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 from . import config, pause, shared, totals, updatecheck
+from .mac import browsers
 
 PAUSES = {"15m": 15 * 60, "1h": 60 * 60, "forever": None}
 FEEDBACK_URL = "https://omna.dev/feedback"   # same page as Omna for Chrome (owner 2026-12-08, issue 12)
@@ -82,9 +83,9 @@ def warnings(health: dict | None) -> list[str]:
 
 
 def state(running: bool, now: float | None = None, login=_login_on, health: dict | None = None,
-          unfinished: str | None = None) -> dict:
+          unfinished: str | None = None, around: list[str] | None = None) -> dict:
     """Everything the panel shows. ``running``: did the service answer? ``health``: its answer.
-    ``unfinished``: updatecheck.not_finished, read with that answer."""
+    ``unfinished``: updatecheck.not_finished, read with that answer. ``around``: browsers.around."""
     from . import company, ruleset
     from .policy import Policy
 
@@ -131,6 +132,9 @@ def state(running: bool, now: float | None = None, login=_login_on, health: dict
         "version": unfinished or _version(),
         "unfinished": unfinished,       # item 68: "Update not finished. Omna 1.24 is still running." + one button
         "update": None if unfinished else updatecheck.available(),      # open item 55: "Update available: Omna 1.22" + one button
+        # Item 77: "Safari was open while Omna was off. …" + one button.
+        "around": {"text": browsers.said(around), "button": browsers.button(around)}
+                  if around and running and not paused else None,
         "proof_line": PROOF_LINE,
     }
 

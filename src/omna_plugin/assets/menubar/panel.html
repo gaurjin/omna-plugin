@@ -114,6 +114,7 @@ button{cursor:default;font-family:inherit}
         </div>
       </div>
       <div id="warnbox" class="pausebox hidden"></div>
+      <div id="aroundbox" class="pausebox hidden"><div class="t"><span id="aroundtext"></span><button class="resume" id="reconnect"></button></div></div>
       <div id="updatebox" class="pausebox hidden"><div class="t"><span id="updatetext"></span><button class="resume" id="update">Update</button></div></div>
       <div class="cards" id="cards"></div>
       <div class="rhead"><span>Recent</span><button class="link" id="clear">Clear</button></div>
@@ -209,6 +210,9 @@ function render(s) {
   const said = [...(s.warnings || []), ...(s.notes || [])];
   wb.classList.toggle("hidden", !said.length);
   for (const w of said) wb.append(el("div", "t", w));
+  $("aroundbox").classList.toggle("hidden", !s.around);
+  $("aroundtext").textContent = s.around ? s.around.text : "";
+  $("reconnect").textContent = s.around ? s.around.button : "";
   $("updatebox").classList.toggle("hidden", !s.update && !s.unfinished);
   $("updatetext").textContent = s.unfinished ? "Update not finished. Omna " + s.unfinished + " is still running." : s.update ? "Update available: Omna " + s.update : "";
   $("update").textContent = s.unfinished ? "Finish update" : "Update";
@@ -252,6 +256,7 @@ $("nav").onclick = () => show(view === "main" ? "settings" : (view === "never" |
 document.querySelectorAll("[data-pause]").forEach((b) => b.onclick = () => send("pause", b.dataset.pause));
 $("resume").onclick = () => send("resume");
 $("update").onclick = () => send(S && S.unfinished ? "finish" : "update");
+$("reconnect").onclick = () => send("reconnect");
 $("clear").onclick = () => send("clear_recent");
 $("export").onclick = () => show("export");
 $("s-restore").onclick = () => send("restore", !(S && S.settings.restore));

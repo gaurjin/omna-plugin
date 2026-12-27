@@ -1,0 +1,107 @@
+"""Browsers that were already open when Omna went on (open item 77).
+
+Safari, DuckDuckGo and Orion keep one background program for all their internet
+traffic, and it reads the Mac's settings anew only when it starts. ``note()``
+runs each time the Mac-wide setting goes on and saves which of them were open;
+the menu then offers one button, ``reconnect()``. macOS starts a fresh program
+at once, and windows, tabs and typed text stay. After the note a look costs
+nothing until the saved program is gone.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import signal
+import subprocess
+from pathlib import Path
+
+from .. import config
+
+HELPER = "com.apple.WebKit.Networking"
+BROWSERS = ("Safari", "DuckDuckGo", "Orion")
+
+
+def _path() -> Path:
+    return config.home() / "around.json"
+
+
+def _ps(*args: str) -> str:
+    try:
+        return subprocess.run(["ps", *args], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _owner(pid: int) -> str:
+    """The app a helper works for ("Safari"), or "" when macOS does not say."""
+    try:
+        ask = ctypes.CDLL(None).responsibility_get_pid_responsible_for_pid
+    except (AttributeError, OSError):
+        return ""
+    ask.argtypes, ask.restype = [ctypes.c_int], ctypes.c_int
+    return Path(_ps("-o", "comm=", "-p", str(ask(pid))).strip()).name
+
+
+def _is_helper(pid: int) -> bool:
+    return _ps("-o", "comm=", "-p", str(pid)).strip().endswith(HELPER)
+
+
+def open_now() -> dict[str, list[int]]:
+    """These browsers, when open, with their helpers."""
+    found: dict[str, list[int]] = {}
+    for line in _ps("-axo", "pid=,comm=").splitlines():
+        pid, _, comm = line.strip().partition(" ")
+        if comm.strip().endswith(HELPER) and (app := _owner(int(pid))) in BROWSERS:
+            found.setdefault(app, []).append(int(pid))
+    return found
+
+
+def note() -> None:
+    """The Mac-wide setting just went on: remember the browsers that were open before."""
+    if found := open_now():
+        config.ensure_home()
+        _path().write_text(json.dumps(found))
+    else:
+        _path().unlink(missing_ok=True)
+
+
+def _still_open() -> dict[str, list[int]]:
+    try:
+        saved = json.loads(_path().read_text())
+        found = {str(app): [int(p) for p in pids if _is_helper(int(p))] for app, pids in saved.items()}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
+    found = {app: pids for app, pids in found.items() if pids}
+    if not found:
+        _path().unlink(missing_ok=True)
+    return found
+
+
+def around() -> list[str]:
+    """The browsers still open since before Omna went on."""
+    return sorted(_still_open())
+
+
+def said(apps: list[str]) -> str:
+    """The one sentence every screen uses."""
+    names = " and ".join([", ".join(apps[:-1]), apps[-1]] if len(apps) > 1 else apps)
+    return f"{names} {'were' if len(apps) > 1 else 'was'} open while Omna was off. Messages there may not be hidden."
+
+
+def button(apps: list[str]) -> str:
+    return "Reconnect " + " and ".join(apps)
+
+
+def reconnect() -> list[str]:
+    """The button: end the old helpers; each browser gets a fresh one."""
+    done = []
+    for app, pids in _still_open().items():
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGKILL)      # it ignores the polite signal
+            except (ProcessLookupError, PermissionError):
+                continue
+            done.append(app)
+    return sorted(set(done))

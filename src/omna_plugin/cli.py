@@ -876,6 +876,7 @@ def _status_details(a) -> int:
     mac = sys.platform == "darwin"
     s = Screen()
     s.topic(f"Omna {__version__}", f"masking engine {engine_version()}")
+    _status_around(s, h)
     _status_new(s, h)
     if not h:
         st = pause.state()
@@ -1324,6 +1325,14 @@ def _status_off(a, h: dict | None) -> int:
     return 0
 
 
+def _status_around(s: Screen, h: dict | None) -> None:
+    """Safari or DuckDuckGo, open since before Omna went on (item 77)."""
+    from .mac import browsers
+
+    if h and sys.platform == "darwin" and not pause.masking_off() and (apps := browsers.around()):
+        s.note(browsers.said(apps), f"Click the O in the menu bar, then \"{browsers.button(apps)}\".")
+
+
 def _status_new(s: Screen, h: dict | None = None) -> None:
     """A newer Omna is out, or an update stopped half-way and the old version is still masking (item 68)."""
     from . import updatecheck
@@ -1352,6 +1361,7 @@ def _status_lists(s: Screen) -> None:
 
 
 def _status_footer(s: Screen, h: dict | None) -> None:
+    _status_around(s, h)
     _status_new(s, h)
     _status_lists(s)
     s.say("More detail:  `omna status --details`")
@@ -1881,7 +1891,9 @@ def _init(a) -> int:
         s.ok("Omna is active. Everything you send to AI from this Mac is masked.",
              "That covers AI apps, AI websites in your browsers, and coding tools.",
              "The O icon in the menu bar shows what Omna hides.")
-        todo.append("Quit Chrome and reopen it.")
+        from .mac import browsers
+
+        todo += [f"Quit {app} and reopen it." for app in ("Chrome", *sorted(browsers.open_now()))]      # item 77
         if cert.exists() and cert.read_bytes() != cert_before and _open_claude_code():
             # Owner 2026-12-12: a Claude Code window open since before this
             # certificate trusts only the old one, and refuses Omna until restarted.
@@ -1898,7 +1910,7 @@ def _init(a) -> int:
         s.ok("Omna is active for Claude Code and the other coding tools it found.",
              *(["The Mac-wide part was skipped, because you asked for that (--no-system)."] if a.no_system else []))
     if todo:
-        s.topic(f"{'Two things' if len(todo) == 2 else 'One thing'} to do once", *(f"{i}. {t}" for i, t in enumerate(todo, 1)))
+        s.topic(f"{'One thing' if len(todo) == 1 else 'A few things' if len(todo) > 2 else 'Two things'} to do once", *(f"{i}. {t}" for i, t in enumerate(todo, 1)))
     s.gap()
     s.commands([("omna status", "Is Omna on, and what is protected?"), ("omna uninstall", "Remove Omna. Dragging it to the Trash is not enough.")],
                indent=2)

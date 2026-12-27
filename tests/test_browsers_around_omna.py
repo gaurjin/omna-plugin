@@ -1,0 +1,118 @@
+"""Open item 77: a browser that was open before Omna went on is named, with one button to reconnect it."""
+import json
+import signal
+from importlib.resources import files
+
+import pytest
+
+from omna_plugin import cli, config, menubar, menupanel, pause
+from omna_plugin.mac import browsers, netproxy
+
+ON = {"ok": True, "plugin": "1.24", "doors": {"system": True, "api": True}, "door_ready": True}
+HELPER = "/System/Library/Frameworks/WebKit.framework/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking"
+SAID = "Safari was open while Omna was off. Messages there may not be hidden."
+
+
+@pytest.fixture(autouse=True)
+def mac(tmp_path, monkeypatch):
+    """``mac``: pid -> (program, the app it works for)."""
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    monkeypatch.setattr(pause, "_mac_wide", lambda step: None)
+    monkeypatch.setattr(cli.sys, "platform", "darwin")
+    monkeypatch.setattr(config, "plugin_version", lambda: "1.24")
+    programs = {10: (HELPER, "Safari"), 11: (HELPER, "omna-menubar"), 12: (HELPER, "Mail"), 13: ("/usr/bin/ssh", "Safari")}
+
+    def ps(*args):
+        if args[0] == "-axo":
+            return "".join(f"{p:>6} {c}\n" for p, (c, _) in programs.items())
+        return programs.get(int(args[-1]), ("", ""))[0] + "\n"
+    monkeypatch.setattr(browsers, "_ps", ps)
+    monkeypatch.setattr(browsers, "_owner", lambda pid: programs[pid][1])
+    return programs
+
+
+def _panel(h=ON):
+    return menupanel.state(h is not None, login=lambda: False, health=h, around=browsers.around())["around"]
+
+
+def test_only_a_browser_that_was_open_is_named(mac):
+    assert browsers.around() == []                 # nothing noted yet
+    browsers.note()
+    assert browsers.around() == ["Safari"]
+    mac[14] = (HELPER, "DuckDuckGo")               # opened after Omna went on
+    assert browsers.around() == ["Safari"]
+
+
+def test_every_screen_says_it_with_one_button(mac, monkeypatch, capsys):
+    browsers.note()
+    assert _panel() == {"text": SAID, "button": "Reconnect Safari"}
+    view = menubar.menu_view(ON, (0, 0))
+    assert (SAID, "alert") in view["panel"]
+    assert ("item", "Reconnect Safari", "reconnect", None) in menubar.menu_rows(view)
+    monkeypatch.setattr(cli, "_health", lambda port, **kw: ON)
+    for more in ([], ["--details"]):
+        capsys.readouterr()
+        cli.main(["status", *more])
+        out = capsys.readouterr().out
+        assert "Safari was open while Omna was off." in out and "Reconnect Safari" in out
+        assert max(len(x) for x in out.splitlines() if "Safari" in x) <= 80
+    page = (files("omna_plugin") / "assets/menubar/panel.html").read_text()
+    assert 'send("reconnect")' in page and "s.around.text" in page
+
+
+def test_not_while_omna_is_off_or_paused(mac):
+    browsers.note()
+    assert _panel(None) is None
+    pause.begin("menubar", seconds=900)
+    assert _panel() is None and "around" not in {k for k, v in menubar.menu_view(ON, (0, 0)).items() if v}
+
+
+def test_the_button_ends_only_the_old_helper_and_the_line_goes(mac, monkeypatch):
+    mac[14] = (HELPER, "DuckDuckGo")
+    browsers.note()
+    assert browsers.said(browsers.around()) == "DuckDuckGo and Safari were open while Omna was off. Messages there may not be hidden."
+    ended = []
+
+    def kill(pid, sig):
+        assert sig == signal.SIGKILL
+        ended.append(pid)
+        del mac[pid]
+    monkeypatch.setattr(browsers.os, "kill", kill)
+    assert browsers.reconnect() == ["DuckDuckGo", "Safari"]
+    assert sorted(ended) == [10, 14]
+    mac[20] = (HELPER, "Safari")                   # macOS starts a fresh one
+    assert browsers.around() == [] and _panel() is None
+    assert not (config.home() / "around.json").exists()      # nothing left to look at
+
+
+def test_a_number_that_now_belongs_to_another_program_is_never_ended(mac, monkeypatch):
+    browsers.note()
+    mac[10] = ("/usr/bin/vim", "Terminal")
+    monkeypatch.setattr(browsers.os, "kill", lambda *a: pytest.fail("ended a stranger"))
+    assert browsers.reconnect() == [] and browsers.around() == []
+
+
+@pytest.mark.parametrize("bad", ["", "[]", "{", '{"Safari": 3}', '{"Safari": ["x"]}'])
+def test_a_damaged_note_is_no_problem(mac, bad):
+    (config.home() / "around.json").write_text(bad)
+    assert browsers.around() == []
+
+
+@pytest.mark.parametrize("how", ["start", "resume"])
+def test_it_is_noted_each_time_the_mac_wide_setting_goes_on(mac, monkeypatch, how):
+    pac = "http://127.0.0.1:7788" + netproxy.OMNA_PAC_PATH
+    net = {"Wi-Fi": [pac, True]}
+    monkeypatch.setattr(netproxy, "list_services", lambda **kw: list(net))
+    monkeypatch.setattr(netproxy, "current_pac", lambda s: tuple(net[s]))
+
+    def switch(s, state):
+        net[s][1] = state == "on"
+        return True
+    monkeypatch.setattr(netproxy, "_set_state", switch)
+    if how == "start":
+        netproxy.call_apps_back(pac, sleep=lambda s: None)
+    else:
+        netproxy.step_aside()
+        assert not (config.home() / "around.json").exists()
+        netproxy.come_back()
+    assert json.loads((config.home() / "around.json").read_text()) == {"Safari": [10]}

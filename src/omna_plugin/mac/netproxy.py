@@ -3,6 +3,8 @@ from __future__ import annotations
 import subprocess
 import time
 
+from . import browsers
+
 
 def _dq(value: str) -> str:
     """Escape a value for safe interpolation inside a double-quoted POSIX shell string.
@@ -193,6 +195,8 @@ def come_back(unless=None) -> list[str]:
                 continue                  # already on, or no longer ours: leave it
             (back if _set_state(s, "on") else left).append(s)
         _save_aside(left)
+    if back:
+        browsers.note()
     return back
 
 
@@ -218,4 +222,6 @@ def call_apps_back(pac_url: str, *, gap: float = 2.0, sleep=time.sleep) -> list[
         # the address is still Omna's. The rest stays on the list for come_back.
         back = [s for s in ours if current_pac(s)[0] == pac_url and _set_state(s, "on")]
         _save_aside(before + [s for s in ours if s not in back])
+    if back:
+        browsers.note()
     return back

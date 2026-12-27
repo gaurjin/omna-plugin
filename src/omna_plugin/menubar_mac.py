@@ -31,6 +31,7 @@ from PyObjCTools import AppHelper
 from WebKit import WKUserContentController, WKWebView, WKWebViewConfiguration
 
 from . import config, menubar, menupanel, ruleset
+from .mac import browsers
 
 TICK_SECONDS = 10
 OPEN_REFRESH_SECONDS = 1.0
@@ -73,6 +74,7 @@ class Controller(NSObject, protocols=_PROTOCOLS):
         self.running = False
         self.health = None
         self.unfinished = None
+        self.around = []
         self.look = None
         self.dark = True
         self.open_timer = None
@@ -122,6 +124,10 @@ class Controller(NSObject, protocols=_PROTOCOLS):
             unfinished = menupanel.updatecheck.not_finished(h)      # here, not on the main thread: it runs `ps`
         except Exception:  # noqa: BLE001
             unfinished = None
+        try:
+            self.around = browsers.around()
+        except Exception:  # noqa: BLE001
+            self.around = []
         self.health, self.unfinished = h, unfinished
         AppHelper.callAfter(self._apply, running, look)
 
@@ -169,7 +175,7 @@ class Controller(NSObject, protocols=_PROTOCOLS):
     @objc.python_method
     def push(self):
         try:
-            s = menupanel.state(self.running, health=self.health, unfinished=self.unfinished)
+            s = menupanel.state(self.running, health=self.health, unfinished=self.unfinished, around=self.around)
         except Exception as e:  # noqa: BLE001
             print(f"omna menubar: state failed: {type(e).__name__}: {e}", flush=True)
             return
@@ -229,6 +235,8 @@ class Controller(NSObject, protocols=_PROTOCOLS):
             self._background(menupanel.update_now)
         elif action == "finish":
             self._background(menupanel.finish_update)
+        elif action == "reconnect":
+            self._background(browsers.reconnect)
         elif action == "feedback":
             NSWorkspace.sharedWorkspace().openURL_(NSURL.URLWithString_(menupanel.FEEDBACK_URL))
         elif action == "preview":

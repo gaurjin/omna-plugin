@@ -22,6 +22,7 @@ from pathlib import Path
 import httpx
 
 from . import config, pause, receipts
+from .mac import browsers
 from .screen import count as _plural
 
 POLL_SECONDS = 4
@@ -451,6 +452,10 @@ def _open_report(port: int = config.DEFAULT_PORT) -> None:
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def _around() -> list[str]:
+    return browsers.around() if sys.platform == "darwin" else []
+
+
 def menu_view(h: dict | None, today: tuple[int, int] | None = None, route=None,
               claude_code_on: bool = True) -> dict:
     """What the menu says, in plain words. {"on", "paused_min", "panel", "count", "unfinished"}."""
@@ -462,6 +467,7 @@ def menu_view(h: dict | None, today: tuple[int, int] | None = None, route=None,
     if old:
         update = [(f"Update not finished. Omna {old} is still running." + ("" if sys.platform == "darwin" else " See: omna status"), "text")]
     update += [(said, "text") for said in ruleset.notes()]
+    around = _around() if h and not pause.masking_off() else []       # item 77
     if not h or pause.masking_off():
         left = pause.minutes_left()
         if left is not None:
@@ -488,7 +494,8 @@ def menu_view(h: dict | None, today: tuple[int, int] | None = None, route=None,
                        + ("Claude Code, Chrome, Mac apps" if claude_code_on else "Chrome, Mac apps"), "text"))
     if h.get("masking") == "fast-smart-not-ready" and h.get("smart_failed"):
         panel.append(("Names in sentences are NOT hidden — restart Omna", "alert"))
-    return {"on": True, "paused_min": None, "count": count, "unfinished": old, "panel": panel + update}
+    return {"on": True, "paused_min": None, "count": count, "unfinished": old, "around": around,
+            "panel": panel + ([(browsers.said(around), "alert")] if around else []) + update}
 
 
 TICK_ROWS = [("item", RESTORE_LABEL, "restore", "restore"), ("item", STYLE_LABEL, "style", "style"),
@@ -511,6 +518,8 @@ def menu_rows(v: dict) -> list:
     rows = [("info", text, style) for text, style in v["panel"]] + [("sep",), _pause_row(v)]
     if sys.platform == "darwin" and v["unfinished"]:
         rows.insert(-2, ("item", FINISH_LABEL, "finish", None))
+    if v.get("around"):
+        rows.insert(-2, ("item", browsers.button(v["around"]), "reconnect", None))
     if v["on"]:
         rows.append(("item", REPORT_LABEL, "report", None))
     return rows + [("sep",), *TICK_ROWS, ("sep",),
@@ -595,6 +604,7 @@ def _wiring(state: dict, seen: dict, port: int) -> tuple[dict, dict]:
         "settings": lambda: threading.Thread(target=_settings_dialog, args=(actions, checks), daemon=True).start(),
         "log": lambda: _open_log(),
         "finish": lambda: menupanel.finish_update(),
+        "reconnect": browsers.reconnect,
         "uninstall": lambda icon: _confirm_and_uninstall(icon, state),
         "quit": lambda icon: _quit(icon),
     }
