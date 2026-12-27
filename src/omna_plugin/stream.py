@@ -28,6 +28,8 @@ from .engine import MaskingSession
 
 # Responses API events that carry finished content but do not end in ".done".
 _RESPONSES_FINAL = frozenset({"response.completed", "response.incomplete", "response.output_item.added"})
+_RESPONSES_TERMINAL = frozenset({"response.completed", "response.incomplete", "response.failed"})
+_RESPONSES_META_KEYS = ("item_id", "output_index", "content_index", "summary_index")
 
 
 class TextRestorer:
@@ -75,6 +77,7 @@ class StreamRestorer:
         self._text: dict[str, TextRestorer] = {}  # key -> holdback (per content block / choice)
         self._gemini_wrap = False   # Code Assist's events carry Gemini's under "response"
         self._o_meta: dict = {}     # cached OpenAI Chat envelope metadata (id, object, created, model)
+        self._r_meta: dict[str, dict] = {}  # cached Responses API routing metadata per buffer key
 
     def _hb(self, key: str, json_escape: bool, tool: bool = False) -> TextRestorer:
         hb = self._text.get(key)
@@ -102,11 +105,15 @@ class StreamRestorer:
         o_tail = self._flush_openai_pending()
         if o_tail:
             out.append(o_tail)
+        r_tail = self._flush_responses_pending()
+        if r_tail:
+            out.append(r_tail)
         for key, hb in self._text.items():
             rest = hb.flush()
             if rest:
                 out.append(self._synth(key, rest))
         self._text.clear()
+        self._r_meta.clear()
         if self._buf:
             out.append(self._buf)
             self._buf = b""
@@ -138,6 +145,54 @@ class StreamRestorer:
             rest = self._text.pop(key).flush()
             if rest:
                 out.append(self._synth(key, rest))
+        return b"".join(out)
+
+    @staticmethod
+    def _r_key(evt_type: str, evt: dict) -> str:
+        oi = evt.get("output_index", 0)
+        ci = evt.get("content_index", 0)
+        si = evt.get("summary_index", 0)
+        return f"r:{evt_type}:{oi}:{ci}:{si}"
+
+    def _flush_r_key(self, key: str) -> bytes:
+        hb = self._text.pop(key, None)
+        meta = self._r_meta.pop(key, {})
+        if not hb:
+            return b""
+        rest = hb.flush()
+        if not rest:
+            return b""
+        return self._synth(key, rest, meta=meta)
+
+    def _flush_responses_pending(self, output_index=None, content_index=None) -> bytes:
+        """Release held-back OpenAI Responses API buffers in deterministic index order."""
+        keys = [k for k in self._text if k.startswith("r:")]
+        if not keys:
+            return b""
+
+        matched = []
+        for k in keys:
+            _, evt_type, oi_raw, ci_raw, si_raw = k.split(":", 4)
+            if output_index is not None and oi_raw != str(output_index):
+                continue
+            if content_index is not None and ci_raw != str(content_index):
+                continue
+            matched.append((k, evt_type, oi_raw, ci_raw, si_raw))
+
+        def _order(item):
+            _, evt_type, oi_raw, ci_raw, si_raw = item
+            return (
+                self._idx_sort_key(oi_raw),
+                self._idx_sort_key(ci_raw),
+                self._idx_sort_key(si_raw),
+                evt_type,
+            )
+
+        out = []
+        for key, *_ in sorted(matched, key=_order):
+            chunk = self._flush_r_key(key)
+            if chunk:
+                out.append(chunk)
         return b"".join(out)
 
     # ------------------------------------------------------------------ frames
@@ -262,19 +317,35 @@ class StreamRestorer:
             # A tool call's arguments or input (function_call_arguments,
             # custom_tool_call_input, mcp_call_arguments, code to run …).
             tool = esc or "_call" in t or "tool" in t
-            key = f"r:{t}:{evt.get('output_index', 0)}:{evt.get('content_index', 0)}"
+            key = self._r_key(t, evt)
+            meta = self._r_meta.setdefault(key, {})
+            for mk in _RESPONSES_META_KEYS:
+                if evt.get(mk) is not None:
+                    meta[mk] = evt[mk]
             evt["delta"] = self._hb(key, esc, tool=tool).feed(evt["delta"])
             return True
-        if isinstance(t, str) and t.endswith(".done"):
+        if isinstance(t, str) and t == "response.content_part.done":
+            prefix = self._flush_responses_pending(
+                output_index=evt.get("output_index", 0),
+                content_index=evt.get("content_index", 0),
+            )
+            if prefix:
+                evt["__omna_prefix__"] = prefix
+        elif isinstance(t, str) and t == "response.output_item.done":
+            prefix = self._flush_responses_pending(output_index=evt.get("output_index", 0))
+            if prefix:
+                evt["__omna_prefix__"] = prefix
+        elif isinstance(t, str) and t.endswith(".done"):
             base = t[: -len(".done")] + ".delta"
-            key = f"r:{base}:{evt.get('output_index', 0)}:{evt.get('content_index', 0)}"
-            hb = self._text.pop(key, None)
-            if hb:
-                rest = hb.flush()
-                if rest:
-                    # Held-back tail of the deltas: emit it before this frame,
-                    # or a client that joins the deltas loses the end.
-                    evt["__omna_prefix__"] = self._synth(key, rest)
+            prefix = self._flush_r_key(self._r_key(base, evt))
+            if prefix:
+                # Held-back tail of the deltas: emit it before this frame,
+                # or a client that joins the deltas loses the end.
+                evt["__omna_prefix__"] = prefix
+        elif isinstance(t, str) and t in _RESPONSES_TERMINAL:
+            prefix = self._flush_responses_pending()
+            if prefix:
+                evt["__omna_prefix__"] = prefix
         if isinstance(t, str) and t.startswith("response.") and (t.endswith(".done") or t in _RESPONSES_FINAL):
             # The finishing events carry the whole text, the whole tool-call
             # arguments (`response.output_item.done` -> item.arguments) or the
@@ -341,7 +412,7 @@ class StreamRestorer:
             stop_evt["__omna_prefix__"] = extra
         return False
 
-    def _synth(self, key: str, text: str) -> bytes:
+    def _synth(self, key: str, text: str, meta: dict | None = None) -> bytes:
         """Build a synthetic delta frame carrying released hold-back text."""
         kind, _, idx = key.partition(":")
         if key.startswith("a:text:"):
@@ -371,7 +442,9 @@ class StreamRestorer:
             evt = {"response": g} if self._gemini_wrap else g
             return b"data: " + json.dumps(evt, ensure_ascii=False).encode() + b"\n\n"
         if key.startswith("r:"):
-            t = key.split(":")[1]
-            evt = {"type": t, "delta": text}
+            t = key.split(":", 2)[1]
+            if meta is None:
+                meta = self._r_meta.pop(key, {})
+            evt = {"type": t, **meta, "delta": text}
             return b"event: " + t.encode() + b"\ndata: " + json.dumps(evt, ensure_ascii=False).encode() + b"\n\n"
         return b""

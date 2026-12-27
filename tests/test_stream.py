@@ -454,3 +454,365 @@ def test_u10_openai_chat_same_choice_prose_and_tool_call_keeps_secret_masked(ses
     assert tool_args == f'{{"cmd": "curl {gh_tok} [SEC'
     assert gh not in tool_args
     assert gh_tok in tool_args
+
+
+# -------------------------------------------- OpenAI Responses API flush fixes
+
+def _r_frame(evt: dict) -> bytes:
+    return f"event: {evt['type']}\ndata: {json.dumps(evt)}\n\n".encode()
+
+
+def test_responses_output_text_done_flushes_with_routing_metadata(session):
+    r = StreamRestorer(session)
+    out = r.feed(_r_frame({
+        "type": "response.output_text.delta",
+        "item_id": "msg_01",
+        "output_index": 1,
+        "content_index": 0,
+        "delta": "items[0",
+    }))
+    out += r.feed(_r_frame({
+        "type": "response.output_text.done",
+        "item_id": "msg_01",
+        "output_index": 1,
+        "content_index": 0,
+        "text": "items[0",
+    }))
+    evts = _sse_events(out)
+    assert [e["type"] for e in evts] == [
+        "response.output_text.delta",
+        "response.output_text.delta",
+        "response.output_text.done",
+    ]
+    assert evts[0]["delta"] == "items"
+    flushed = evts[1]
+    assert flushed == {
+        "type": "response.output_text.delta",
+        "item_id": "msg_01",
+        "output_index": 1,
+        "content_index": 0,
+        "delta": "[0",
+    }
+    assert "summary_index" not in flushed
+    assert r.flush() == b""
+    assert r._r_meta == {}
+
+
+def test_responses_function_call_args_done_preserves_metadata_without_content_index(session):
+    r = StreamRestorer(session)
+    out = r.feed(_r_frame({
+        "type": "response.function_call_arguments.delta",
+        "item_id": "fc_02",
+        "output_index": 2,
+        "delta": '{"path": "a[0',
+    }))
+    out += r.feed(_r_frame({
+        "type": "response.function_call_arguments.done",
+        "item_id": "fc_02",
+        "output_index": 2,
+        "arguments": '{"path": "a[0',
+    }))
+    evts = _sse_events(out)
+    assert [e["type"] for e in evts] == [
+        "response.function_call_arguments.delta",
+        "response.function_call_arguments.delta",
+        "response.function_call_arguments.done",
+    ]
+    flushed = evts[1]
+    assert flushed == {
+        "type": "response.function_call_arguments.delta",
+        "item_id": "fc_02",
+        "output_index": 2,
+        "delta": "[0",
+    }
+    assert "content_index" not in flushed
+    assert "summary_index" not in flushed
+    assert r.flush() == b""
+    assert r._r_meta == {}
+
+
+@pytest.mark.parametrize("terminal_type", ["response.incomplete", "response.failed", "response.completed"])
+def test_responses_terminal_events_flush_before_frame(session, terminal_type):
+    r = StreamRestorer(session)
+    out = r.feed(_r_frame({
+        "type": "response.output_text.delta",
+        "item_id": "msg_t",
+        "output_index": 0,
+        "content_index": 0,
+        "delta": "cut off [EMA",
+    }))
+    out += r.feed(_r_frame({
+        "type": terminal_type,
+        "response": {"id": "resp_t", "output": []},
+    }))
+    evts = _sse_events(out)
+    assert [e["type"] for e in evts] == [
+        "response.output_text.delta",
+        "response.output_text.delta",
+        terminal_type,
+    ]
+    assert evts[1] == {
+        "type": "response.output_text.delta",
+        "item_id": "msg_t",
+        "output_index": 0,
+        "content_index": 0,
+        "delta": "[EMA",
+    }
+    assert r.flush() == b""
+    assert r._r_meta == {}
+
+
+def test_responses_output_item_done_flushes_exact_output_index_without_prefix_collision(session):
+    tok = token_for(session, "alice@example.com")  # e.g. [EMAIL_1]
+    r = StreamRestorer(session)
+    out = r.feed(_r_frame({
+        "type": "response.function_call_arguments.delta",
+        "item_id": "fc_1",
+        "output_index": 1,
+        "delta": '{"a": "[ONE',
+    }))
+    out += r.feed(_r_frame({
+        "type": "response.output_text.delta",
+        "item_id": "msg_10",
+        "output_index": 10,
+        "content_index": 0,
+        "delta": "ten " + tok[:4],
+    }))
+    out_item1 = r.feed(_r_frame({
+        "type": "response.output_item.done",
+        "output_index": 1,
+        "item": {"type": "function_call", "name": "run", "call_id": "c1", "arguments": '{"a": "[ONE'},
+    }))
+    ev1 = _sse_events(out_item1)
+    assert [e["type"] for e in ev1] == [
+        "response.function_call_arguments.delta",
+        "response.output_item.done",
+    ]
+    assert ev1[0] == {
+        "type": "response.function_call_arguments.delta",
+        "item_id": "fc_1",
+        "output_index": 1,
+        "delta": "[ONE",
+    }
+    # output_index 10 must still be buffered waiting for the rest of its token.
+    assert any(k.startswith("r:response.output_text.delta:10:") for k in r._text)
+
+    out_rest = r.feed(_r_frame({
+        "type": "response.output_text.delta",
+        "item_id": "msg_10",
+        "output_index": 10,
+        "content_index": 0,
+        "delta": tok[4:],
+    }))
+    out_rest += r.feed(_r_frame({
+        "type": "response.output_item.done",
+        "output_index": 10,
+        "item": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": f"ten {tok}"}]},
+    }))
+    out_rest += r.flush()
+    ten_text = "".join(
+        e["delta"]
+        for e in _sse_events(out + out_item1 + out_rest)
+        if e["type"] == "response.output_text.delta" and e.get("output_index") == 10
+    )
+    assert ten_text == "ten alice@example.com"
+
+
+def test_responses_content_part_done_flushes_without_duplicating_after_text_done(session):
+    # Case A: content_part.done flushes when output_text.done was omitted.
+    r1 = StreamRestorer(session)
+    out1 = r1.feed(_r_frame({
+        "type": "response.output_text.delta",
+        "item_id": "msg_p",
+        "output_index": 0,
+        "content_index": 1,
+        "delta": "tail [0",
+    }))
+    out1 += r1.feed(_r_frame({
+        "type": "response.content_part.done",
+        "item_id": "msg_p",
+        "output_index": 0,
+        "content_index": 1,
+        "part": {"type": "output_text", "text": "tail [0"},
+    }))
+    ev1 = _sse_events(out1)
+    assert [e["type"] for e in ev1] == [
+        "response.output_text.delta",
+        "response.output_text.delta",
+        "response.content_part.done",
+    ]
+    assert ev1[1] == {
+        "type": "response.output_text.delta",
+        "item_id": "msg_p",
+        "output_index": 0,
+        "content_index": 1,
+        "delta": "[0",
+    }
+    assert r1.flush() == b""
+
+    # Case B: full sequence emits the tail exactly once.
+    r2 = StreamRestorer(session)
+    out2 = r2.feed(_r_frame({
+        "type": "response.output_text.delta",
+        "item_id": "msg_p",
+        "output_index": 0,
+        "content_index": 1,
+        "delta": "tail [0",
+    }))
+    out2 += r2.feed(_r_frame({
+        "type": "response.output_text.done",
+        "item_id": "msg_p",
+        "output_index": 0,
+        "content_index": 1,
+        "text": "tail [0",
+    }))
+    out2 += r2.feed(_r_frame({
+        "type": "response.content_part.done",
+        "item_id": "msg_p",
+        "output_index": 0,
+        "content_index": 1,
+        "part": {"type": "output_text", "text": "tail [0"},
+    }))
+    out2 += r2.feed(_r_frame({
+        "type": "response.output_item.done",
+        "output_index": 0,
+        "item": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "tail [0"}]},
+    }))
+    out2 += r2.feed(_r_frame({
+        "type": "response.completed",
+        "response": {"id": "resp_p", "output": []},
+    }))
+    out2 += r2.flush()
+    joined = "".join(e["delta"] for e in _sse_events(out2) if e["type"] == "response.output_text.delta")
+    assert joined == "tail [0"
+
+
+def test_responses_reasoning_summary_index_isolated_and_preserved(session):
+    r = StreamRestorer(session)
+    out = r.feed(_r_frame({
+        "type": "response.reasoning_summary_text.delta",
+        "item_id": "rs_01",
+        "output_index": 0,
+        "summary_index": 0,
+        "delta": "step 0 [A",
+    }))
+    out += r.feed(_r_frame({
+        "type": "response.reasoning_summary_text.delta",
+        "item_id": "rs_01",
+        "output_index": 0,
+        "summary_index": 1,
+        "delta": "step 1",
+    }))
+    out += r.flush()
+    evts = _sse_events(out)
+    part0 = "".join(e["delta"] for e in evts if e.get("summary_index") == 0)
+    part1 = "".join(e["delta"] for e in evts if e.get("summary_index") == 1)
+    assert part0 == "step 0 [A"
+    assert part1 == "step 1"
+    flushed = evts[-1]
+    assert flushed == {
+        "type": "response.reasoning_summary_text.delta",
+        "item_id": "rs_01",
+        "output_index": 0,
+        "summary_index": 0,
+        "delta": "[A",
+    }
+    assert "content_index" not in flushed
+    assert r._r_meta == {}
+
+
+def test_responses_premature_eof_flushes_in_numeric_order_and_keeps_minimal_minimal(session):
+    # Case A: numeric order [0, 2, 10] with metadata preserved.
+    r1 = StreamRestorer(session)
+    for idx in (2, 0, 10):
+        r1.feed(_r_frame({
+            "type": "response.output_text.delta",
+            "item_id": f"msg_{idx}",
+            "output_index": idx,
+            "content_index": 0,
+            "delta": f"p{idx}[{idx}",
+        }))
+    tail1 = _sse_events(r1.flush())
+    assert [e["output_index"] for e in tail1] == [0, 2, 10]
+    assert [e["item_id"] for e in tail1] == ["msg_0", "msg_2", "msg_10"]
+    assert [e["delta"] for e in tail1] == ["[0", "[2", "[10"]
+    assert r1._r_meta == {}
+
+    # Case B: minimal delta stays minimal without fabricating optional fields.
+    r2 = StreamRestorer(session)
+    out2 = r2.feed(_r_frame({"type": "response.output_text.delta", "delta": "hi [0"}))
+    out2 += r2.flush()
+    ev2 = _sse_events(out2)
+    assert ev2[1] == {"type": "response.output_text.delta", "delta": "[0"}
+    assert r2._r_meta == {}
+
+
+def test_responses_flushed_tool_call_delta_keeps_secret_masked(session):
+    from omna_plugin.engine import ToolRule, ToolView
+
+    gh = "ghp_" + "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5"
+    em = "alice@example.com"
+    gh_tok = token_for(session, gh)
+    em_tok = token_for(session, em)
+    tools = ToolView(session, session, ToolRule(secrets=False, personal=True))
+    r = StreamRestorer(session, tools=tools)
+
+    out = r.feed(_r_frame({
+        "type": "response.function_call_arguments.delta",
+        "item_id": "fc_sec",
+        "output_index": 1,
+        "delta": '{"cmd": "curl ' + gh_tok[:6],
+    }))
+    out += r.feed(_r_frame({
+        "type": "response.function_call_arguments.delta",
+        "item_id": "fc_sec",
+        "output_index": 1,
+        "delta": f'{gh_tok[6:]}&e={em_tok}", "tail": "[SEC',
+    }))
+    out += r.feed(_r_frame({
+        "type": "response.incomplete",
+        "response": {"id": "resp_sec", "status": "incomplete", "output": []},
+    }))
+    evts = _sse_events(out)
+    assert evts[-1]["type"] == "response.incomplete"
+    flushed = evts[-2]
+    assert flushed == {
+        "type": "response.function_call_arguments.delta",
+        "item_id": "fc_sec",
+        "output_index": 1,
+        "delta": "[SEC",
+    }
+    tool_args = "".join(e["delta"] for e in evts if e["type"] == "response.function_call_arguments.delta")
+    assert tool_args == f'{{"cmd": "curl {gh_tok}&e={em}", "tail": "[SEC'
+    assert gh not in tool_args
+    assert gh_tok in tool_args
+    assert r.flush() == b""
+
+
+def test_responses_delta_without_content_index_matches_done_with_zero_index(session):
+    r = StreamRestorer(session)
+    out = r.feed(_r_frame({
+        "type": "response.output_text.delta",
+        "output_index": 0,
+        "delta": "y[0",
+    }))
+    out += r.feed(_r_frame({
+        "type": "response.output_text.done",
+        "output_index": 0,
+        "content_index": 0,
+        "text": "y[0",
+    }))
+    evts = _sse_events(out)
+    assert [e["type"] for e in evts] == [
+        "response.output_text.delta",
+        "response.output_text.delta",
+        "response.output_text.done",
+    ]
+    assert evts[1] == {
+        "type": "response.output_text.delta",
+        "output_index": 0,
+        "delta": "[0",
+    }
+    assert "content_index" not in evts[1]
+    assert r.flush() == b""
+    assert r._r_meta == {}
