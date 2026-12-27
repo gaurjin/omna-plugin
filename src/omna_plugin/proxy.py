@@ -617,7 +617,7 @@ def create_app(
             result = await run_in_threadpool(ocr.recognize, data)
         except (ValueError, RuntimeError) as e:
             return JSONResponse({"error": str(e)}, status_code=400)
-        return JSONResponse({"available": True, **result})
+        return JSONResponse({"available": True, **result, "split": ocr.split_emails(result["lines"])})
 
     def _dashboard_ok(request: Request) -> bool:
         """The dashboard needs the token from ~/.omna/dashboard.token (#134).
