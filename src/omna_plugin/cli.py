@@ -747,11 +747,13 @@ def cmd_categories(a) -> int:
 
     try:
         data = ruleset_file._own()
-    except ValueError as e:
+        if a.action and (why := ruleset_file.problem(config.ruleset_path())):
+            raise ValueError(why)
+    except (ValueError, OSError) as e:
         if a.action:
             return _ruleset_broken(e)
         data = {}
-    off = [c for c in (company.locked() if company.rules() else data).get("mask_off") or [] if c in CATEGORIES]
+    off = [c for c in (company.locked() if company.rules() else data).get("mask_off") or [] if isinstance(c, str) and c in CATEGORIES]
     if a.action:
         wanted = []
         for raw in a.names:

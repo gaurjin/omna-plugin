@@ -584,6 +584,24 @@ def test_a_company_word_that_is_not_in_a_list_or_ends_in_a_sign_is_hidden(servic
     assert "Zed" not in _hides("Rent for Zed m\u00b2 is due")
 
 
+@pytest.mark.parametrize("word", ["Acme\u00a0Corp", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", "Zed\u00adFalcon", "\U0001f468\u200d\U0001f469 Falcon"])
+def test_a_company_word_with_an_unseen_sign_is_hidden(service, word):
+    """The screen and the engine agree on the word. A no-break space comes along from Word."""
+    _, answers = service
+    _rules(answers, always_mask=[word])
+    main(JOIN)
+    assert word not in _hides(f"About {word} today")
+
+
+def test_starting_values_of_the_wrong_kind_keep_the_new_rules(service):
+    _, answers = service
+    _rules(answers, always_mask=["Falcon"])
+    answers["omna_join"] = {**answers["omna_join"]}
+    main(JOIN)
+    company._take_rules(company.load(), {"version": 2, "id": "r2", "locked": {"always_mask": ["Heron"]}, "defaults": [1]})
+    assert company.locked()["always_mask"] == ["Heron"]
+
+
 @pytest.mark.parametrize("said, minutes", [(5, 5), (0, 1), (9_999, 60), ("x", 5), (None, 5), ([], 5)])
 def test_the_service_cannot_stop_the_check_for_rules(said, minutes):
     assert company._minutes(said) == minutes

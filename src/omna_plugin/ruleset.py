@@ -19,6 +19,7 @@ import json
 import os
 import re
 import threading
+import unicodedata
 
 import omna_pii_mask
 
@@ -74,7 +75,7 @@ def _own() -> dict:
         data = json.loads(p.read_text() if p.exists() else text())
     except RecursionError:
         raise ValueError("not a list file") from None
-    if not isinstance(data, dict) or not all(isinstance(data.get(k) or [], list) for k in ("allowlist", "custom_rules")):
+    if not isinstance(data, dict) or not all(isinstance(data.get(k) or [], list) for k in ("allowlist", "custom_rules", "mask_off")):
         raise ValueError("not a list file")
     return data
 
@@ -178,7 +179,9 @@ _joined_lock = threading.Lock()
 
 def _company_words(rules: dict, which: str) -> list[str]:
     # The rule of every list entry: one the engine cannot take would make it refuse all of them.
-    return [w.strip() for w in rules.get(which) or [] if check_value(w) is None and w.isprintable()]
+    # Unseen signs are fine: a no-break space comes along from Word, Persian and Hindi words need joiners.
+    return [w.strip() for w in rules.get(which) or [] if check_value(w) is None
+            and not any(unicodedata.category(c) in ("Cc", "Cs") for c in w)]
 
 
 _checked: dict[str, tuple] = {}     # path -> (time and size of the file, what the engine said)

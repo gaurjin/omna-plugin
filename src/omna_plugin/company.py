@@ -237,7 +237,8 @@ def _take_rules(d: dict, new) -> None:
     d["rules"] = new
     given = d.setdefault("defaults", {})            # {setting: [value before, value given]}
     pol, changed = Policy.load(), False
-    for k, v in (new.get("defaults") or {}).items():
+    start = new.get("defaults")
+    for k, v in (start if isinstance(start, dict) else {}).items():
         if k not in _STARTING or not isinstance(v, bool):
             continue
         mine = pol.own(k)
