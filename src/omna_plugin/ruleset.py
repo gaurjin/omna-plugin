@@ -245,16 +245,17 @@ def _joined_file():
             mine = data.get("allowlist") or []
             if rules.get("own_exceptions") is False:
                 mine = [x for x in mine if str(x) in _BUILT_IN]
-            always = [re.compile(always_rule(w)["pattern"]) for w in _company_words(rules, "always_mask")]
+            words = _company_words(rules, "always_mask")
+            always = [re.compile(always_rule(w)["pattern"]) for w in words]
             # A person's own exception never takes out a word the company always hides.
             # A hand-written pattern could (`Falc.n`), so with such words only exact values stay.
             if always:
                 mine = [x for x in mine if str(x) in _BUILT_IN or (re.escape(_shown(str(x))) == str(x)
                                                                    and not any(rx.search(_shown(str(x))) for rx in always))]
             # In a group = a pattern to the engine, and a pattern never spares a secret (the console promises that).
-            hidden = {w.casefold() for w in _company_words(rules, "always_mask")}      # on both of the company's lists: hidden
+            hidden = {w.casefold() for w in words}      # on both of the company's lists: hidden
             data["allowlist"] = [*mine, *(f"(?:{re.escape(w)})" for w in _company_words(rules, "never_hide") if w.casefold() not in hidden)]
-            data["custom_rules"] = [*(data.get("custom_rules") or []), *map(always_rule, _company_words(rules, "always_mask"))]
+            data["custom_rules"] = [*(data.get("custom_rules") or []), *map(always_rule, words)]
             # The console shows every kind as hidden until it is unticked, so no list = hide them all.
             data["mask_off"] = [str(k) for k in rules.get("mask_off") or [] if str(k) in _KINDS]
         except (OSError, ValueError, TypeError):

@@ -694,8 +694,9 @@ def cmd_tool_calls(a) -> int:
     if a.kind is not None and a.state is None:
         return _oops("Say on or off", f"`omna tool-calls {a.kind} on`", f"`omna tool-calls {a.kind} off`")
     if a.kind is not None:
-        if (no := _company_decides("tool_calls")) is not None:
-            return no
+        from . import company
+        if why := company.set_by("tool_calls"):
+            return _company_refuses(why)
         pol.tool_calls = {**pol.tool_calls, a.kind: a.state == "on"}
         pol.save()
     secrets_on, personal_on = bool(pol.tool_calls.get("secrets")), bool(pol.tool_calls.get("personal", True))
@@ -767,8 +768,7 @@ def cmd_categories(a) -> int:
         if not wanted:
             return _oops("Name at least one category", "For example:  `omna categories off PHONE`")
         if company.rules():
-            return _oops("Nothing changed", f"{company.load().get('company_name')} decides which kinds are hidden. "
-                         "Ask your Omna admin.", "See what it decides:  `omna enroll`", rc=1)
+            return _company_refuses(f"{company.load().get('company_name')} decides which kinds are hidden. Ask your Omna admin.")
         off = sorted(set(off) | set(wanted)) if a.action == "off" else [c for c in off if c not in wanted]
         data["mask_off"] = off
         from . import ruleset as ruleset_file
@@ -988,8 +988,7 @@ def _status_details(a) -> int:
     from . import company
     if company.joined():
         s.topic("Your company")
-        s.rows([("Company", company.load()["company_name"]), ("Team", company.load().get("team") or "(none)")])
-        _company_facts(s)
+        _company_facts(s, company.load())
     elif pol.org or pol.dept:
         s.topic("Your company")
         s.rows([("Company", pol.org or "(none)"), ("Department", pol.dept or "(none)"), ("Device", pol.device_id)])
@@ -1740,7 +1739,7 @@ def cmd_allow(a) -> int:
     from .engine import MaskingSession
 
     if why := ruleset_file.company_refuses(ruleset_file.NEVER_HIDE, a.value):
-        return _oops("Nothing changed", why, "See what it decides:  `omna enroll`", rc=1)
+        return _company_refuses(why)
     try:
         moved = MaskingSession().allow(a.value)
     except ValueError as e:
@@ -1760,7 +1759,7 @@ def cmd_mask_always(a) -> int:
     if len(value) < 2:
         return _oops("The word needs at least 2 characters", "For example:  `omna mask-always \"Acme Corp\"`")
     if why := ruleset_file.company_refuses(ruleset_file.ALWAYS_MASK, value):
-        return _oops("Nothing changed", why, "See what it decides:  `omna enroll`", rc=1)
+        return _company_refuses(why)
     try:
         moved = MaskingSession().mask_always(value, a.label)
     except ValueError as e:
@@ -2311,13 +2310,13 @@ def cmd_hosts(a) -> int:
 def _company_screen(d: dict, title: str) -> Screen:
     s = Screen()
     s.ok(title)
-    s.rows([("Company", d["company_name"]), ("Team", d.get("team") or "(none)")])
-    return _company_facts(s)
+    return _company_facts(s, d)
 
 
-def _company_facts(s: Screen) -> Screen:
+def _company_facts(s: Screen, d: dict) -> Screen:
     from . import company
 
+    s.rows([("Company", d["company_name"]), ("Team", d.get("team") or "(none)")])
     s.topic("What your company sees")
     s.under("This computer's name, its system, its Omna version, your team, which version of the rules it uses "
             "and when it was last seen.",
@@ -2331,12 +2330,8 @@ def _company_facts(s: Screen) -> Screen:
     return s
 
 
-def _company_decides(setting: str) -> int | None:
-    """The refusal when the company locked this setting, else None."""
-    from . import company
-
-    why = company.set_by(setting)
-    return _oops("Nothing changed", why, "See what it decides:  `omna enroll`", rc=1) if why else None
+def _company_refuses(why: str) -> int:
+    return _oops("Nothing changed", why, "See what it decides:  `omna enroll`", rc=1)
 
 
 def cmd_enroll(a) -> int:

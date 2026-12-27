@@ -1914,7 +1914,7 @@ def _public_page(text: str, a: int, b: int, entity) -> bool:
         return False
     # An email, key or Always-mask word inside the link. Engines before 1.21 also find the profile link itself, and that
     # find swallows an email or key in it: so read the link once more behind a plain site name.
-    rules = str(ruleset_file.in_use()) if ruleset_file.in_use().exists() else None
+    rules = str(p) if (p := ruleset_file.in_use()).exists() else None
     return not any(sp["entity"] not in ("PERSONAL_URL", "URL")
                    for link in (text[wa:wb], "https://example.com" + text[wa + m.end("host"):wb])
                    for sp in omna_pii_mask.detect(link, model=False, ruleset=rules))

@@ -34,8 +34,6 @@ from . import config
 
 TIMEOUT = 10.0
 UNREACHABLE = "Your company's Omna service could not be reached. Check the internet and try again."
-
-
 HOUR = 3600
 KEEP_HOURS = 30 * 24        # the service takes counts up to 31 days old
 
@@ -94,7 +92,8 @@ def decides() -> list[str]:
             if said:
                 out.append(name + ": " + ", ".join(said))
         elif isinstance(v, bool):
-            out.append(f"{name}: {('allowed' if v else 'not allowed') if k == 'own_exceptions' else ('on' if v else 'off')}")
+            yes, no = ("allowed", "not allowed") if k == "own_exceptions" else ("on", "off")
+            out.append(f"{name}: {yes if v else no}")
     for k, name in (("always_mask", "Always mask"), ("never_hide", "Never hide")):
         if lock.get(k):
             out.append(f"{name}: " + ", ".join(map(str, lock[k])))

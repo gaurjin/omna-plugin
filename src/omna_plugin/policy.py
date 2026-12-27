@@ -169,7 +169,6 @@ class Policy:
     def _with_company(self) -> "Policy":
         from . import company
         rules = company.locked()
-        self._mine = {}
         for k in ("file_uploads", "restore_browser", "restore_secrets"):
             if isinstance(rules.get(k), bool):
                 self._mine[k] = getattr(self, k)
@@ -181,7 +180,7 @@ class Policy:
 
     def own(self, setting: str):
         """The person's own value, also while the company locks another one."""
-        return self._mine.get(setting, getattr(self, setting)) if self._mine else getattr(self, setting)
+        return self._mine.get(setting, getattr(self, setting))
 
     def set_own(self, setting: str, value) -> None:
         if setting in self._mine:
@@ -219,9 +218,8 @@ class Policy:
             "dept": self.dept,
             "device_id": self.device_id,
         }
-        payload.update({k: self._mine[k] for k in self._mine})
+        payload.update(self._mine)
         payload["restore_chosen"] = payload["restore_browser"]
-        payload["smart_chosen"] = payload["smart"] == "on"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         os.fchmod(fd, 0o600)  # Guarantee 0600 even if tmp file existed at different mode
         with os.fdopen(fd, "w") as f:

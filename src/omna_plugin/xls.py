@@ -60,7 +60,7 @@ class Compound:
             at = self._take(more)
             self.slots.extend(range(at, at + self.sector - 4, 4))
             more, = struct.unpack_from("<I", self.buf, at + self.sector - 4)
-        fat_count, first_dir, first_small = struct.unpack_from("<I", data, 44)[0], *struct.unpack_from("<I8xI", data, 48)
+        fat_count, first_dir, first_small = struct.unpack_from("<2I8xI", data, 44)
         if fat_count > len(self.slots):
             raise ValueError("the sector table is cut off")
         self.fat_places = [self._take(struct.unpack_from("<I", self.buf, slot)[0]) for slot in self.slots[:fat_count]]
@@ -113,9 +113,9 @@ class Compound:
     def _places(self, e: _Entry) -> tuple[list[int], int]:
         """Where each piece of a stream sits in the file, and how long a piece is."""
         small = e.size < _SMALL
+        table, used = (self.small_fat, self.small_used) if small else (self.fat, self.used)
         if e.at not in self.chains:
-            self.chains[e.at] = (self._chain(e.start, self.small_fat, self.small_used) if small
-                                 else self._chain(e.start, self.fat, self.used)) if e.size else []
+            self.chains[e.at] = self._chain(e.start, table, used) if e.size else []
         chain = self.chains[e.at]
         if small:
             return [self._small_at(n) for n in chain], 64
@@ -743,8 +743,6 @@ def mask_bin(raw: bytes, mask: Mask) -> bytes:
 
 # --- what is still in the file and was not read -------------------------------------
 _RUN_RE = re.compile(rb"(?:[\x20-\x7e\xa0-\xff]\x00){6,}|[\x20-\x7e\xa0-\xff]{6,}")
-
-
 _GAP = b"\0\0\0"                         # keeps the text of two records apart
 _TYPED_RE = re.compile(rb"(\x17.[\0\1])|\x1f(.{8})", re.S)   # in a formula: the start of a text, or a number
 _WIDE_RUN_RE = re.compile(rb"(?:[\x20-\x7e\xa0-\xff]\0){6,}")
