@@ -208,6 +208,13 @@ def test_b32_metadata_rdf_is_a_text_part_not_an_embedded_file(pipe):
     assert "office-embedded" not in st.not_masked.split(",")
 
 
+@pytest.mark.parametrize("inside, named", [(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(600), True), (docx(), False)])
+def test_an_embedded_office_file_nobody_could_open_is_named(pipe, inside, named):
+    data = zip_of({**parts(docx()), "word/embeddings/list.docx": inside})        # a locked one is not a zip
+    out, st = pipe.mask_file(data, "")
+    assert ("office-embedded" in st.not_masked.split(",")) is named
+
+
 def test_b32_a_real_embedded_file_is_still_named(pipe):
     out, st = pipe.mask_file(odt({"Object 1/payload.bin": b"\x00\x01\x02binary"}), "")
     assert "office-embedded" in st.not_masked.split(",")

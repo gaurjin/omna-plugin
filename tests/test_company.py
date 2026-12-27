@@ -128,6 +128,20 @@ def _hides(text):
     return MaskingSession().mask_text(text).masked
 
 
+@pytest.mark.parametrize("locked, flag", [(True, "no_restore_secrets"), (False, "restore_secrets")])
+def test_start_says_the_company_decides_about_secrets_in_replies(service, capsys, locked, flag):
+    from argparse import Namespace
+
+    from omna_plugin import cli
+    _, answers = service
+    _rules(answers, restore_secrets=locked)
+    main(JOIN)
+    capsys.readouterr()
+    assert cli._no_restore_secrets_wanted(Namespace(**{flag: True})) is (not locked)
+    out = capsys.readouterr().out
+    assert "Acme decides this setting" in out and "Saved" not in out
+
+
 def test_locked_settings_win_and_the_persons_own_come_back_after_leaving(service, capsys):
     from omna_plugin.policy import Policy, live_policy
     _, answers = service

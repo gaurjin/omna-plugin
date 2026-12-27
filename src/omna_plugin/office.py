@@ -241,8 +241,8 @@ def not_read(data: bytes, detect: Callable[[str], list]) -> list[str]:
                     continue
                 records = name.startswith("xl/") and name.endswith(".bin") and not _OTHER_BIN_RE.search(name)
                 if not records and not name.endswith(_TEXT_PART_EXT):
-                    if "/embeddings/" in name and name.endswith((".xlsx", ".docx")):
-                        continue                    # masked as a file of its own (mask_office)
+                    if "/embeddings/" in name and name.endswith((".xlsx", ".docx")) and z.open(info).read(2) == b"PK":
+                        continue                    # masked as a file of its own (mask_office); a locked one is not a zip
                     if "office-embedded" not in out and name != "mimetype":
                         out.append("office-embedded")
                     continue

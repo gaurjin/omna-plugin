@@ -427,10 +427,13 @@ def _no_restore_secrets_wanted(a) -> bool:
         want = False
     elif getattr(a, "restore_secrets", False):
         want = True
+    from . import company
+    if want != pol.restore_secrets and (why := company.set_by("restore_secrets")):
+        _say("note", "Nothing changed", why)
+        return not pol.restore_secrets
     if want != pol.restore_secrets:
         pol.restore_secrets = want
         pol.save()
-        want = Policy.load().restore_secrets      # a company may decide it
         _say("ok", *(("Saved: secrets are put back in the answers you read",) if want else
                      ("Saved: secrets stay hidden for good", "Also after a restart.  Undo:  `omna start --restore-secrets`")))
     return not want
