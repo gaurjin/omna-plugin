@@ -11,6 +11,7 @@ refuses our certificate (pinned) is receipted as ``tls-refused`` and never forwa
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import logging
 import shutil
@@ -1019,9 +1020,38 @@ def _ws_chat(flow: http.HTTPFlow) -> bool:
     return sites.fields_only(host) or not sites.recorded(sites.site_of(host))
 
 
+@functools.cache             # once: it changes the library's own classes
+def _whole_websocket_messages() -> None:
+    """Open item 74: every WebSocket message goes on in one piece. mitmproxy
+    already waits for the whole message, then cut it up again: its first piece
+    came out empty when compressed (Apple's browser engine hangs up on that:
+    ChatGPT's "Connection interrupted"), and a cut inside a letter lost it."""
+    try:
+        from mitmproxy.proxy.layers.websocket import Fragmentizer
+        from wsproto.extensions import PerMessageDeflate
+
+        def in_one_piece(self, content: bytes):
+            yield self.msg(content, True)
+
+        def complete(self, proto, fin):
+            # A ping between two pieces: the message around it is still compressed.
+            if self._inbound_compressed and not self._inbound_is_compressible:
+                return None
+            return finish(self, proto, fin)
+
+        finish = PerMessageDeflate.frame_inbound_complete
+        if not (hasattr(Fragmentizer, "msg") and {"_inbound_compressed", "_inbound_is_compressible"} <= vars(PerMessageDeflate()).keys()):
+            raise AttributeError("not the parts this was written for")
+        Fragmentizer.__call__ = in_one_piece
+        PerMessageDeflate.frame_inbound_complete = complete
+    except Exception as e:  # noqa: BLE001 — another version of the library: it works as it did
+        log.warning("omna: WebSocket messages are sent on as the library cuts them (%s: %s)", type(e).__name__, e)
+
+
 def build_master(policy: Policy, addon: OmnaAddon, *, port: int, ca_dir: Path,
                  upstream_ca: str | None = None) -> DumpMaster:
     ensure_ca(ca_dir)
+    _whole_websocket_messages()
     opts = Options(listen_host="127.0.0.1", mode=[f"regular@{port}"], confdir=str(ca_dir),
                    allow_hosts=policy.allow_hosts(), websocket=True, http2=True)
     if upstream_ca:
