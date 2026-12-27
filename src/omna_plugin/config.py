@@ -6,6 +6,7 @@ Everything lives under one directory (default ``~/.omna``; override with the
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import sys
@@ -102,6 +103,21 @@ def secret_counters_path() -> Path:
     (``{"GITHUB_TOKEN": 3}``) — numbers only. Its own file so ``omna forget``
     never resets it: a number must not come to mean a second secret."""
     return home() / "secret_counters.json"
+
+
+@contextlib.contextmanager
+def file_lock(name: str):
+    """One program at a time (the O menu, an `omna` command and the running Omna are
+    three). Never take the same lock twice inside each other."""
+    import fcntl
+
+    ensure_home()
+    fd = os.open(home() / name, os.O_WRONLY | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 def ruleset_path() -> Path:

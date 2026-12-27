@@ -142,14 +142,14 @@ def test_50_menu_bar_has_never_hide_and_always_mask_screens():
 
 
 def test_50_always_mask_add_and_remove_like_never_hide():
-    assert menupanel.add_always_mask("Zephyr Labs") is None
+    assert menupanel.add_always_mask("Zephyr Labs") == (None, None)
     st = menupanel.state(running=True, login=lambda: False)
     assert st["always_mask"] == ["Zephyr Labs"] and st["never_hide"] == []
     assert "Zephyr" not in MaskingSession().mask_text("meet Zephyr Labs today").masked
-    assert menupanel.add_always_mask("x") and menupanel.add_always_mask("a\nb") and menupanel.add_always_mask("y" * 201)
+    assert all(menupanel.add_always_mask(bad)[0] for bad in ("x", "a\nb", "y" * 201))
     menupanel.remove_always_mask("Zephyr Labs")
     assert menupanel.state(running=True, login=lambda: False)["always_mask"] == []
-    assert menupanel.add_never_hide("Acme Corp") is None
+    assert menupanel.add_never_hide("Acme Corp") == (None, None)
     assert menupanel.state(running=True, login=lambda: False)["never_hide"] == ["Acme Corp"]
     menupanel.remove_never_hide("Acme Corp")
     assert menupanel.state(running=True, login=lambda: False)["never_hide"] == []

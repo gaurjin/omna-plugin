@@ -440,12 +440,13 @@ def create_app(
         if not isinstance(body, dict):
             return JSONResponse({"ok": False, "error": "Omna could not read this change."})
         from . import ruleset as ruleset_file
-        err = await run_in_threadpool(ruleset_file.change, body.get("list"), body.get("op"), body.get("value"))
+        err, moved = await run_in_threadpool(ruleset_file.change_and_tell, body.get("list"), body.get("op"), body.get("value"))
         if err:
             return JSONResponse({"ok": False, "error": err})
         with session._lock:
             session._cache.clear()           # the next message uses the new list
-        return JSONResponse({"ok": True, **_lists_reply()})
+        # "moved": the sentence to show when the word came off the other list (item 72).
+        return JSONResponse({"ok": True, "moved": moved, **_lists_reply()})
 
     async def detect_l3(request: Request) -> Response:
         """Smart masking for Omna for Chrome (ext_l3.py): the model's finds in a

@@ -119,16 +119,28 @@ def test_word_and_excel_files_follow_the_same_list(tmp_path, monkeypatch):
         assert not inside(p.mask_file(make(), mime)[0])                    # hidden again
 
 
-def test_every_row_holding_the_value_goes_and_an_old_entry_survives_a_failed_click(session):
-    session.mask_always("Falcon")                                 # on Always mask...
-    assert ruleset.change(ruleset.NEVER_HIDE, "add", "Falcon") is None   # ...and already on Never hide
+def _falcon_row(session) -> str:
     session.mask_text("project Falcon ships")
     mappings.invalidate_cache()
-    label = next((r["label"] for r in session.registry_rows() if r["value"] == "Falcon"), None)
-    if label:                                                     # still hidden: the click must fail and keep the old entry
-        ok, msg = mappings.never_hide(session, label)
-        assert not ok and "nothing changed" in msg
-        assert "Falcon" in ruleset.lists()[ruleset.NEVER_HIDE]
+    return next(r["label"] for r in session.registry_rows() if r["value"] == "Falcon")
+
+
+def test_a_word_on_always_mask_moves_to_never_hide_and_the_page_says_so(session):
+    session.mask_always("Falcon", "PROJECT")
+    ok, msg = mappings.never_hide(session, _falcon_row(session))
+    assert ok and msg.startswith('Moved "Falcon" from Always mask to Never hide. ')
+    assert ruleset.lists() == {"never_hide": ["Falcon"], "always_mask": []}
+    assert "Falcon" in session.mask_text("project Falcon ships again").masked
+
+
+def test_a_failed_click_puts_the_word_back_on_always_mask(session):
+    session.mask_always("Falcon", "PROJECT")
+    label = _falcon_row(session)
+    session.mask_always("see Falcon")                             # still hides it in "Please see Falcon today."
+    before = config.ruleset_path().read_text()
+    ok, msg = mappings.never_hide(session, label)
+    assert not ok and "nothing changed" in msg
+    assert config.ruleset_path().read_text() == before
 
 
 def test_a_two_line_value_gets_a_plain_answer(session):

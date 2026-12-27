@@ -801,45 +801,23 @@ class MaskingSession:
         p = ruleset_file.in_use()
         return str(p) if p.exists() else None
 
-    def allow(self, value: str) -> None:
-        """Never mask this exact value again (false-positive allowlist). A rules
-        file that cannot be read is left alone (ValueError), never replaced —
-        it holds the person's other lists (it used to be wiped here)."""
-        p = config.ruleset_path()
-        data: dict = {"allowlist": list(DEFAULT_ALLOWLIST), "custom_rules": []}
-        if p.exists():
-            data = json.loads(p.read_text())          # ValueError: the caller says so
-            if not isinstance(data, dict) or not isinstance(data.get("allowlist") or [], list):
-                raise ValueError("not a list file")
-        data["allowlist"] = data.get("allowlist") or []
-        pat = re.escape(value)
-        if pat not in data["allowlist"]:
-            data["allowlist"].append(pat)
-        ruleset_file.write(data)
-        with self._lock:
-            self._cache.clear()
+    def allow(self, value: str) -> str | None:
+        """Never mask this exact value again (false-positive allowlist). Returns the
+        sentence that says it moved from Always mask. A rules file that cannot be
+        read is left alone (ValueError), never replaced."""
+        return self._add(ruleset_file.NEVER_HIDE, value)
 
-    def mask_always(self, value: str, label: str = "CLIENT") -> None:
+    def mask_always(self, value: str, label: str = "CLIENT") -> str | None:
         """Always mask this exact value, any capitalisation, as ``[LABEL_n]`` (#32).
-        Whole words only: "Ann" must never mask the middle of "Joanna". A rules
-        file that cannot be read is left alone (ValueError), never replaced —
-        it holds the person's other lists."""
-        p = config.ruleset_path()
-        data: dict = {"allowlist": list(DEFAULT_ALLOWLIST), "custom_rules": []}
-        if p.exists():
-            data = json.loads(p.read_text())          # ValueError: the caller says so
-            if not isinstance(data, dict):
-                raise ValueError("not a JSON object")
-        rules = data.get("custom_rules") or []
-        if not isinstance(rules, list):
-            raise ValueError("custom_rules is not a list")
-        data["custom_rules"] = rules
-        rule = ruleset_file.always_rule(value, label)
-        if rule not in rules:
-            rules.append(rule)
-        ruleset_file.write(data)
+        Whole words only: "Ann" must never mask the middle of "Joanna". The rest
+        is as in ``allow``."""
+        return self._add(ruleset_file.ALWAYS_MASK, value, label)
+
+    def _add(self, which: str, value: str, label: str = "CLIENT") -> str | None:
+        moved = ruleset_file.add(which, value, label)
         with self._lock:
             self._cache.clear()
+        return moved
 
     # ------------------------------------------------------------------ masking
     @staticmethod

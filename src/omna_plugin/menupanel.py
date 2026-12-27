@@ -83,7 +83,7 @@ def warnings(health: dict | None) -> list[str]:
 
 def state(running: bool, now: float | None = None, login=_login_on, health: dict | None = None) -> dict:
     """Everything the panel shows. ``running``: did the service answer? ``health``: its answer."""
-    from . import company
+    from . import company, ruleset
     from .policy import Policy
 
     now = time.time() if now is None else now
@@ -120,6 +120,7 @@ def state(running: bool, now: float | None = None, login=_login_on, health: dict
         },
         # The two lists (owner item 50, 2026-12-09): "Never hide" and "Always mask".
         **_lists(),
+        "notes": ruleset.notes(),       # after the lists: reading them is what takes a word off
         "status": list(status),
         "warnings": warn,
         # A company's computer (open item 17): who decides, and which switches are locked.
@@ -182,11 +183,11 @@ def set_login(on: bool) -> None:
         app_bundle.disable_login_item()
 
 
-def add_never_hide(value: str) -> str | None:
-    """A word Omna never hides (the allowlist, `omna allow`). Returns an error
-    sentence, or None. The same rule as Omna for Chrome (ruleset.change)."""
+def add_never_hide(value: str) -> tuple[str | None, str | None]:
+    """A word Omna never hides (the allowlist, `omna allow`). Returns (what went wrong,
+    where the word moved from). The same rule as Omna for Chrome (ruleset.change)."""
     from . import ruleset
-    return ruleset.change(ruleset.NEVER_HIDE, "add", value or "")
+    return ruleset.change_and_tell(ruleset.NEVER_HIDE, "add", value or "")
 
 
 def remove_never_hide(value: str) -> None:
@@ -194,10 +195,10 @@ def remove_never_hide(value: str) -> None:
     ruleset.change(ruleset.NEVER_HIDE, "remove", value or "")
 
 
-def add_always_mask(value: str) -> str | None:
+def add_always_mask(value: str) -> tuple[str | None, str | None]:
     """A word Omna always hides (custom rules, `omna mask-always`)."""
     from . import ruleset
-    return ruleset.change(ruleset.ALWAYS_MASK, "add", value or "")
+    return ruleset.change_and_tell(ruleset.ALWAYS_MASK, "add", value or "")
 
 
 def remove_always_mask(value: str) -> None:

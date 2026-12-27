@@ -453,10 +453,11 @@ def _open_report(port: int = config.DEFAULT_PORT) -> None:
 def menu_view(h: dict | None, today: tuple[int, int] | None = None, route=None,
               claude_code_on: bool = True) -> dict:
     """What the menu says, in plain words. {"on", "paused_min", "panel", "count"}."""
-    from . import updatecheck
+    from . import ruleset, updatecheck
 
     new = updatecheck.available()            # open item 55
     update = [(f"Update available: Omna {new}", "text")] if new else []
+    update += [(said, "text") for said in ruleset.notes()]
     if not h or pause.masking_off():
         left = pause.minutes_left()
         if left is not None:

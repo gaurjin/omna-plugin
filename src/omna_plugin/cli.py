@@ -974,6 +974,7 @@ def _status_details(a) -> int:
               if r["mask_off"] else []),
             ("Rules fingerprint", (r["fingerprint"] or "none (built-in rules only)")
              + ("  (written on every record)" if r["fingerprint"] else ""))])
+    _status_lists(s)
     for pat in r["ignored_allowlist"]:
         s.note(f"IGNORED: your Never hide entry {pat!r}",
                f"It matches everything, so it would switch masking off. Take it out of {_tilde(config.ruleset_path())}")
@@ -1349,6 +1350,16 @@ def _status_new(s: Screen) -> None:
         s.note(f"Update available: Omna {new}", f"To update:  `{updatecheck.update_line()}`")
 
 
+def _status_lists(s: Screen) -> None:
+    """A word that was on both lists came off Never hide (item 72): said once."""
+    from . import ruleset
+
+    ruleset.in_use()
+    for said in ruleset.notes():
+        s.note(said)
+    ruleset.told()
+
+
 def _status_old_copy(s: Screen, h: dict) -> None:
     """Bug 3 (1.20): after an update, say so while the old version is still masking."""
     from .proxy import __version__
@@ -1361,6 +1372,7 @@ def _status_old_copy(s: Screen, h: dict) -> None:
 
 def _status_footer(s: Screen) -> None:
     _status_new(s)
+    _status_lists(s)
     s.say("More detail:  `omna status --details`")
 
 
@@ -1743,18 +1755,19 @@ def cmd_allow(a) -> int:
     from . import ruleset as ruleset_file
     from .engine import MaskingSession
 
-    if why := ruleset_file.never_hide_locked():
+    if why := ruleset_file.company_refuses(ruleset_file.NEVER_HIDE, a.value):
         return _oops("Nothing changed", why, "See what it decides:  `omna enroll`", rc=1)
     try:
-        MaskingSession().allow(a.value)
+        moved = MaskingSession().allow(a.value)
     except ValueError as e:
         return _ruleset_broken(e)
-    return _say("ok", f'"{a.value}" is on your Never hide list', "Omna leaves it visible, starting with your next message.", "",
+    return _say("ok", moved or f'"{a.value}" is on your Never hide list', "Omna leaves it visible, starting with your next message.", "",
                 "Your list is in the O menu, under Settings." if sys.platform == "darwin" else "See your list:  `omna status --details`",
                 "Is it a key or a password? Then the AI will see it too. All other secrets stay hidden.")
 
 
 def cmd_mask_always(a) -> int:
+    from . import ruleset as ruleset_file
     from .engine import MaskingSession
 
     if not re.fullmatch(r"[A-Z][A-Z_]*", a.label):
@@ -1762,11 +1775,13 @@ def cmd_mask_always(a) -> int:
     value = a.value.strip()
     if len(value) < 2:
         return _oops("The word needs at least 2 characters", "For example:  `omna mask-always \"Acme Corp\"`")
+    if why := ruleset_file.company_refuses(ruleset_file.ALWAYS_MASK, value):
+        return _oops("Nothing changed", why, "See what it decides:  `omna enroll`", rc=1)
     try:
-        MaskingSession().mask_always(value, a.label)
+        moved = MaskingSession().mask_always(value, a.label)
     except ValueError as e:
         return _ruleset_broken(e)
-    return _say("ok", f'"{value}" is on your Always mask list',
+    return _say("ok", moved or f'"{value}" is on your Always mask list',
                 f"Omna hides it every time, in every app, starting with your next message. The AI sees [{a.label}_" + "1] instead.", "",
                 "Your list is in the O menu, under Settings." if sys.platform == "darwin" else "See your list:  `omna status --details`")
 

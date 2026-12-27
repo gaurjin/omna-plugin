@@ -30,7 +30,7 @@ from PIL import Image
 from PyObjCTools import AppHelper
 from WebKit import WKUserContentController, WKWebView, WKWebViewConfiguration
 
-from . import config, menubar, menupanel
+from . import config, menubar, menupanel, ruleset
 
 TICK_SECONDS = 10
 OPEN_REFRESH_SECONDS = 1.0
@@ -156,6 +156,7 @@ class Controller(NSObject, protocols=_PROTOCOLS):
         if self.open_timer is not None:
             self.open_timer.invalidate()
             self.open_timer = None
+            ruleset.told()              # what Omna changed in the lists by itself is said once
 
     def openTick_(self, _timer):
         self.push()
@@ -211,8 +212,8 @@ class Controller(NSObject, protocols=_PROTOCOLS):
         elif action in ("never_add", "always_add"):
             # The two lists (owner item 50): "Never hide" and "Always mask".
             add = menupanel.add_never_hide if action == "never_add" else menupanel.add_always_mask
-            err = add(str(arg or ""))
-            self._js(f"listError({json.dumps(action.split('_')[0])}, {json.dumps(err or '')})")
+            err, moved = add(str(arg or ""))
+            self._js(f"listSaid({json.dumps(action.split('_')[0])}, {json.dumps(err or '')}, {json.dumps(moved or '')})")
             self.push()
         elif action in ("never_remove", "always_remove"):
             (menupanel.remove_never_hide if action == "never_remove" else menupanel.remove_always_mask)(str(arg or ""))
