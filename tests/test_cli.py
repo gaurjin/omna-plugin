@@ -1143,6 +1143,22 @@ def test_phone_off_then_on_again_masks_phones_and_keeps_secrets_masked(home):
     assert secret not in out
 
 
+@pytest.mark.parametrize("broken", ['{"allowlist": ["Acme"],}', "[" * 100_000])
+def test_a_list_file_that_cannot_be_read_is_never_replaced(home, capsys, broken):
+    """`omna categories off PHONE` leaves a list file it cannot read alone."""
+    from omna_plugin import config
+    from omna_plugin.engine import MaskingSession
+
+    config.ruleset_path().parent.mkdir(parents=True, exist_ok=True)
+    config.ruleset_path().write_text(broken)
+    assert main(["categories", "off", "PHONE"]) == 1
+    assert "nothing changed" in capsys.readouterr().err
+    assert config.ruleset_path().read_text() == broken
+    assert main(["categories"]) == 0
+    phone = "(415) 555-" + "0137"
+    assert phone not in MaskingSession().mask_text(f"Call me at {phone}").masked
+
+
 def test_secrets_can_never_be_switched_off(home, capsys):
     from omna_plugin import config
 

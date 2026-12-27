@@ -122,7 +122,12 @@ def rules() -> dict:
 def locked() -> dict:
     """The settings nobody on this computer can change."""
     x = rules().get("locked")
-    return x if isinstance(x, dict) else {}
+    if not isinstance(x, dict):
+        return {}
+    # One rule of the wrong kind must not take the others out: a lone word is a list of one.
+    lists = {k: x[k] if isinstance(x[k], list) else [x[k]] if isinstance(x[k], str) else []
+             for k in ("always_mask", "never_hide", "mask_off") if k in x}
+    return {**x, **lists}
 
 
 def set_by(setting: str) -> str | None:

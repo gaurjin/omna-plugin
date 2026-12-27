@@ -62,7 +62,7 @@ def _stamp() -> tuple[int, int] | None:
 
 def always_rule(value: str, label: str = "CLIENT") -> dict:
     """The engine's rule for one Always-mask word: whole words only, any capitals."""
-    edge = lambda c: r"\b" if c.isalnum() or c == "_" else ""   # noqa: E731
+    edge = lambda c: r"\b" if c.isalpha() or c.isdecimal() or c == "_" else ""   # noqa: E731 - not "m²": the engine sees a sign there
     return {"label": label, "pattern": "(?i)" + edge(value[0]) + re.escape(value) + edge(value[-1])}
 
 
@@ -70,7 +70,10 @@ def _own() -> dict:
     """The person's own file. ValueError when it cannot be used: it is then left alone, never
     replaced, because it holds the person's lists."""
     p = config.ruleset_path()
-    data = json.loads(p.read_text() if p.exists() else text())
+    try:
+        data = json.loads(p.read_text() if p.exists() else text())
+    except RecursionError:
+        raise ValueError("not a list file") from None
     if not isinstance(data, dict) or not all(isinstance(data.get(k) or [], list) for k in ("allowlist", "custom_rules")):
         raise ValueError("not a list file")
     return data
@@ -193,7 +196,7 @@ def problem(p) -> str:
                     said = "cannot be read"
                 elif check := getattr(omna_pii_mask, "ruleset_check", None):
                     check(str(p))
-            except ValueError as e:
+            except (ValueError, RecursionError) as e:
                 said = str(e) if "invalid ruleset" in str(e) else "cannot be read"
             _checked[str(p)] = (stamp, said)
         return _checked[str(p)][1]

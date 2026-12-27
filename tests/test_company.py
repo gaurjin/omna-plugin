@@ -566,6 +566,24 @@ def test_one_bad_company_word_never_switches_masking_off(service, bad):
     assert ruleset.summary()["error"] == "cannot be read"
 
 
+@pytest.mark.parametrize("odd", [{"never_hide": 7}, {"mask_off": 7}, {"mask_off": "PHONE"}, {"never_hide": {"a": 1}}])
+def test_one_rule_of_the_wrong_kind_keeps_the_company_words_hidden(service, odd):
+    _, answers = service
+    _rules(answers, always_mask=["Falcon"], **odd)
+    main(JOIN)
+    assert "Falcon" not in _hides("Falcon starts Monday")
+
+
+def test_a_company_word_that_is_not_in_a_list_or_ends_in_a_sign_is_hidden(service):
+    _, answers = service
+    _rules(answers, always_mask="Falcon")
+    main(JOIN)
+    assert "Falcon" not in _hides("Falcon starts Monday")
+    from omna_plugin import ruleset
+    ruleset.change("always_mask", "add", "Zed m\u00b2")
+    assert "Zed" not in _hides("Rent for Zed m\u00b2 is due")
+
+
 @pytest.mark.parametrize("said, minutes", [(5, 5), (0, 1), (9_999, 60), ("x", 5), (None, 5), ([], 5)])
 def test_the_service_cannot_stop_the_check_for_rules(said, minutes):
     assert company._minutes(said) == minutes

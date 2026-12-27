@@ -740,23 +740,17 @@ ALIASES = {"NAME": "PERSON", "NAMES": "PERSON", "PEOPLE": "PERSON", "EMAILS": "E
            "WORK": "EMPLOYMENT", "DOB": "BIRTH", "IP": "DIGITAL"}
 
 
-def _ruleset_data() -> dict:
-    p = config.ruleset_path()
-    if p.exists():
-        try:
-            return json.loads(p.read_text())
-        except ValueError:
-            pass
-    from .engine import DEFAULT_ALLOWLIST
-
-    return {"allowlist": list(DEFAULT_ALLOWLIST), "custom_rules": []}
-
-
 def cmd_categories(a) -> int:
     """`omna categories` — list; `omna categories off PHONE …` / `on PHONE …`."""
     from . import company
+    from . import ruleset as ruleset_file
 
-    data = _ruleset_data()
+    try:
+        data = ruleset_file._own()
+    except ValueError as e:
+        if a.action:
+            return _ruleset_broken(e)
+        data = {}
     off = [c for c in (company.locked() if company.rules() else data).get("mask_off") or [] if c in CATEGORIES]
     if a.action:
         wanted = []
@@ -773,10 +767,8 @@ def cmd_categories(a) -> int:
         if company.rules():
             return _company_refuses(f"{company.load().get('company_name')} decides which kinds are hidden. Ask your Omna admin.")
         off = sorted(set(off) | set(wanted)) if a.action == "off" else [c for c in off if c not in wanted]
-        data["mask_off"] = off
-        from . import ruleset as ruleset_file
-
-        ruleset_file.write(data)
+        with config.file_lock("ruleset.lock"):
+            ruleset_file.write({**ruleset_file._own(), "mask_off": off})
         _restart_daemon(a)
     s = Screen()
     s.topic("What Omna hides")
