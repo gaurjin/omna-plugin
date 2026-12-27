@@ -55,6 +55,10 @@ class MaskStats:
     # message this request belongs to: (turns.Ids, its receipt line).
     again: list[dict] = field(default_factory=list)
     turn: tuple | None = None
+    # Open item 63, Gemini's channel: False = its own opening or closing call,
+    # no typed message in it (no record); and the message two requests carry.
+    typed: bool = True
+    msg: str = ""
     # Decision 19 (owner 2026-12-07): files and pictures in this request that
     # Omna checked and masked ("Uploads protected"), and those it could not
     # read at all ("Sent as-is").
@@ -349,12 +353,13 @@ class Pipeline:
             return masked
         return visit
 
-    def _channel_json(self, total: MaskStats, style: str):
+    def _channel_json(self, total: MaskStats, style: str, typed: list[bool]):
         """Gemini's newer address (``/v1/executeGraphqlStream``, recorded live
         2026-12-25): the channel's values are JSON. The typed message is
         ``query.text`` — once plainly, once inside ``variablesJson`` (JSON
         written as a string). Only it is masked; Google's own fields, its
-        anti-abuse token included, are written back exactly as they came."""
+        anti-abuse token included, are written back exactly as they came.
+        ``typed`` gets a True for a message."""
         def walk(node) -> bool:
             changed = False
             for k, v in (node.items() if isinstance(node, dict) else enumerate(node)):
@@ -363,13 +368,16 @@ class Pipeline:
                     # Gemini sends one message in two requests with the same
                     # "clientTurnId": the second is hidden again, counted once (the flowchart).
                     turn = node.get("clientTurnId") if isinstance(node, dict) else None
-                    if isinstance(turn, str) and turn and st.finds:
-                        if turn in self._turns_counted:
-                            st.sent, st.again = [], st.finds
-                        self._turns_counted[turn] = None
-                        while len(self._turns_counted) > 200:
-                            self._turns_counted.pop(next(iter(self._turns_counted)))
+                    if isinstance(turn, str) and turn:
+                        total.msg = turns._hash(turn)
+                        if st.finds:
+                            if turn in self._turns_counted:
+                                st.sent, st.again = [], st.finds
+                            self._turns_counted[turn] = None
+                            while len(self._turns_counted) > 200:
+                                self._turns_counted.pop(next(iter(self._turns_counted)))
                     _merge(total, st)
+                    typed.append(bool(v["text"].strip()))
                     if masked != v["text"]:
                         v["text"], changed = masked, True
                 elif isinstance(v, str) and str(k).endswith("Json") and v[:1] == "{":
@@ -385,6 +393,8 @@ class Pipeline:
 
         def rewrite(raw: bytes) -> bytes:
             obj = json.loads(raw)
+            # Opening and closing the channel is a "sessionRequest"; anything else counts.
+            typed.append(not (isinstance(obj, dict) and "sessionRequest" in obj))
             if not isinstance(obj, (dict, list)) or not walk(obj):
                 return raw
             return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -397,13 +407,20 @@ class Pipeline:
         forwarded, when a value in it cannot be read."""
         total = MaskStats()
         visit = self._proto_visit(total, style)
+        typed: list[bool] = []           # per value read: is a typed message in it
+
+        def packed_value(packed: bytes) -> bytes | None:
+            typed.append(webchannel.holds_message(packed))
+            return protobuf.rewrite(packed, visit)
+
         try:
-            out = webchannel.rewrite_form(body, lambda packed: protobuf.rewrite(packed, visit),
-                                          self._channel_json(total, style))
+            out = webchannel.rewrite_form(body, packed_value, self._channel_json(total, style, typed))
         except (TypeError, ValueError, UnicodeEncodeError, UnicodeDecodeError, RecursionError):
             return MaskedBody(None, MaskStats(), refused="mask-failed")
         if out is None:
             return MaskedBody(None, MaskStats(), refused="unparseable")
+        # "count=0": the channel is opened with nothing on it yet.
+        total.typed = any(typed) or bool(total.finds) or not (typed or body.startswith(b"count=0"))
         return MaskedBody(out, total)
 
     def mask_batch(self, body: bytes, style: str = TOKENS) -> MaskedBody | None:
@@ -951,7 +968,7 @@ class Pipeline:
         # Decision 15 (owner 2026-12-07): records ONLY for the chat messages and
         # files Omna checked — nothing for background traffic. A refused app
         # (tls-refused) is still written: it says why an app does not work.
-        if not checked and note != "tls-refused":
+        if (not checked or not stats.typed) and note != "tls-refused":
             return
         # Keep Local Reports off suppresses ordinary usage receipts, but never a
         # refusal: that's "this app isn't working, here's why" diagnostic
@@ -987,6 +1004,8 @@ class Pipeline:
             rec["validated"] = 0
         if stats.turn and stats.turn[1]:
             rec["msg"] = stats.turn[1]               # the message this was sent for: one line on the Receipts page
+        elif stats.msg:
+            rec["msg"] = stats.msg
         if stats.again:
             rec["again"] = receipts.totals_of(stats.again)["masked"]     # duplicates hidden again: never in "sent"
         if stats.files or stats.files_unread:

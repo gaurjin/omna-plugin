@@ -32,12 +32,33 @@ import re
 from typing import Callable
 from urllib.parse import quote, unquote_to_bytes
 
+from . import protobuf
+
 Rewrite = Callable[[bytes], "bytes | None"]
 
 # Recorded: ``req<N>___data__``. Any other ``req<N>_…`` pair is read the same
 # way — and refused when it cannot be — so a renamed value is never sent unread.
 _DATA_KEY = re.compile(rb"^req\d+_")
 _MAX_LENGTH_DIGITS = 9
+
+
+# Fields of a packed value: the channel's opening (1; a message typed before it
+# opened is inside it, at this path) and its closing (4).
+_CHANNEL_CALLS = {1, 4}
+_OPENING_MESSAGE = (1, 8, 5, 1, 1, 1)
+
+
+def holds_message(packed: bytes) -> bool:
+    """Is a typed message in this value, or is it the channel's own opening or
+    closing call? For the count only, never for the masking: in any doubt,
+    and on any error, it is a message (open item 63)."""
+    try:
+        fields = {protobuf._varint(packed, start)[0] >> 3 for start, *_ in protobuf._fields(packed) or ()}
+        typed: list[str] = []
+        protobuf.rewrite_path(packed, _OPENING_MESSAGE, lambda text: typed.append(text) or text)
+        return not fields or not fields <= _CHANNEL_CALLS or any(t.strip() for t in typed)
+    except Exception:  # noqa: BLE001 — a count must never stop the masking
+        return True
 
 
 def _b64decode(text: bytes) -> bytes | None:
