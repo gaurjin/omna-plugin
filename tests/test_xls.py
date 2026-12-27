@@ -417,3 +417,125 @@ def test_a_secret_beside_a_damaged_part_is_hidden_or_refused(pipe, ext, read):
         assert stats.secrets == 1 and stats.not_masked == "office-unchecked"
         with zipfile.ZipFile(io.BytesIO(masked)) as z:
             assert key.encode() not in z.read("docProps/core.xml")
+
+
+# --------------------------------------------------------- what the record says about places that are not masked
+def with_pivot_copy(data: bytes, stream: bytes) -> bytes:
+    """``data`` with the folder Excel keeps a pivot table's copy of the data in, holding one stream."""
+    from omna_plugin import xls
+    c = xls.Compound(data)
+    free = [e for e in c.entries if e.type == 0 or e.name.startswith("\x01")][:2]     # an empty one, SheetJS's own mark
+    folder, copy = (c.entries.index(e) for e in free)
+    none = 0xFFFFFFFF
+    workbook = c.children(c.root)["workbook"]
+    struct.pack_into("<I", c.buf, c.root.at + 76, c.entries.index(workbook))
+    struct.pack_into("<2I", c.buf, workbook.at + 68, none, folder)
+    for e, name, kind, child in ((free[0], "_SX_DB_CUR", 1, copy), (free[1], "0001", 2, none)):
+        text = name.encode("utf-16-le")
+        c.buf[e.at:e.at + 128] = (text.ljust(64, b"\0") + struct.pack("<HBB3I", len(text) + 2, kind, 1, none, none, child)).ljust(116, b"\0") + struct.pack("<3I", 0xFFFFFFFE, 0, 0)
+    c = xls.Compound(bytes(c.buf))
+    c.write(c.entries[copy], stream)
+    return c.finish()
+
+
+def xls_with(sheet: bytes) -> bytes:
+    return xls_file(book(rec(0xFC, bytes(8)), sheet))
+
+
+def xlsb_with(parts: dict[str, bytes]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, body in ({"[Content_Types].xml": b"<Types/>", "xl/workbook.bin": bin_rec(131, b"")} | parts).items():
+            z.writestr(name, body)
+    return buf.getvalue()
+
+
+def double(value) -> bytes:
+    return struct.pack("<d", float(value))
+
+
+def note(pipe, data: bytes) -> str:
+    masked, stats = pipe.mask_file(data, "")
+    assert masked == data and stats.files == 1
+    return stats.not_masked
+
+
+PLACES = {
+    "a pivot table's copy (.xls)": lambda n: with_pivot_copy(xls_with(b""), rec(0xC9, double(n)) + rec(0x0A)),
+    "a chart (.xls)": lambda n: xls_with(rec(0x809, struct.pack("<2H12x", 0x600, 0x20)) + rec(0x203, cell(0, 0) + double(n)) + rec(0x0A)),
+    "a formula (.xls)": lambda n: xls_with(rec(0x06, cell(0, 0) + double(1) + bytes(6) + struct.pack("<H", 13) + b"\x1f" + double(n) + b"\x1e\x01\x00\x03")),
+    "a formula (.xlsb)": lambda n: xlsb_with({"xl/worksheets/sheet1.bin": bin_rec(9, bytes(8) + double(1) + bytes(2) + struct.pack("<I", 13) + b"\x1f" + double(n) + b"\x1e\x01\x00\x03")}),
+    "a pivot table's list (.xlsb)": lambda n: xlsb_with({"xl/pivotCache/pivotCacheDefinition1.bin": bin_rec(21, double(n))}),
+}
+
+
+@pytest.mark.parametrize("place", PLACES)
+def test_a_private_number_left_in_a_place_is_named_and_an_ordinary_one_is_not(pipe, place):
+    assert note(pipe, PLACES[place](PHONE)) == "office-hidden"
+    for ordinary in (42, 1234.5, 46026):
+        assert note(pipe, PLACES[place](ordinary)) == ""
+
+
+def test_picture_bytes_are_never_read_as_text(pipe):
+    looks_like = b"\xff\xd8\xff" + MAIL.encode() + b"\xff\xd9"
+    group = b"\x52\x00\x07\xf0" + bytes(40)
+    assert note(pipe, xls_with(rec(0xEB, group + looks_like, looks_like, looks_like))) == "office-pictures"
+    assert note(pipe, xls_with(rec(0xE9, looks_like))) == "office-pictures"              # a sheet's background
+    assert note(pipe, xls_with(rec(0xEC, MAIL.encode("utf-16-le")))) == "office-hidden"   # a shape's description is text
+
+
+def test_the_bytes_of_plain_numbers_are_never_read_as_text(pipe):
+    from omna_plugin.cli import main
+    word = "Quarzite"                                  # 8 letters: the same 8 bytes are one number
+    assert main(["mask-always", word]) == 0
+    number, = struct.unpack("<d", word.encode())
+    assert note(pipe, xls_with(rec(0x203, cell(0, 0) + double(number)))) == ""
+    assert note(pipe, xlsb_with({"xl/worksheets/sheet1.bin": bin_rec(5, bytes(8) + double(number))})) == ""
+
+
+def test_ordinary_formulas_and_pivot_rows_are_not_named_but_a_text_in_them_is(pipe):
+    import random
+    pick = random.Random(9)
+    amount = lambda: double(round(pick.uniform(0, 1e5), 2))
+    formula = lambda tokens: rec(0x06, cell(0, 0) + amount() + bytes(6) + struct.pack("<H", len(tokens)) + tokens)
+    text = ("x" * 31 + MAIL)[-31:]                                     # its length is also the mark of a number
+    sheet = b"".join(formula(b"\x1f" + amount() + b"\x1f" + amount() + b"\x05") for _ in range(20000))
+    rows = lambda more: xlsb_with({"xl/pivotCache/pivotCacheRecords1.bin":
+                                   b"".join(bin_rec(33, struct.pack("<I", i % 300) + b"".join(amount() for _ in range(6)) + more) for i in range(10000))})
+    assert note(pipe, xls_with(sheet)) == note(pipe, rows(wide("North"))) == ""
+    assert note(pipe, xls_with(formula(b"\x17\x1f\x00" + text.encode()))) == "office-hidden"
+    assert note(pipe, rows(wide(MAIL))) == "office-hidden"
+
+
+@pytest.mark.parametrize("word", ["Проект Весна", "机密客户名单", "Acme"])
+def test_an_always_mask_word_in_a_sheet_name_is_named_in_any_alphabet(pipe, word):
+    from omna_plugin.cli import main
+    plain = xls_with(b"")
+    name = word.encode("utf-16-le")
+    old, new = one("Sheet1", "<B"), bytes([len(word), 1]) + name
+    stream = book(rec(0xFC, bytes(8)), b"")
+    grown = len(new) - len(old)
+    at = stream.index(rec(0x85, b"")[:2] + struct.pack("<H", 6 + len(old))) if grown else 0
+    start, = struct.unpack_from("<I", stream, at + 4)
+    named = xls_file(stream[:at] + rec(0x85, struct.pack("<IH", start + grown, 0) + new) + stream[at + 10 + len(old):])
+    binary = xlsb_with({"xl/workbook.bin": bin_rec(131, b"") + bin_rec(156, struct.pack("<2I", 0, 1) + wide("rId1") + struct.pack("<I", len(word)) + name)})
+    assert note(pipe, named) == note(pipe, binary) == ""
+    assert main(["mask-always", word]) == 0
+    assert note(pipe, named) == note(pipe, binary) == "office-hidden"
+    assert note(pipe, plain) == ""
+
+
+@pytest.mark.parametrize("read_first", [True, False])
+def test_a_stream_whose_end_is_marked_as_free_keeps_its_last_piece(read_first):
+    from omna_plugin import xls
+    c = xls.Compound(fixture("small.xls"))
+    book = c.children(c.root)["workbook"]
+    before = c.read(book)
+    last, = (n for n, after in enumerate(c.small_fat) if after == 0xFFFFFFFE and n in c.small_used)
+    struct.pack_into("<I", c.buf, c.small_places[0] + 4 * last, 0xFFFFFFFF)
+    c = xls.Compound(bytes(c.buf))
+    book = c.children(c.root)["workbook"]
+    if read_first:
+        c.read(book)
+    c = xls.Compound(c.finish())
+    assert c.read(c.children(c.root)["workbook"]) == before
