@@ -55,6 +55,7 @@ async def test_reads_lines_and_returns_them_unmasked(client, monkeypatch):
     assert r.status_code == 200
     body = r.json()
     assert body["available"] is True
+    assert body["split"] == []                      # no email split over two lines (test_picture_split_email.py)
     assert body["width"] == 800.0 and body["lines"][0]["text"] == "Email: maria@acme-test.com"
     assert seen["data"] == PNG
 

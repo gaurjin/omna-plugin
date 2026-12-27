@@ -36,6 +36,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from . import pdf, picture, shared, totals, onemasker, config, crashlog, pause, ext_l3, extension_auth, mappings, ocr, receipts, receipts_page, turns
 from .engine import MaskingSession, engine_version
+from .office import SecretNotHidden
 from .pipeline import MaskStats, Pipeline
 from .pipeline import _merge as _merge_ws_stats
 from .policy import restore_on, Policy, live_policy
@@ -617,7 +618,7 @@ def create_app(
             result = await run_in_threadpool(ocr.recognize, data)
         except (ValueError, RuntimeError) as e:
             return JSONResponse({"error": str(e)}, status_code=400)
-        return JSONResponse({"available": True, **result})
+        return JSONResponse({"available": True, **result, "split": ocr.split_emails(result["lines"])})
 
     def _dashboard_ok(request: Request) -> bool:
         """The dashboard needs the token from ~/.omna/dashboard.token (#134).
@@ -1090,8 +1091,14 @@ def create_app(
             status_code=500,
         )
 
+    async def on_secret(request: Request, exc: Exception) -> Response:
+        """A file holds a secret Omna could not hide: refused, like any other request."""
+        path = request.url.path
+        _receipt(request, path, _upstream_for(request, path)[0], 400, MaskStats(), 0, time.time(), stream=False, note="secret-not-hidden")
+        return JSONResponse({"type": "error", "error": {"type": "omna_refused", "message": "omna found a secret in this file but could not hide it; refused rather than sent"}}, status_code=400)
+
     app = Starlette(
-        exception_handlers={Exception: on_error},
+        exception_handlers={Exception: on_error, SecretNotHidden: on_secret},
         routes=[
             Route("/omna/health", health, methods=["GET"]),
             Route("/omna/proxy.pac", pac, methods=["GET"]),

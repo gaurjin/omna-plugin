@@ -16,6 +16,7 @@ it is, labelled, exactly as before.
 
 from __future__ import annotations
 
+import re
 import sys
 
 try:  # pyobjc: installed on macOS only (pyproject marker)
@@ -131,6 +132,61 @@ def _read_tall(img, width: float, height: float) -> list[dict]:
                 lines.append(ln)
         top = own_end
     return lines
+
+
+# An email address that goes on in the line below. The rule for both products:
+# Omna for Chrome gets the answer with the lines (/omna/ocr).
+_STARTED_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]*$")          # "ana@", "ana@example-", "ana@exam"
+_NAME_RE = re.compile(r"(?=[A-Za-z0-9]*[._%+\-0-9])[A-Za-z0-9][A-Za-z0-9._%+-]+$")   # "ana.lopez": a mail name, not a word
+_GOES_ON_RE = re.compile(r"@?[a-z0-9.-]*[a-z0-9]")
+_ENDED_RE = re.compile(r"\.[A-Za-z]{2,}\.?$")      # a whole address, maybe at the end of a sentence
+_WHOLE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._%+-]*@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}")
+_MAX_SPLIT = 3                           # lines one address can be spread over
+
+
+def _line_below(lines: list[dict], i: int) -> int | None:
+    """The line right under ``i``: same left edge, same letter size."""
+    a = lines[i]
+    best = None
+    for j, b in enumerate(lines):
+        tall = max(a["h"], b["h"])
+        gap = b["y"] - (a["y"] + a["h"])
+        if (b["y"] > a["y"] and -tall / 2 <= gap <= tall * 0.8 and abs(b["x"] - a["x"]) <= tall * 1.5
+                and tall <= 1.6 * min(a["h"], b["h"]) and (best is None or b["y"] < lines[best]["y"])):
+            best = j
+    return best
+
+
+def split_emails(lines: list[dict]) -> list[dict]:
+    """Email addresses cut by the end of a line: [{"text": the whole address,
+    "lines": [where its parts are]}]. Only two parts that together are one
+    whole address count; every other line stays as it was read."""
+    out = []
+    for i, line in enumerate(lines):
+        started = _STARTED_RE.search(line["text"].rstrip())
+        name = None if started else _NAME_RE.search(line["text"].rstrip())
+        if not (started or name) or started and _ENDED_RE.search(started[0]):
+            continue
+        text, used = (started or name)[0], [i]
+        while len(used) < _MAX_SPLIT:
+            j = _line_below(lines, used[-1])
+            rest = lines[j]["text"].strip() if j is not None else ""
+            more = _GOES_ON_RE.match(rest)
+            if not more or (more[0][0] == "@") != ("@" not in text) or re.match(r"[\w@]", rest[more.end():]):
+                break
+            # A line that breaks inside a word ran out of room: it is as long as the next one.
+            above, below = lines[used[-1]], lines[j]
+            ran_out = above["x"] + above["w"] >= below["x"] + below["w"] - below["h"]
+            if not (ran_out or text[-1] in "@-" or more[0][0] == "."):
+                break
+            text += more[0]
+            used.append(j)
+            if _WHOLE_RE.fullmatch(text):
+                out.append({"text": text, "lines": used})
+                break
+            if more[0] != rest:
+                break
+    return out
 
 
 def recognize(data: bytes) -> dict:

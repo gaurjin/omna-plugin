@@ -176,11 +176,11 @@ security checks (Cloudflare's robot check, ChatGPT's anti-abuse check) and its o
 reports are forwarded byte-for-byte and get no record (only what you send does). Editing them got people signed out of claude.ai, so Omna never does.
 
 **Attached files** are masked inside and stay the same kind of file: text, `.env` and code files,
-Word `.docx`, Excel `.xlsx`, LibreOffice `.odt` / `.ods` and `.rtf` (only the text changes;
+Word `.docx`, Excel `.xlsx` / `.xlsb` / `.xls`, LibreOffice `.odt` / `.ods` and `.rtf` (only the text changes;
 formatting, styles and images are kept). **On a Mac**, pictures and screenshots have each line
 holding a value blacked out, and PDFs have each page holding a value turned into a picture with
 black boxes (the text layer under it is removed; clean pages and clean PDFs are left untouched).
-Old `.doc` / `.xls`, PowerPoint, and — on Linux — pictures and PDFs go as they are, and
+Old Word `.doc`, Excel 95 and older `.xls`, PowerPoint, and — on Linux — pictures and PDFs go as they are, and
 `omna log` says `NOT masked: ...`. Every size limit, and what happens above it, is listed in
 [Where masking stops](#where-masking-stops).
 
@@ -578,10 +578,10 @@ mask goes as it is, `omna log` says `NOT masked: ...`, and `omna report` counts 
 |---|---|---|---|
 | Messages from AI tools, chat sites and agents | Yes | none | — |
 | Text, `.env`, code files | Yes, same format | none | — |
-| Word `.docx`, Excel `.xlsx`, LibreOffice `.odt` / `.ods`, `.rtf` | Yes, inside the file — formatting kept | 200 MB unzipped | goes as it is, logged |
+| Word `.docx`, Excel `.xlsx` / `.xlsb` / `.xls`, LibreOffice `.odt` / `.ods`, `.rtf` | Yes, inside the file — formatting kept | 200 MB unzipped | goes as it is, logged |
 | Pictures, screenshots | **Mac only** — each line holding a value is blacked out | 100 MB per picture; a rotated photo is not masked | goes as it is, logged |
 | PDF | **Mac only** — a page holding a value becomes a picture with black boxes (the text under it is removed); clean pages untouched | 2,000 pages; locked PDFs are not masked | goes as it is, logged |
-| Old `.doc` / `.xls`, PowerPoint | Not yet | — | goes as it is, logged |
+| Old Word `.doc`, Excel 95 and older `.xls`, PowerPoint | Not yet | — | goes as it is, logged |
 | Linux: pictures and PDFs | Not yet | — | goes as it is, logged |
 | Smart masking through the Omna Chrome extension | Yes, when smart masking is on | 64 KB of text per message | longer text gets fast masking |
 

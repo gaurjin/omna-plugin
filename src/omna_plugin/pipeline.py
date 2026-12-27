@@ -199,6 +199,11 @@ def _merge(total: MaskStats, st: MaskStats) -> None:
 WHOLE_UNREAD = receipts.WHOLE_UNREAD
 
 
+def holds_secret(stats: MaskStats) -> bool:
+    from .report import _is_secret_kind
+    return bool(stats.secrets) or any(_is_secret_kind(str(k).upper()) for k in stats.counts)
+
+
 def _count_file(stats: MaskStats) -> MaskStats:
     if any(k in WHOLE_UNREAD for k in stats.not_masked.split(",") if k):
         stats.files_unread += 1
@@ -628,7 +633,7 @@ class Pipeline:
         secrets, so "is it text" is decided by the bytes (strict UTF-8, no NUL),
         not by the label. Word and Excel files are masked inside and stay Word
         and Excel files (``office.py``). Other binary formats (PDF, images,
-        old Office) go through as they are — masking those is MASTER #160.
+        .doc, .ppt) go through as they are — masking those is MASTER #160.
         """
         out, stats = self._mask_file(data, content_type, style, same_size=False)
         return (data if out is None else out), _count_file(stats)
@@ -639,7 +644,7 @@ class Pipeline:
         For sites that announce the file's size before they upload it and then
         refuse any other size (ChatGPT, "file_size_mismatch", 2026-10-25). Text
         is filled up with spaces at its very end; Word and Excel files with
-        their zip comment (``office.py``). None when the masked file would be
+        their zip comment (``office.py``), .xls inside its own sectors. None when the masked file would be
         longer and cannot be shrunk: the caller refuses the upload, never
         sends it unmasked.
         """
@@ -663,14 +668,18 @@ class Pipeline:
             try:
                 out = office.mask_office(data, mask, same_size=same_size)
             except office.SizeChanged:
-                return None, total
+                if same_size:
+                    return None, total
+                if holds_secret(total):
+                    raise office.SecretNotHidden from None
+                out = None
             if out is not None:
                 # Places that are not masked (formulas, sheet names, links,
                 # pictures inside …): the file still goes, the receipt says so.
                 add_not_masked(total, *office.not_read(out, self._detect))
                 return out, total
             # Locked with a password, damaged, or too big to open.
-            return data, MaskStats(not_masked=doc)
+            return data, MaskStats(not_masked=office.unmaskable_kind(data) or doc)
         if office.is_rtf(data):
             total = MaskStats()
 

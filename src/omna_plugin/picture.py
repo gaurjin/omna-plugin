@@ -125,6 +125,20 @@ def paint_boxes(data: bytes, boxes: list[tuple[float, float, float, float]]) -> 
     return bytes(buf)
 
 
+def find(lines: list[dict], detect: Callable[[str], list[dict]]) -> tuple[list[tuple[float, float, float, float]], dict]:
+    """The boxes to paint over and the counts. An email split over two lines is
+    looked at on its own: what is found in the lines as they were read stays the same."""
+    spans = detect(join_lines(lines)[0])
+    boxes = boxes_to_hide(lines, spans)
+    for split in ocr.split_emails(lines):
+        whole = [s for s in detect(split["text"]) if s["entity"] == "EMAIL" and s["start"] == 0 and s["end"] == len(split["text"])]
+        if whole:
+            spans = spans + whole
+            boxes += [box for box in ((lines[i]["x"], lines[i]["y"], lines[i]["w"], lines[i]["h"]) for i in split["lines"])
+                      if box not in boxes]
+    return boxes, stats_of(spans)
+
+
 def redact(data: bytes, detect: Callable[[str], list[dict]]) -> tuple[bytes, dict] | None:
     """(picture with sensitive lines blacked out, stats) — or the original and
     empty stats when nothing was found. None = can't do it here (see module)."""
@@ -138,12 +152,10 @@ def redact(data: bytes, detect: Callable[[str], list[dict]]) -> tuple[bytes, dic
         return None
     if not read["lines"]:
         return data, stats_of([])
-    text, _ = join_lines(read["lines"])
-    spans = detect(text)
-    boxes = boxes_to_hide(read["lines"], spans)
+    boxes, stats = find(read["lines"], detect)
     if not boxes:
         return data, stats_of([])
     out = paint_boxes(data, boxes)
     if out is None:
         return None
-    return out, stats_of(spans)
+    return out, stats
