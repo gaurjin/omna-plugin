@@ -85,9 +85,10 @@ def test_the_button_ends_only_the_old_helper_and_the_line_goes(mac, monkeypatch)
     assert not (config.home() / "around.json").exists()      # nothing left to look at
 
 
-def test_a_number_that_now_belongs_to_another_program_is_never_ended(mac, monkeypatch):
+@pytest.mark.parametrize("other", [("/usr/bin/vim", "Terminal"), (HELPER, "Mail")])
+def test_a_number_that_now_belongs_to_another_program_is_never_ended(mac, monkeypatch, other):
     browsers.note()
-    mac[10] = ("/usr/bin/vim", "Terminal")
+    mac[10] = other
     monkeypatch.setattr(browsers.os, "kill", lambda *a: pytest.fail("ended a stranger"))
     assert browsers.reconnect() == [] and browsers.around() == []
 
@@ -116,3 +117,10 @@ def test_it_is_noted_each_time_the_mac_wide_setting_goes_on(mac, monkeypatch, ho
         assert not (config.home() / "around.json").exists()
         netproxy.come_back()
     assert json.loads((config.home() / "around.json").read_text()) == {"Safari": [10]}
+
+
+def test_a_failed_look_keeps_the_line_and_ends_nothing(mac, monkeypatch):
+    browsers.note()
+    monkeypatch.setattr(browsers, "_ps", lambda *a: None)
+    monkeypatch.setattr(browsers.os, "kill", lambda *a: pytest.fail("ended without looking"))
+    assert browsers.around() == ["Safari"] and browsers.reconnect() == []

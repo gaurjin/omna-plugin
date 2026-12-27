@@ -27,11 +27,12 @@ def _path() -> Path:
     return config.home() / "around.json"
 
 
-def _ps(*args: str) -> str:
+def _ps(*args: str) -> str | None:
+    """What `ps` says; None when it could not be asked."""
     try:
         return subprocess.run(["ps", *args], capture_output=True, text=True, timeout=5).stdout
     except (OSError, subprocess.SubprocessError):
-        return ""
+        return None
 
 
 def _owner(pid: int) -> str:
@@ -41,17 +42,19 @@ def _owner(pid: int) -> str:
     except (AttributeError, OSError):
         return ""
     ask.argtypes, ask.restype = [ctypes.c_int], ctypes.c_int
-    return Path(_ps("-o", "comm=", "-p", str(ask(pid))).strip()).name
+    return Path((_ps("-o", "comm=", "-p", str(ask(pid))) or "").strip()).name
 
 
-def _is_helper(pid: int) -> bool:
-    return _ps("-o", "comm=", "-p", str(pid)).strip().endswith(HELPER)
+def _is_helper(pid: int, app: str) -> bool | None:
+    """Still this browser's helper? macOS gives a number to another program later. None = could not ask."""
+    comm = _ps("-o", "comm=", "-p", str(pid))
+    return None if comm is None else comm.strip().endswith(HELPER) and _owner(pid) == app
 
 
 def open_now() -> dict[str, list[int]]:
     """These browsers, when open, with their helpers."""
     found: dict[str, list[int]] = {}
-    for line in _ps("-axo", "pid=,comm=").splitlines():
+    for line in (_ps("-axo", "pid=,comm=") or "").splitlines():
         pid, _, comm = line.strip().partition(" ")
         if comm.strip().endswith(HELPER) and (app := _owner(int(pid))) in BROWSERS:
             found.setdefault(app, []).append(int(pid))
@@ -70,7 +73,7 @@ def note() -> None:
 def _still_open() -> dict[str, list[int]]:
     try:
         saved = json.loads(_path().read_text())
-        found = {str(app): [int(p) for p in pids if _is_helper(int(p))] for app, pids in saved.items()}
+        found = {str(app): [int(p) for p in pids if _is_helper(int(p), app) is not False] for app, pids in saved.items()}
     except (OSError, ValueError, AttributeError, TypeError):
         return {}
     found = {app: pids for app, pids in found.items() if pids}
@@ -99,6 +102,8 @@ def reconnect() -> list[str]:
     done = []
     for app, pids in _still_open().items():
         for pid in pids:
+            if not _is_helper(pid, app):
+                continue
             try:
                 os.kill(pid, signal.SIGKILL)      # it ignores the polite signal
             except (ProcessLookupError, PermissionError):
