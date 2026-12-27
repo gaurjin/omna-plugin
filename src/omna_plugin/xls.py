@@ -185,11 +185,14 @@ class Compound:
             for i, at in enumerate(places):
                 n = self.sector // 4
                 struct.pack_into(f"<{n}I", self.buf, at, *table[i * n:(i + 1) * n])
+        starts = {e.start for e in self.entries if e.type}      # a stream's last piece can be marked free by mistake
+        held = self.used.union(self.fat, starts)
         for s, n in enumerate(self.fat[:self.count]):
-            if n == _FREE and s not in self.used:
+            if n == _FREE and s not in held:
                 self.buf[self._at(s):self._at(s) + self.sector] = bytes(self.sector)
+        held = {e.start for e in self.entries if e.type == 2 and e.size < _SMALL}.union(self.small_fat)
         for s, n in enumerate(self.small_fat[:len(self.root_places) * self.sector // 64]):
-            if n == _FREE:
+            if n == _FREE and s not in held:
                 at = self._small_at(s)
                 self.buf[at:at + 64] = bytes(64)
         return bytes(self.buf)
@@ -229,7 +232,7 @@ def _moved_runs(chars: bytes, runs: bytes, new: str) -> bytes:
 def _number_text(value: float) -> str:
     """A phone number or an ID is a whole number. One with a fraction is an
     amount or a time, and its digits only look like one: never a value ("")."""
-    return str(int(value)) if value.is_integer() else ""
+    return str(int(value)) if value.is_integer() and abs(value) < 1e16 else ""
 
 
 def _rk(raw: int) -> float:
@@ -741,19 +744,91 @@ def mask_bin(raw: bytes, mask: Mask) -> bytes:
 _RUN_RE = re.compile(rb"(?:[\x20-\x7e\xa0-\xff]\x00){6,}|[\x20-\x7e\xa0-\xff]{6,}")
 
 
-def readable(raw: bytes, formula_numbers: list[float]) -> str:
+_GAP = b"\0\0\0"                         # keeps the text of two records apart
+_TYPED_RE = re.compile(rb"(\x17.[\0\1])|\x1f(.{8})", re.S)   # in a formula: the start of a text, or a number
+_WIDE_RUN_RE = re.compile(rb"(?:[\x20-\x7e\xa0-\xff]\0){6,}")
+# .xls: records that hold only numbers, or a picture; formulas (a cell's, a shared one, an array's, a name's).
+_ONLY_NUMBERS = frozenset({_NUMBER, _RK_CELL, _MULRK, 0xFD, 0xBE, 0x201, 0x205, 0x208, *_LOOKUPS})
+_PICTURES = frozenset({_DRAWINGS, 0x866, 0xE9, 0x7F})
+_FORMULAS = frozenset({_FORMULA, 0x4BC, 0x221, 0x18})
+_PIVOT_NUMBER = 0xC9
+# .xlsb: the same.
+_BIN_ONLY_NUMBERS = frozenset({0, 1, 2, 3, 4, 5, 7, 12, 13, 14, 15, 16, 18})
+_BIN_FORMULAS = frozenset({8, _BIN_FORMULA_NUMBER, 10, 11, 39, 426, 427})
+_BIN_PIVOT_NUMBERS, _BIN_PIVOT_ROW, _BIN_SHEET_NAME = frozenset({21, 28}), 33, 156
+
+
+def _typed(formula: bytes, numbers: list[float]) -> bytes:
+    """The formula without the numbers typed in it; those long enough to be a phone number or an ID go to ``numbers``."""
+    def take(m: re.Match) -> bytes:
+        if m[1]:
+            return m[1]
+        n, = struct.unpack("<d", m[2])
+        if 1e6 <= n < 1e16:
+            numbers.append(n)
+        return _GAP
+    return _TYPED_RE.sub(take, formula)
+
+
+def readable(raw: bytes, numbers: list[float], names: list[str] = []) -> str:
     """The text a reader could get out of records that are not taken apart here."""
     return "\n".join([m.replace(b"\0", b"").decode("latin-1") for m in _RUN_RE.findall(raw)]
-                     + [_number_text(n) for n in formula_numbers])
+                     + [_number_text(n) for n in numbers] + names)
 
 
 def bin_readable(raw: bytes) -> str:
+    texts, numbers, names = [], [], []
     try:
-        numbers = [struct.unpack_from("<d", body, 8)[0] for kind, _, _, body in _bin_records(raw)
-                   if kind == _BIN_FORMULA_NUMBER]
+        for kind, _, _, body in _bin_records(raw):
+            if kind in _BIN_ONLY_NUMBERS:
+                continue
+            if kind in _BIN_PIVOT_NUMBERS:
+                numbers += struct.unpack_from("<d", body)
+                continue
+            if kind == _BIN_FORMULA_NUMBER:
+                numbers += struct.unpack_from("<d", body, 8)
+                body = body[16:]
+            if kind in _BIN_FORMULAS:
+                body = _typed(body, numbers)
+            elif kind == _BIN_PIVOT_ROW:
+                # shortcut: takes a row's text only; its columns are described in another part, read that for more.
+                body = _GAP.join(_WIDE_RUN_RE.findall(body))
+            elif kind == _BIN_SHEET_NAME:                       # in any alphabet
+                names.append(_text(_bin_text(body, _bin_text(body, 8)[1])[0] or b""))
+            texts.append(body)
     except _BAD:
-        numbers = []
-    return readable(raw, numbers)
+        texts.append(raw)
+    return readable(_GAP.join(texts), numbers, names)
+
+
+def _xls_readable(stream: bytes) -> tuple[str, bool]:
+    """``readable`` for a stream of .xls records, and whether it holds pictures."""
+    texts, numbers, names, pictures = [], [], [], False
+    parts: list[int] = []
+    for kind, _, _, pieces in _records(stream):
+        body = pieces[0]
+        if kind == _BOF:
+            parts.append(struct.unpack_from("<H", body, 2)[0])
+        elif kind == _EOF and parts:
+            parts.pop()
+        elif kind in _PICTURES:                                 # their bytes can look like anything
+            pictures = pictures or kind in (0xE9, 0x7F) or any(b"\x07\xf0" in p for p in pieces)
+        elif kind == _PIVOT_NUMBER and not parts:
+            numbers += struct.unpack_from("<d", body)
+        elif kind in _ONLY_NUMBERS:
+            if kind in (_NUMBER, _RK_CELL, _MULRK) and parts[-1:] != [_WORKSHEET]:      # a chart's; a sheet's were checked
+                numbers += [float(t) for t in _numbers_in(kind, body)[0] if t]
+        else:
+            if kind == _FORMULA:
+                if body[12:14] != b"\xff\xff":
+                    numbers += struct.unpack_from("<d", body, 6)
+                body = body[20:]
+            if kind in _FORMULAS:
+                body = _typed(body, numbers)
+            elif kind == _BOUNDSHEET:                           # in any alphabet
+                names.append(_text(_Reader([body[8:]]).text(body[6], body[7] & 1)))
+            texts += [body, *pieces[1:]]
+    return readable(_GAP.join(texts), numbers, names), pictures
 
 
 def not_read(data: bytes, detect: Callable[[str], list]) -> list[str]:
@@ -777,13 +852,11 @@ def not_read(data: bytes, detect: Callable[[str], list]) -> list[str]:
                     if "office-unchecked" not in out:
                         out.append("office-unchecked")
                     break
-                raw, numbers = c.read(s), []
-                for kind, _, _, pieces in _records(raw) if name == "workbook" else ():
-                    if kind == _DRAWINGS and "office-pictures" not in out and any(b"\x07\xf0" in p for p in pieces):
-                        out.append("office-pictures")
-                    if kind == _FORMULA and pieces[0][12:14] != b"\xff\xff":
-                        numbers.append(struct.unpack_from("<d", pieces[0], 6)[0])
-                if "office-hidden" not in out and _left_behind_in(readable(raw, numbers), detect):
+                raw = c.read(s)
+                text, pictures = _xls_readable(raw) if name in ("workbook", "_sx_db_cur") else (readable(raw, []), False)
+                if pictures and "office-pictures" not in out:
+                    out.append("office-pictures")
+                if "office-hidden" not in out and _left_behind_in(text, detect):
                     out.append("office-hidden")
     except _BAD:
         return ["office-unchecked"]
