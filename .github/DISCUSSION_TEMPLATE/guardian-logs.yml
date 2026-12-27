@@ -1,0 +1,30 @@
+title: "Guardian log: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ![Omna Guardian log](https://omna.dev/guardian-log.png)
+
+        ## This page is yours. It's blank on purpose.
+
+        **What would you do with Omna?** A few ideas to get you going:
+
+        - **Bring Omna to your people.** Your school, your college, your office.
+        - **Open a door.** Introduce us to a client, or start the conversation about a government contract.
+        - **Explain it to millions.** Make the video that makes everyone get it.
+        - **Try to break it.** Find the bugs, and tell us how to make Omna better.
+        - **Tell us what's missing.** What would make millions of people want it?
+
+        ### That's just the tip of the iceberg.
+        You don't have to follow any of it. We can only think of so much, and that's why we're asking you. Do something we'd never have thought of. One day or six months, big or small. **Surprise us.**
+  - type: textarea
+    id: canvas
+    attributes:
+      label: My work with Omna
+      description: Write, paste links, drop in pictures or videos. You can come back and add more whenever you like.
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: |
+        Your page is public. Never post real private data. Found a security hole? [Tell us privately](https://github.com/gaurjin/omna-plugin/blob/main/SECURITY.md).
