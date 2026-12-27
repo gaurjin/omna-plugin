@@ -14,7 +14,7 @@ Fast masking catches 700 kinds of secrets (API keys, tokens, passwords), emails,
 
 ## Does Omna work on Windows?
 
-Not natively yet — there is no native Windows engine wheel in v1, so Omna currently supports macOS (Apple Silicon) and Linux (`x86_64`/`aarch64`). On Windows, you can run Omna inside **WSL** (Windows Subsystem for Linux) for CLI and SDK workflows. See [Install](../README.md#install-macos-apple-silicon-linux-x86_64aarch64) and [Honest limits (v1)](../README.md#honest-limits-v1).
+Not natively yet — there is no native Windows engine wheel in v1, so Omna currently supports macOS 13 or newer (Apple Silicon) and Linux (`x86_64`/`aarch64`, Ubuntu 24.04 or newer). On Windows, you can run Omna inside **WSL** (Windows Subsystem for Linux) for CLI and SDK workflows. See [Install](../README.md#install-macos-apple-silicon-linux-x86_64aarch64) and [Honest limits (v1)](../README.md#honest-limits-v1).
 
 ## Where are mappings and secrets stored, and how are they protected?
 

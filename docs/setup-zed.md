@@ -4,7 +4,7 @@ This guide connects Zed's Agent Panel to Omna's local Anthropic-compatible proxy
 
 ## 1. Install and start Omna
 
-Omna currently supports macOS (Apple Silicon) and Linux ("x86_64" and "aarch64").
+Omna currently supports macOS 13 or newer (Apple Silicon) and Linux ("x86_64" and "aarch64", Ubuntu 24.04 or newer).
 
 Install it with the one-line installer (it also runs `omna init`, which starts the proxy):
 

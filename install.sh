@@ -41,6 +41,8 @@ main() {
     esac
   done
 
+  check_system
+
   # OMNA_SOURCE overrides the pinned release with a git URL or a local path,
   # which is how we test an unreleased commit.
   SOURCE="${OMNA_SOURCE:-omna-plugin==$OMNA_VERSION}"
@@ -57,6 +59,7 @@ main() {
   if ! command -v uv >/dev/null 2>&1; then
     curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" | sh >>"$LOG" 2>&1 || fail "could not install uv"
     export PATH="$HOME/.local/bin:$PATH"
+    command -v uv >/dev/null 2>&1 || fail "could not install uv"      # no internet: `sh` got nothing, and ended well
   fi
 
   # Only uv's own Python: one the Mac already has (python.org, Homebrew) starts
@@ -118,6 +121,41 @@ main() {
   # numbers on a screen; plain text when the output is saved or piped.
   # shellcheck disable=SC2086
   omna welcome $WELCOME || echo "Omna is installed. All commands: omna help"
+}
+
+# Item 69: on an older system Omna installs and then cannot start, so say it before
+# anything is installed. A version that cannot be read never stops the install.
+check_system() {
+  case "$(uname -s)" in
+    Darwin)
+      HAVE=$(sw_vers -productVersion 2>/dev/null) || HAVE=""
+      [ "$HAVE" != 10.16 ] || HAVE=""       # what a newer macOS tells old programs
+      if older "$HAVE" 13 0; then unsupported "this Mac has macOS $HAVE, which is too old for Omna."; fi ;;
+    Linux)
+      HAVE=$(getconf GNU_LIBC_VERSION 2>/dev/null) || HAVE=""       # "glibc 2.39"
+      case "$HAVE" in
+        "glibc "*) HAVE=${HAVE#glibc } ;;
+        *) SAID=$(ldd --version 2>&1) || true       # "ldd (Ubuntu GLIBC 2.39-0ubuntu8) 2.39"
+           case "$SAID" in *musl*) unsupported "this Linux uses musl (as Alpine does), and Omna needs glibc." ;; esac
+           HAVE=$(printf '%s\n' "$SAID" | sed -n '1s/^ldd (.*) \([0-9][0-9.]*\)$/\1/p') ;;
+      esac
+      if older "$HAVE" 2 38; then unsupported "this Linux is too old for Omna (it has glibc $HAVE)."; fi ;;
+    MINGW*|MSYS*|CYGWIN*) unsupported "Omna does not run on Windows itself, only inside WSL." ;;
+  esac
+}
+
+# older 2.35 2 38: is the version in $1 older than 2.38? No when it is not a plain version number.
+older() {
+  case "$1" in ""|.*|*..*|*[!0-9.]*) return 1 ;; esac
+  MAJOR=${1%%.*}
+  MINOR=${1#"$MAJOR"}; MINOR=${MINOR#.}; MINOR=${MINOR%%.*}
+  [ "$MAJOR" -lt "$2" ] || { [ "$MAJOR" -eq "$2" ] && [ "${MINOR:-0}" -lt "$3" ]; }
+}
+
+unsupported() {
+  echo "omna: $1 Nothing was changed." >&2
+  echo "Omna works on a Mac with macOS 13 or newer, on Ubuntu 24.04 or newer (any Linux with glibc 2.38 or newer), and on Windows inside WSL." >&2
+  exit 1
 }
 
 fail() {

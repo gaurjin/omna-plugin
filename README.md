@@ -59,6 +59,9 @@ Same compiled engine as the Omna Chrome extension and the `omna` Python library.
 curl -fsSL https://omna.dev/cli/install.sh | bash
 ```
 
+Omna works on a Mac with macOS 13 or newer, on Ubuntu 24.04 or newer (any Linux with glibc 2.38 or newer),
+and on Windows inside WSL. On an older system the installer says so and changes nothing.
+
 That installs the `omna` command (via [uv](https://docs.astral.sh/uv/)), wires Claude Code, and starts the
 proxy.
 
@@ -621,7 +624,7 @@ upload is refused, never sent.
 - Fast masking (rules + checksums) always runs. It finds a first name and surname written together
   ("Emma Clarke", "Rahul Sharma") from public name lists, but a name alone ("marcus") or an address
   in a sentence needs smart masking: turn it on with `omna smart on` (off by default).
-- Windows: no engine wheel yet (WSL works).
+- Windows: no engine wheel yet (WSL works, with Ubuntu 24.04 or newer in it).
 - The Gemini Mac app ignores the system proxy, and `omna capture app Gemini` stops it from reaching Google
   (no reply, nothing sent): it cannot be masked today. Use gemini.google.com in a browser.
 - Antigravity CLI (`agy`) goes through Omna only when it is started with `HTTPS_PROXY=http://127.0.0.1:7789`;
