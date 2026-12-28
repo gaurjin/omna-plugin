@@ -13,13 +13,13 @@
 
 ## 1. How to join
 
-**Sign up.** Go to [omna.dev/guardians](https://omna.dev/guardians). Your name, email and country are enough, and everything else is optional. You can add your team on the same page. We never make these details public. Only your first name is filled in as the title of your log, and you can change it before you post.
+**Step 1A. Sign up.** Go to [omna.dev/guardians](https://omna.dev/guardians). Your name, email and country are enough, and everything else is optional. You can add your team on the same page. We never make these details public. Only your first name is filled in as the title of your log, and you can change it before you post.
 
-**Open your blank canvas.** After you sign up, press "Open my blank canvas". A page opens on GitHub, and it is yours. This is your Guardian log, and its number is your Guardian ID. Write, paste links, add pictures or videos, in your own way. Come back and add more whenever you like. You can also start it from [Guardian logs](https://github.com/gaurjin/omna-plugin/discussions/categories/guardian-logs).
+**Step 1B. Add your profile.** Add one small file about yourself to the [guardians folder](https://github.com/gaurjin/omna-plugin/tree/main/guardians). The folder shows how. Once we accept it, you appear in the Contributors box on the Omna plugin page.
 
-**Add your profile.** Add one small file about yourself to the [guardians folder](https://github.com/gaurjin/omna-plugin/tree/main/guardians). The folder shows how. Once we accept it, you appear in the Contributors box on the Omna plugin page.
+**Step 2. Open your blank canvas.** After you sign up, press "Open my blank canvas". A page opens on GitHub, and it is yours. This is your Guardian log, and its number is your Guardian ID. Write, paste links, add pictures or videos, in your own way. Come back and add more whenever you like. You can also start it from [Guardian logs](https://github.com/gaurjin/omna-plugin/discussions/categories/guardian-logs).
 
-You are a Guardian once you have done all three. You need a free GitHub account for your log. If you do not have one, write to us and we will help.
+You are a Guardian once you have done both steps. You need a free GitHub account for your profile and your log. If you do not have one, write to us and we will help.
 
 Your log is public, so share only what you are happy to show everyone. We will ask before featuring you in our posts or videos.
 

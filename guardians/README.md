@@ -2,7 +2,7 @@
 
 New here? Start with [the invitation](https://github.com/gaurjin/omna-plugin/blob/main/GUARDIANS.md), then read [the guide](https://github.com/gaurjin/omna-plugin/blob/main/GUARDIANS-GUIDE.md).
 
-Add your profile here. It is the last step to become a Guardian, and it makes you one of Omna's contributors.
+Add your profile here. It is step 1B to become a Guardian, and it makes you one of Omna's contributors.
 
 1. Hide your email first: in your [GitHub settings](https://github.com/settings/emails), open Emails and turn on "Keep my email addresses private". Otherwise it can become public.
 2. In this folder, click "Add file", then "Create new file". If GitHub asks you to fork the project, say yes.
@@ -15,7 +15,7 @@ Add your profile here. It is the last step to become a Guardian, and it makes yo
    - What I do:
    - My plan as a Guardian:
    - The best thing I found:
-   - My Guardian log: link
+   - My Guardian log: link (you can add this later)
    - Where to see my work: links
    ```
 
