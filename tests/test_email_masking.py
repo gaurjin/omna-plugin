@@ -49,3 +49,18 @@ def test_a_masked_email_can_be_restored(home):
     session = MaskingSession()
     masked = session.mask_text("Contact priya@example.com for help").masked
     assert session.restore_text(masked) == "Contact priya@example.com for help"
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "student/notes@example.com",
+        "first&last@example.com",
+        "o'neil@example.com",
+    ],
+    ids=["slash", "ampersand", "apostrophe"],
+)
+def test_email_with_special_character_is_fully_masked(address):
+    session = MaskingSession()
+    result = session.mask_text(f"Contact {address} for help")
+    assert result.masked == "Contact [EMAIL_1] for help"
