@@ -25,16 +25,19 @@ import csv
 import io
 import json
 import re
-import time
+import threading
 from collections import defaultdict
 from datetime import datetime
 
-from . import receipts, report, ruleset
+from . import config, receipts, report, ruleset
 from . import smart as smart_models
 from .engine import MaskingSession
 
-_CACHE_TTL_SECONDS = 2.0
-_cache: dict = {"at": 0.0, "rows": None}
+_LOCK = threading.Lock()
+_usage_cache: dict = {"key": None, "data": None}
+_INT_SORT_KEYS = frozenset({"times_sent"})
+_BOOL_SORT_KEYS = frozenset({"validated"})
+_STR_SORT_KEYS = frozenset({"label", "kind", "type", "value", "layer", "style", "last_sent", "created"})
 
 
 def _when(ts: str) -> float | None:
@@ -51,14 +54,22 @@ def _usage_by_label() -> dict[str, list[tuple[float | None, str, str | None, str
     """Scan receipts once: per label, every request that carried it, as
     (time, ISO timestamp, provider, app). A receipt only ever holds the
     label ("EMAIL_3"), never a real value — same guarantee `report.py`
-    already relies on, reused here rather than re-derived."""
-    out: dict[str, list] = defaultdict(list)
-    for rec in receipts.tail(0):
-        ts = str(rec.get("ts") or "")
-        when = _when(ts)
-        for label in rec.get("tokens") or []:
-            out[label].append((when, ts, rec.get("upstream"), rec.get("app")))
-    return out
+    already relies on, reused here rather than re-derived. Cached until the
+    receipts log or OMNA_HOME changes."""
+    with _LOCK:
+        key = (str(config.home()), receipts.stamp())
+        if _usage_cache["data"] is not None and _usage_cache["key"] == key:
+            return _usage_cache["data"]
+        out: dict[str, list] = defaultdict(list)
+        with receipts.beside_the_loop():
+            for rec in receipts.tail(0):
+                ts = str(rec.get("ts") or "")
+                when = _when(ts)
+                for label in rec.get("tokens") or []:
+                    out[label].append((when, ts, rec.get("upstream"), rec.get("app")))
+        data = dict(out)
+        _usage_cache.update(key=key, data=data)
+        return data
 
 
 def _usage_since(uses: list, created: str | None) -> dict:
@@ -118,9 +129,6 @@ def exact_type(kind: str, entity: str | None, value: str) -> str:
 
 
 def _rows(session: MaskingSession) -> list[dict]:
-    now = time.time()
-    if _cache["rows"] is not None and now - _cache["at"] < _CACHE_TTL_SECONDS:
-        return _cache["rows"]
     usage = _usage_by_label()
     rows = []
     for r in session.registry_rows():
@@ -134,12 +142,21 @@ def _rows(session: MaskingSession) -> list[dict]:
             "apps": sorted(u["apps"]),
         })
     rows.sort(key=lambda r: r["created"] or "", reverse=True)
-    _cache.update(at=now, rows=rows)
     return rows
 
 
 def invalidate_cache() -> None:
-    _cache.update(at=0.0, rows=None)
+    # No lock: this runs on the loop that masks, and a page may hold the lock for a long read.
+    _usage_cache["key"] = None
+
+
+def _sort_key(field: str):
+    if field in _INT_SORT_KEYS:
+        return lambda r: int(r.get(field) or 0)
+    if field in _BOOL_SORT_KEYS:
+        return lambda r: bool(r.get(field))
+    key = field if field in _STR_SORT_KEYS else "created"
+    return lambda r: str(r.get(key) or "")
 
 
 def snapshot(session: MaskingSession, *, q: str = "", kind: str = "", sort: str = "created",
@@ -153,7 +170,8 @@ def snapshot(session: MaskingSession, *, q: str = "", kind: str = "", sort: str 
     unless disclosed, so a caller can tell "hidden" from "no fake exists"
     apart.
     """
-    rows = _rows(session)
+    all_rows = _rows(session)
+    rows = all_rows
     if q:
         needle = q.lower()
         rows = [r for r in rows if needle in r["label"].lower() or needle in r["kind"].lower()
@@ -161,7 +179,7 @@ def snapshot(session: MaskingSession, *, q: str = "", kind: str = "", sort: str 
     if kind:
         rows = [r for r in rows if r["kind"] == kind]
     reverse = dir != "asc"
-    rows = sorted(rows, key=lambda r: (r.get(sort) or ""), reverse=reverse)
+    rows = sorted(rows, key=_sort_key(sort), reverse=reverse)
     total = len(rows)
     per_page = max(1, min(per_page, 200))
     page = max(1, page)
@@ -177,7 +195,7 @@ def snapshot(session: MaskingSession, *, q: str = "", kind: str = "", sort: str 
         "total": total,
         "page": page,
         "per_page": per_page,
-        "kinds": sorted({r["kind"] for r in _rows(session)}),
+        "kinds": sorted({r["kind"] for r in all_rows}),
         "never": ruleset.lists()[ruleset.NEVER_HIDE],
     }
 

@@ -274,3 +274,168 @@ async def test_mappings_clear_wipes_everything(app_env):
     r = await client.post("/omna/mappings/clear", headers={"authorization": f"Bearer {k}"})
     assert r.status_code == 200 and r.json()["ok"] is True
     assert session.registry_rows() == []
+
+
+def test_sort_by_times_sent_and_checksum_with_mixed_zero_and_false_rows(home):
+    s = MaskingSession()
+    s.mask_text("first@acme.com", style=TOKENS)
+    s.mask_text("second@acme.com", style=TOKENS)
+    s.mask_text("card 4111 1111 1111 1111", style=TOKENS)
+    by_val = {r["value"]: r["label"] for r in s.registry_rows()}
+    card_label = next(lbl for val, lbl in by_val.items() if "4111" in val)
+    first_label = by_val["first@acme.com"]
+
+    receipts.append({"tokens": [card_label], "ts": _later(1)})
+    receipts.append({"tokens": [card_label], "ts": _later(2)})
+    receipts.append({"tokens": [first_label], "ts": _later(1)})
+    mappings.invalidate_cache()
+
+    desc = mappings.snapshot(s, sort="times_sent", dir="desc")["rows"]
+    asc = mappings.snapshot(s, sort="times_sent", dir="asc")["rows"]
+    assert [r["times_sent"] for r in desc] == [2, 1, 0]
+    assert [r["times_sent"] for r in asc] == [0, 1, 2]
+
+    val_desc = mappings.snapshot(s, sort="validated", dir="desc")["rows"]
+    val_asc = mappings.snapshot(s, sort="validated", dir="asc")["rows"]
+    assert val_desc[0]["validated"] is True and val_desc[-1]["validated"] is False
+    assert val_asc[0]["validated"] is False and val_asc[-1]["validated"] is True
+
+    assert len(mappings.snapshot(s, sort="providers")["rows"]) == 3
+    assert len(mappings.snapshot(s, sort="unknown_column")["rows"]) == 3
+
+
+def test_usage_cache_skips_rereading_receipts_until_a_new_receipt_arrives(home, monkeypatch):
+    s = MaskingSession()
+    s.mask_text("email john.smith@acme.com", style=TOKENS)
+    label = s.registry_rows()[0]["label"]
+    receipts.append({"tokens": [label], "ts": _later(1)})
+    mappings.invalidate_cache()
+
+    calls = []
+    orig_tail = receipts.tail
+    monkeypatch.setattr(receipts, "tail", lambda *a, **kw: (calls.append(1), orig_tail(*a, **kw))[1])
+
+    assert mappings.snapshot(s)["rows"][0]["times_sent"] == 1
+    assert mappings.snapshot(s)["rows"][0]["times_sent"] == 1
+    assert len(calls) == 1
+
+    receipts.append({"tokens": [label], "ts": _later(2)})
+    assert mappings.snapshot(s)["rows"][0]["times_sent"] == 2
+    assert len(calls) == 2
+
+    monkeypatch.setenv("OMNA_HOME", str(home / "other"))
+    assert mappings.snapshot(s)["rows"][0]["times_sent"] == 0
+    assert len(calls) == 3
+
+
+@pytest.mark.anyio
+async def test_mappings_delete_immediately_removes_row_from_json(app_env):
+    session, client = app_env
+    session.mask_text("first@acme.com and second@acme.com", style=TOKENS)
+    k = config.dashboard_token(create=True)
+    auth = {"authorization": f"Bearer {k}"}
+
+    before = (await client.get("/omna/mappings.json", headers=auth)).json()
+    assert before["total"] == 2
+    victim = before["rows"][0]["label"]
+
+    deleted = await client.post("/omna/mappings/delete", headers=auth, json={"label": victim})
+    assert deleted.status_code == 200 and deleted.json()["ok"] is True
+
+    after = (await client.get("/omna/mappings.json", headers=auth)).json()
+    assert after["total"] == 1
+    assert all(r["label"] != victim for r in after["rows"])
+
+
+@pytest.mark.anyio
+async def test_mappings_json_handles_invalid_page_and_per_page(app_env):
+    session, client = app_env
+    session.mask_text("email john.smith@acme.com", style=TOKENS)
+    k = config.dashboard_token(create=True)
+    auth = {"authorization": f"Bearer {k}"}
+
+    r = await client.get("/omna/mappings.json?page=abc&per_page=xyz", headers=auth)
+    assert r.status_code == 200
+    assert r.json()["page"] == 1 and r.json()["per_page"] == 50
+
+    r2 = await client.get("/omna/mappings.json?page=99999999999999999999&per_page=0", headers=auth)
+    assert r2.status_code == 200
+    assert r2.json()["page"] == 1 and r2.json()["per_page"] == 1
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("path", ["/omna/mappings", "/omna/mappings.json", "/omna/mappings.csv"])
+async def test_mappings_routes_do_not_block_masking_on_the_event_loop(app_env, monkeypatch, path):
+    import asyncio
+    import threading
+
+    session, client = app_env
+    mappings.invalidate_cache()
+    k = config.dashboard_token(create=True)
+    started = threading.Event()
+    release = threading.Event()
+    orig_tail = receipts.tail
+
+    def slow_tail(*args, **kwargs):
+        started.set()
+        assert release.wait(timeout=5)
+        return orig_tail(*args, **kwargs)
+
+    monkeypatch.setattr(receipts, "tail", slow_tail)
+
+    req_task = asyncio.create_task(client.get(path, headers={"authorization": f"Bearer {k}"}))
+    for _ in range(100):
+        if started.is_set():
+            break
+        await asyncio.sleep(0.01)
+    assert started.is_set() and not req_task.done()
+
+    try:
+        r = await asyncio.wait_for(
+            client.post(
+                "/v1/messages",
+                json={"model": "m", "messages": [{"role": "user", "content": "Email blocked.test@acme.com"}]},
+                headers={"host": "127.0.0.1:7788", "anthropic-version": "2023-06-01"},
+            ),
+            timeout=2.0,
+        )
+        assert r.status_code == 200
+        assert any(row["value"] == "blocked.test@acme.com" for row in session.registry_rows())
+    finally:
+        release.set()
+
+    resp = await asyncio.wait_for(req_task, timeout=2.0)
+    assert resp.status_code == 200
+
+
+@pytest.mark.anyio
+async def test_deleting_while_the_page_reads_receipts_does_not_hold_up_masking(app_env, monkeypatch):
+    import asyncio
+    import threading
+    import time
+
+    session, client = app_env
+    session.mask_text("email asha@example.com", style=TOKENS)
+    label = session.registry_rows()[0]["label"]
+    mappings.invalidate_cache()
+    auth = {"authorization": f"Bearer {config.dashboard_token(create=True)}"}
+    started, release = threading.Event(), threading.Event()
+    orig_tail = receipts.tail
+
+    def slow_tail(*args, **kwargs):
+        started.set()
+        release.wait(timeout=3)
+        return orig_tail(*args, **kwargs)
+
+    monkeypatch.setattr(receipts, "tail", slow_tail)
+    page = asyncio.create_task(client.get("/omna/mappings.json", headers=auth))
+    try:
+        while not started.is_set():
+            await asyncio.sleep(0.01)
+        t = time.monotonic()
+        r = await client.post("/omna/mappings/delete", headers=auth, json={"label": label})
+        assert r.json()["ok"] is True
+        assert time.monotonic() - t < 1.0
+    finally:
+        release.set()
+    assert (await page).status_code == 200
