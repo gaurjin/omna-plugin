@@ -27,7 +27,7 @@ But we built it, so you should not take our word for it.
 
 So we decided to run an experiment, and we would like you in it.
 
-From **January 1 to June 30, 2027**, take Omna into your real work. You can join any time until June 30. There is no assignment. It is a blank canvas. Use it every day. Guard your team. Teach a class. Make videos. Bring a client. Or do something we never thought of. Then tell us what you found: where it held, and where it broke.
+From **January 1 to June 30, 2027**, take Omna into your real work. You can join any time until June 30. There is no assignment. It is a blank canvas. Use it every day. Guard your team. Make videos. Bring a client. Or do something we never thought of. Then tell us what you found: where it held, and where it broke.
 
 **One thing is certain.** Everyone gets the proof report free for 30 days, and pays for it after that. Guardians don't: for you and your team of up to 20 people, the report stays free until June 30, 2029.
 
