@@ -1,5 +1,7 @@
 # Omna — Mask it. Prove it.
 
+[![Omna Guardians. Join the experiment. January 1 to June 30, 2027. Read the invitation.](https://raw.githubusercontent.com/gaurjin/omna-plugin/main/assets/guardians/guardians-join.png)](https://github.com/gaurjin/omna-plugin/blob/main/GUARDIANS.md)
+
 [![Did you leak something to AI today? Watch the Omna Guardians video on YouTube.](https://raw.githubusercontent.com/gaurjin/omna-plugin/main/docs/images/guardians-video-top.jpg)](https://youtu.be/UbRyM-NfsvM)
 
 > [!IMPORTANT]
