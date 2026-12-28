@@ -19,6 +19,6 @@ Add your profile here. It is the last step to become a Guardian, and it makes yo
    - Where to see my work: links
    ```
 
-5. Click "Commit changes", then "Propose changes", then "Create pull request".
+5. Click "Commit changes", then "Propose changes", then "Create pull request". GitHub may show a form for code changes. For a profile, skip it: leave the form as it is.
 
 Share only what you are happy to make public. No email, no phone number. It stays in the project's history, even if you delete it later.
