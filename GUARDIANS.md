@@ -27,7 +27,7 @@ But we built it, so you should not take our word for it.
 
 So we decided to run an experiment, and we would like you in it.
 
-From **January 1 to June 30, 2027**, take Omna into your real work. There is no assignment. It is a blank canvas. Use it every day. Guard your team. Teach a class. Make videos. Bring a client. Or do something we never thought of. Then tell us what you found: where it held, and where it broke.
+From **January 1 to June 30, 2027**, take Omna into your real work. You can join any time until June 30. There is no assignment. It is a blank canvas. Use it every day. Guard your team. Teach a class. Make videos. Bring a client. Or do something we never thought of. Then tell us what you found: where it held, and where it broke.
 
 **One thing is certain.** Everyone gets the proof report free for 30 days, and pays for it after that. Guardians don't: for you and your team of up to 20 people, the report stays free until June 30, 2029.
 
@@ -41,10 +41,22 @@ Gifts are not promised. But when the work is good, we may write to you ourselves
 
 ## Join the experiment
 
-1. **Get Omna.** The [Omna Chrome extension](https://chromewebstore.google.com/detail/omna/nnkjconloimokalfdghmhifcangdbmnc), or the Omna plugin for Mac and Linux: `curl -fsSL https://omna.dev/cli/install.sh | bash`
-2. **Sign up.** It takes two minutes on [omna.dev/guardians](https://omna.dev/guardians). You can bring your team there too.
-3. **Open your blank canvas.** After you sign up, one button opens it on GitHub. This public page is your [Guardian log](https://github.com/gaurjin/omna-plugin/discussions/categories/guardian-logs), and only work in your log counts.
-4. **Add your profile.** Add one small file about yourself to the [guardians folder](https://github.com/gaurjin/omna-plugin/tree/main/guardians). Once we accept it, you're one of Omna's contributors.
+**Get Omna.** The [Omna Chrome extension](https://chromewebstore.google.com/detail/omna/nnkjconloimokalfdghmhifcangdbmnc), or the Omna plugin for Mac and Linux: `curl -fsSL https://omna.dev/cli/install.sh | bash`
+
+**Both steps below are required. You're a Guardian only when you've done both.** You need a free GitHub account for 1B and 2.
+
+### Step 1. Tell us who you are
+
+We need this in two places, for our records. The information is similar.
+
+- **A. On our website (required).** Sign up on [omna.dev/guardians](https://omna.dev/guardians) with your name, email and country. It takes less than two minutes. You can bring your team there too.
+- **B. On GitHub (required).** Add your profile to the [guardians folder](https://github.com/gaurjin/omna-plugin/tree/main/guardians): one small file that says who you are, where you're based and your plan as a Guardian. It takes a few minutes, and you do it once. Once we accept it, you're one of Omna's contributors.
+
+### Step 2. Show us your work (required)
+
+Fill your [Guardian log](https://github.com/gaurjin/omna-plugin/discussions/categories/guardian-logs) on GitHub: what you tried with Omna, what it hid and what it missed. After you sign up, one button opens your blank canvas. This public page is your log, and only work in your log counts.
+
+How often is up to you. Update it every day, once a week, once a month, or just once at the end to show something great.
 
 Free to join. Open to adults 18 and older, anywhere in the world where local law allows.
 
