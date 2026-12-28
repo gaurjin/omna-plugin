@@ -23,7 +23,11 @@ will let you check a fake value without sending anything anywhere.
 
 ### Checklist: reporting a missed secret or personal detail
 
-Send your report privately (see above), and check that it has:
+A miss you can show with a made-up value is not a security problem.
+You can post it in public, for example in your Guardian log. If real
+private information got through, or you found a security problem,
+report it privately (see above). Either way, check that your report
+has:
 
 - [ ] A fake look-alike value, never the real one
 - [ ] The output of `omna version`
