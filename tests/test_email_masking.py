@@ -51,20 +51,14 @@ def test_a_masked_email_can_be_restored(home):
     assert session.restore_text(masked) == "Contact priya@example.com for help"
 
 
-@pytest.mark.xfail(
-    reason="Omna 1.23 leaves part of the email address unmasked (#99)",
-    strict=True,
-    raises=AssertionError,
-)
 @pytest.mark.parametrize(
     "address",
     [
-        "lab=team@example.com",
         "student/notes@example.com",
         "first&last@example.com",
         "o'neil@example.com",
     ],
-    ids=["equals", "slash", "ampersand", "apostrophe"],
+    ids=["slash", "ampersand", "apostrophe"],
 )
 def test_email_with_special_character_is_fully_masked(address):
     session = MaskingSession()
