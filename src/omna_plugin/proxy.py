@@ -689,21 +689,25 @@ def create_app(
             receipts_page.snapshot, int(days) if days.isascii() and days.isdigit() and len(days) < 4 else 1,
             q.get("only", "all"), q.get("q", "")[:100], q.get("open", ""), q.get("have", "")), headers=_NO_STORE)
 
+    def _int_param(raw: str | None, default: int) -> int:
+        return int(raw) if raw and raw.isascii() and raw.isdigit() and len(raw) <= 6 else default
+
     async def mappings_page(request: Request) -> Response:
         if not _dashboard_ok(request):
             return _page_or_401(request)
-        return Response(mappings.render(mappings.snapshot(session)), media_type="text/html; charset=utf-8",
-                         headers=_NO_STORE)
+        d = await asyncio.to_thread(mappings.snapshot, session)
+        return Response(mappings.render(d), media_type="text/html; charset=utf-8", headers=_NO_STORE)
 
     async def mappings_json(request: Request) -> Response:
         if not _dashboard_ok(request):
             return _unauthorised()
         q = request.query_params
-        d = mappings.snapshot(
+        d = await asyncio.to_thread(
+            mappings.snapshot,
             session,
             q=q.get("q", ""), kind=q.get("kind", ""),
             sort=q.get("sort", "created"), dir=q.get("dir", "desc"),
-            page=int(q.get("page", "1") or "1"), per_page=int(q.get("per_page", "50") or "50"),
+            page=_int_param(q.get("page"), 1), per_page=_int_param(q.get("per_page"), 50),
             reveal=q.get("reveal", ""),
         )
         return JSONResponse(d, headers=_NO_STORE)
@@ -711,7 +715,9 @@ def create_app(
     async def mappings_csv(request: Request) -> Response:
         if not _dashboard_ok(request):
             return _unauthorised()
-        text = mappings.render_csv(session, reveal=request.query_params.get("reveal") == "all")
+        text = await asyncio.to_thread(
+            mappings.render_csv, session, reveal=request.query_params.get("reveal") == "all"
+        )
         return Response(text, media_type="text/csv; charset=utf-8",
                         headers={**_NO_STORE, "content-disposition": 'attachment; filename="omna-mappings.csv"'})
 
@@ -742,6 +748,8 @@ def create_app(
             body = {}
         label = str((body or {}).get("label") or "")
         ok = bool(label) and session.delete_mapping(label)
+        if ok:
+            mappings.invalidate_cache()
         return JSONResponse({"ok": ok}, headers=_NO_STORE)
 
     async def mappings_clear(request: Request) -> Response:
