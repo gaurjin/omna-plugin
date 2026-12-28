@@ -1,5 +1,7 @@
 # Omna Guardians
 
+New here? Start with [the invitation](https://github.com/gaurjin/omna-plugin/blob/main/GUARDIANS.md), then read [the guide](https://github.com/gaurjin/omna-plugin/blob/main/GUARDIANS-GUIDE.md).
+
 Add your profile here. It is the last step to become a Guardian, and it makes you one of Omna's contributors.
 
 1. Hide your email first: in your [GitHub settings](https://github.com/settings/emails), open Emails and turn on "Keep my email addresses private". Otherwise it can become public.
