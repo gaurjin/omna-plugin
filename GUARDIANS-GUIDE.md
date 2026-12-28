@@ -1,5 +1,14 @@
 # The Guardian guide
 
+<a href="#3-your-first-test-in-ten-minutes">
+  <picture>
+    <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="./assets/guardians/guardian-guide-mobile-dark.png">
+    <source media="(max-width: 640px)" srcset="./assets/guardians/guardian-guide-mobile.png">
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/guardians/guardian-guide-dark.png">
+    <img src="./assets/guardians/guardian-guide.png" alt="Test it. Try to break it. Jump to the 10-minute Omna test with made-up data in section 3." width="100%">
+  </picture>
+</a>
+
 [← Back to the invitation](https://github.com/gaurjin/omna-plugin/blob/main/GUARDIANS.md)
 
 ## 1. How to join
@@ -8,7 +17,9 @@
 
 **Open your blank canvas.** After you sign up, press "Open my blank canvas". A page opens on GitHub, and it is yours. This is your Guardian log, and its number is your Guardian ID. Write, paste links, add pictures or videos, in your own way. Come back and add more whenever you like. You can also start it from [Guardian logs](https://github.com/gaurjin/omna-plugin/discussions/categories/guardian-logs).
 
-You are a Guardian once you have done both. You need a free GitHub account for your log. If you do not have one, write to us and we will help.
+**Add your profile.** Add one small file about yourself to the [guardians folder](https://github.com/gaurjin/omna-plugin/tree/main/guardians). The folder shows how. Once we accept it, you appear in the Contributors box on the Omna plugin page.
+
+You are a Guardian once you have done all three. You need a free GitHub account for your log. If you do not have one, write to us and we will help.
 
 Your log is public, so share only what you are happy to show everyone. We will ask before featuring you in our posts or videos.
 

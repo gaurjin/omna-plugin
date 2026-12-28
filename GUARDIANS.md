@@ -1,6 +1,13 @@
 # Omna Guardians: a six-month experiment
 
-**Watch the video on YouTube:** [Did you leak something to AI today?](https://www.youtube.com/watch?v=UbRyM-NfsvM)
+<a href="https://www.youtube.com/watch?v=UbRyM-NfsvM">
+  <picture>
+    <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="./assets/guardians/guardians-video-mobile-dark.png">
+    <source media="(max-width: 640px)" srcset="./assets/guardians/guardians-video-mobile.png">
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/guardians/guardians-video-dark.png">
+    <img src="./assets/guardians/guardians-video.png" alt="Did you leak something to AI today? Watch the Omna Guardians video on YouTube. Omna masks a sample email address on the device." width="100%">
+  </picture>
+</a>
 
 A few weeks ago we sat down as a team and asked ourselves one hard question.
 
@@ -37,6 +44,7 @@ Gifts are not promised. But when the work is good, we may write to you ourselves
 1. **Get Omna.** The [Omna Chrome extension](https://chromewebstore.google.com/detail/omna/nnkjconloimokalfdghmhifcangdbmnc), or the Omna plugin for Mac and Linux: `curl -fsSL https://omna.dev/cli/install.sh | bash`
 2. **Sign up.** It takes two minutes on [omna.dev/guardians](https://omna.dev/guardians). You can bring your team there too.
 3. **Open your blank canvas.** After you sign up, one button opens it on GitHub. This public page is your [Guardian log](https://github.com/gaurjin/omna-plugin/discussions/categories/guardian-logs), and only work in your log counts.
+4. **Add your profile.** Add one small file about yourself to the [guardians folder](https://github.com/gaurjin/omna-plugin/tree/main/guardians). Once we accept it, you're one of Omna's contributors.
 
 Free to join. Open to adults 18 and older, anywhere in the world where local law allows.
 
