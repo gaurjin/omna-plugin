@@ -146,8 +146,8 @@ def _rows(session: MaskingSession) -> list[dict]:
 
 
 def invalidate_cache() -> None:
-    with _LOCK:
-        _usage_cache.update(key=None, data=None)
+    # No lock: this runs on the loop that masks, and a page may hold the lock for a long read.
+    _usage_cache["key"] = None
 
 
 def _sort_key(field: str):

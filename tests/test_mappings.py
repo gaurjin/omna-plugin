@@ -406,3 +406,36 @@ async def test_mappings_routes_do_not_block_masking_on_the_event_loop(app_env, m
 
     resp = await asyncio.wait_for(req_task, timeout=2.0)
     assert resp.status_code == 200
+
+
+@pytest.mark.anyio
+async def test_deleting_while_the_page_reads_receipts_does_not_hold_up_masking(app_env, monkeypatch):
+    import asyncio
+    import threading
+    import time
+
+    session, client = app_env
+    session.mask_text("email asha@example.com", style=TOKENS)
+    label = session.registry_rows()[0]["label"]
+    mappings.invalidate_cache()
+    auth = {"authorization": f"Bearer {config.dashboard_token(create=True)}"}
+    started, release = threading.Event(), threading.Event()
+    orig_tail = receipts.tail
+
+    def slow_tail(*args, **kwargs):
+        started.set()
+        release.wait(timeout=3)
+        return orig_tail(*args, **kwargs)
+
+    monkeypatch.setattr(receipts, "tail", slow_tail)
+    page = asyncio.create_task(client.get("/omna/mappings.json", headers=auth))
+    try:
+        while not started.is_set():
+            await asyncio.sleep(0.01)
+        t = time.monotonic()
+        r = await client.post("/omna/mappings/delete", headers=auth, json={"label": label})
+        assert r.json()["ok"] is True
+        assert time.monotonic() - t < 1.0
+    finally:
+        release.set()
+    assert (await page).status_code == 200
