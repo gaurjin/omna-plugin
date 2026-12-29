@@ -12,7 +12,7 @@ Removing a value permanently instead of swapping it for a reversible token. A re
 
 ## Restore on reply
 
-An optional setting (off by default) that swaps tokenized personal-data stand-ins back to their real values in the text you read. Secrets stay tokenized inside agent tool calls unless you explicitly opt in.
+An optional setting (off by default) that brings back all real values in the text you read, secrets included. Only an agent's tool calls keep secrets hidden unless you explicitly opt in.
 
 ## Allowlist
 
@@ -28,7 +28,7 @@ One hash-chained entry in `receipts.jsonl` recording what a request contained (k
 
 ## Fingerprint
 
-A short, machine-keyed label Omna computes from a value or `ruleset.json` so it can count repeat occurrences without saving the original value.
+A short label Omna computes from a value (machine-keyed) or from `ruleset.json` so it can count repeat occurrences and note rule changes without saving the original value.
 
 ## Registry
 
