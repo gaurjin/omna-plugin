@@ -48,7 +48,8 @@ def test_150_small_pngs_an_agent_read_are_not_changed(pipe, w, colours):
             {"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"t{i}", "content": [
                 {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}}]}]}]}
         masked, st = pipe.mask_json(body)
-        changed += masked != body or st.not_masked != "image"
+        # "image" where a picture cannot be read (Linux); read and found clean on a Mac (open item 82).
+        changed += masked != body or st.not_masked not in ("", "image")
     assert changed == 0
 
 

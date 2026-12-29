@@ -250,6 +250,7 @@ class MaskingSession:
         self.not_web: set[str] = set()                      # fingerprints that counted
         self.unread_seen: set[str] = set()                  # pictures/files named "Sent as-is" (body.mask_body)
         self.file_cache: OrderedDict[str, tuple] = OrderedDict()   # body._office_file, by file + style
+        self.picture_cache: OrderedDict[str, tuple] = OrderedDict()   # body._picture, by picture + settings
         self._junk_dropped = False
         self._not_typed: set[str] = set()
         self._known_epoch = 0   # bumped whenever a known value is dropped

@@ -21,11 +21,11 @@ import json
 import os
 import re
 
-from . import office, picture, receipts, sites, turns
+from . import office, picture, policy, receipts, sites, turns
 from .policy import live_policy
 from . import ruleset as ruleset_file
 from . import smart as smart_models
-from .engine import TOKEN_RE, MaskingSession, MaskResult, sending_site
+from .engine import TOKEN_RE, MaskingSession, MaskResult, _drop_not_values, sending_site
 from .engine import learn_names as engine_learn_names
 from .style import TOKENS
 
@@ -231,14 +231,60 @@ def _office_file(raw: bytes, visit, detect, cache=None, style: str = ""):
     return done
 
 
-def _packed(prefix: str, payload: str, media: str, visit, detect=None, read: list | None = None, cache=None, style: str = ""):
+# The strictest service refuses a picture over 5 MB of base64 (Amazon Bedrock;
+# Anthropic's own API: 10 MB, docs read 2026-12-29).
+PICTURE_MAX = 5_000_000
+# shortcut: a chat with more blacked-out pictures than this has the oldest read again each turn.
+_PICTURES_KEPT = 100_000_000
+
+
+def _picture(payload: str, raw: bytes, session, style: str, tally) -> tuple[str, str | None]:
+    """A picture sent as base64 (open item 82): (the same picture with the lines
+    holding a value blacked out, None), or (as it came, the receipt word) when
+    that can't be done safely — the same rules as an uploaded picture
+    (``Pipeline._mask_plain_file``). ``tally`` gets what was found.
+
+    Claude Code resends the whole chat every turn: the answer is kept, so each
+    picture is read once and goes out as the same bytes every turn."""
+    if not policy.file_uploads_on():
+        return payload, "uploads-off"
+    key = style + "\x00" + ruleset_file.fingerprint() + "\x00" + hashlib.sha256(raw).hexdigest()
+    cache = session.picture_cache
+    known = cache.get(key)
+    if known is None:
+        def detect(text: str) -> list[dict]:
+            found = smart_models.detect(text, session.smart, session._ruleset_arg())
+            return _drop_not_values(text, {"spans": found})["spans"] if found else found
+        try:
+            done = picture.redact(raw, detect)
+        except Exception:            # an odd picture: it goes as it is, the message is never held up
+            done = None
+        out, st = (None, None) if done is None else (
+            None if done[0] == raw else base64.b64encode(done[0]).decode("ascii"), done[1])
+        if out and len(out) > max(PICTURE_MAX, len(payload)):
+            out = st = None
+        known = cache[key] = (out, st)
+        while len(cache) > 1 and sum(len(o or "") for o, _ in list(cache.values())) > _PICTURES_KEPT:
+            cache.popitem(last=False)
+    out, st = known
+    if st is None:
+        return payload, "image"
+    if st["finds"]:
+        tally(MaskResult("", counts=st["counts"], secrets=st["secrets"], pii=st["pii"],
+                         by_layer=st["by_layer"], validated=st["validated"], finds=st["finds"]))
+    return out or payload, None
+
+
+def _packed(prefix: str, payload: str, media: str, visit, detect=None, read: list | None = None, cache=None, style: str = "",
+            see=None):
     """``payload`` claims to be base64. (replacement, receipt word(s) or None):
 
     * not base64 at all  -> it is readable text: masked as text;
     * base64 of text     -> decoded, masked, packed again (byte-identical
                             when nothing in it needed masking);
     * base64 of a Word / Excel / OpenDocument file -> masked inside, stays that file;
-    * base64 of bytes    -> left exactly as it is, and named in the receipt.
+    * base64 of a picture -> its private lines blacked out (``see``, ``_picture``);
+    * base64 of other bytes -> left exactly as it is, and named in the receipt.
 
     ``read``: a file Omna opened and checked is added to it (its fingerprint), so
     the report counts it under "Uploads protected" like a file uploaded the
@@ -255,6 +301,11 @@ def _packed(prefix: str, payload: str, media: str, visit, detect=None, read: lis
             if out == raw:
                 return prefix + payload, unread or None
             return prefix + base64.b64encode(out).decode("ascii"), unread or None
+    if see is not None and office.unmaskable_kind(raw) == "image":
+        out, word = see(payload, raw)
+        if word is None and read is not None:
+            read.append(hashlib.sha256(raw).hexdigest())
+        return prefix + out, word
     text = _as_text(raw)
     if text is None:
         if len(payload) <= _SHORT_PAYLOAD and not office.unmaskable_kind(raw):
@@ -301,7 +352,8 @@ def _text_in_data_url(value: str, visit) -> str | None:
     return prefix + base64.b64encode(masked.encode("utf-8")).decode("ascii")
 
 
-def _media(parent: dict | None, key: str | None, value: str, visit, detect=None, read: list | None = None, cache=None, style: str = ""):
+def _media(parent: dict | None, key: str | None, value: str, visit, detect=None, read: list | None = None, cache=None, style: str = "",
+           see=None):
     """A value in a place that carries a FILE (a picture, a PDF, a file as
     base64 or a ``data:`` address). Returns (replacement, receipt word or None).
 
@@ -317,11 +369,11 @@ def _media(parent: dict | None, key: str | None, value: str, visit, detect=None,
         media, prefix, payload = (m[1] or "text/plain"), _data_prefix(m, visit), value[m.end():]
         if not m[3]:
             return prefix + visit(payload), None          # "data:text/plain,the text itself"
-        return _packed(prefix, payload, media, visit, detect, read, cache, style)
+        return _packed(prefix, payload, media, visit, detect, read, cache, style, see)
     media = str((parent or {}).get("media_type") or (parent or {}).get("mime_type") or "")
     if not media and key in ("image_url", "b64_json"):
         media = "image/"
-    return _packed("", value, media, visit, detect, read, cache, style)
+    return _packed("", value, media, visit, detect, read, cache, style, see)
 
 
 _MEDIA_KEYS = frozenset({"data", "url", "image_url", "b64_json", "file_data"})
@@ -987,6 +1039,39 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
 
     own = sites.as_is(sending_site()) if person is not None else frozenset()
 
+    def tally(r: MaskResult, s: str, key: str | None) -> None:
+        """Add what was found in one text or picture (``s``) to this request's counts."""
+        # A website may carry the typed message in two fields (Perplexity, Poe): one message.
+        where, its_line = _origin.get()
+        count = where not in ("again", "web") and (
+            person is None or not _in_person_text.get() or said_in.setdefault(s, key) == key)
+        if r.finds:
+            finds.append(r.finds)
+            fps = {x for f in r.finds for x in f.get("fp") or ()}
+            if count:
+                sent.append([{**f, "from": where, **({"msg": its_line} if its_line and its_line != line else {})} for f in r.finds])
+                session.web_only -= fps
+                session.not_web |= fps
+            elif where == "web":
+                session.web_only |= fps - session.not_web
+            elif where == "again":       # a page's own details, repeated by the AI, are no duplicates of yours
+                again.append([f for f in r.finds if not f.get("fp") or set(f["fp"]) - session.web_only])
+        for k, n in r.counts.items():
+            c[k] = c.get(k, 0) + n
+        if r.secrets:
+            c["_secrets"] = c.get("_secrets", 0) + r.secrets
+        if r.pii:
+            c["_pii"] = c.get("_pii", 0) + r.pii
+        if r.validated and count:
+            c["_validated"] = c.get("_validated", 0) + r.validated
+        if r.left_visible:
+            c["_left_visible"] = c.get("_left_visible", 0) + r.left_visible
+        if r.always_masked:
+            c["_always_masked"] = c.get("_always_masked", 0) + r.always_masked
+        for layer, n in r.by_layer.items():
+            k = f"_layer_{layer}"
+            c[k] = c.get(k, 0) + n
+
     def fn(s: str, key: str | None = None, _in_tool: bool = False) -> str:
         if key in own or (website and (key or "").lower() in ROBOT_CHECK_KEYS):
             return s            # the company's security check (``sites.Site.as_is``), any website
@@ -1042,36 +1127,7 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
             if r2.masked.startswith(head) and r2.masked[len(head):] != s:
                 r, masked = r2, r2.masked[len(head):]   # never edit r2: the engine caches it
         labels.extend(r.labels)
-        # A website may carry the typed message in two fields (Perplexity, Poe): one message.
-        where, its_line = _origin.get()
-        count = where not in ("again", "web") and (
-            person is None or not _in_person_text.get() or said_in.setdefault(s, key) == key)
-        if r.finds:
-            finds.append(r.finds)
-            fps = {x for f in r.finds for x in f.get("fp") or ()}
-            if count:
-                sent.append([{**f, "from": where, **({"msg": its_line} if its_line and its_line != line else {})} for f in r.finds])
-                session.web_only -= fps
-                session.not_web |= fps
-            elif where == "web":
-                session.web_only |= fps - session.not_web
-            elif where == "again":       # a page's own details, repeated by the AI, are no duplicates of yours
-                again.append([f for f in r.finds if not f.get("fp") or set(f["fp"]) - session.web_only])
-        for k, n in r.counts.items():
-            c[k] = c.get(k, 0) + n
-        if r.secrets:
-            c["_secrets"] = c.get("_secrets", 0) + r.secrets
-        if r.pii:
-            c["_pii"] = c.get("_pii", 0) + r.pii
-        if r.validated and count:
-            c["_validated"] = c.get("_validated", 0) + r.validated
-        if r.left_visible:
-            c["_left_visible"] = c.get("_left_visible", 0) + r.left_visible
-        if r.always_masked:
-            c["_always_masked"] = c.get("_always_masked", 0) + r.always_masked
-        for layer, n in r.by_layer.items():
-            k = f"_layer_{layer}"
-            c[k] = c.get(k, 0) + n
+        tally(r, s, key)
         return masked
 
     not_read: list[str] = []
@@ -1087,11 +1143,13 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
         return smart_models.detect(text, session.smart, session._ruleset_arg())
 
     def media(parent: dict | None, key: str | None, value: str) -> str:
+        # The smart model in use is part of the file cache's key, like
+        # plain text's: smart masking switched on re-reads a resent file.
+        made_with = f"{style}\x00{smart_models.model_now(session.smart)}"
         out, word = _media(parent, key, value, lambda text: fn(text, key), detect, files_read,
-                           getattr(session, "file_cache", None),
-                           # The smart model in use is part of the file cache's key, like
-                           # plain text's: smart masking switched on re-reads a resent file.
-                           f"{style}\x00{smart_models.model_now(session.smart)}")
+                           getattr(session, "file_cache", None), made_with,
+                           lambda payload, raw: _picture(payload, raw, session, made_with,
+                                                         lambda r: tally(r, payload, key)))
         if not word:
             return out
         h = hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()

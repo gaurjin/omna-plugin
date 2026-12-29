@@ -543,7 +543,7 @@ always exactly one masker per message, and the two never swap each other's value
 ## What it refuses
 
 A request Omna cannot read (a new format, compression, anything unexpected) goes as it is, and the receipt says `file-not-masked:could-not-read` (counted as "Sent as-is"). The one thing Omna refuses (`400 omna_refused`, never forwarded) is a request where it CAN read a **secret** and fails to hide it. What that looks like from start to finish: [docs/refused-request.md](docs/refused-request.md).
-Uploads (`/v1/files` and other non-JSON bodies) are masked like an attached file: text, code, Word and Excel are masked; audio, video and anything Omna cannot read go as they are and the receipt says `file-not-masked:<kind>` or `passthrough:<why>`. With **File uploads** switched off (menu bar → Settings), every file goes as it is and the receipt says `file-not-masked:uploads-off`. A file's **name** is never changed; what is inside it is masked. On a Mac, a PDF or picture has each value blacked out and stays a PDF or picture. Pictures and PDFs **inside an agent's request** (base64) are never changed, and the receipt names them the same way.
+Uploads (`/v1/files` and other non-JSON bodies) are masked like an attached file: text, code, Word and Excel are masked; audio, video and anything Omna cannot read go as they are and the receipt says `file-not-masked:<kind>` or `passthrough:<why>`. With **File uploads** switched off (menu bar → Settings), every file goes as it is and the receipt says `file-not-masked:uploads-off`. A file's **name** is never changed; what is inside it is masked. On a Mac, a PDF or picture has each value blacked out and stays a PDF or picture. The same goes for a picture **inside an agent's request** (base64). A PDF inside an agent's request is never changed, and the receipt names it.
 If the proxy is not running, the tool's requests fail to connect: nothing leaves unmasked.
 If masking itself fails at the system door (an engine error, a full disk), the message goes as it is and the
 receipt says `file-not-masked:could-not-read` (counted as "Sent as-is") — unless Omna can still see a secret in it:
@@ -585,7 +585,7 @@ non-stop work so a long job does not overheat a fanless Mac; a 2-minute rest bri
 ## Where masking stops
 
 Every limit, and what happens past it. Omna never pretends a file was masked: anything it could not
-mask goes as it is, `omna log` says `NOT masked: ...`, and `omna report` counts it under **Sent as-is**: zip and other compressed files, unknown file types, a Word/Excel file that cannot be opened, a value left in a hidden place of a Word/Excel file (formula, sheet name, link, property), pictures inside a Word/Excel file, scanned PDF pages, a value in a PDF's properties or comments, and pictures or PDFs inside an agent's request.
+mask goes as it is, `omna log` says `NOT masked: ...`, and `omna report` counts it under **Sent as-is**: zip and other compressed files, unknown file types, a Word/Excel file that cannot be opened, a value left in a hidden place of a Word/Excel file (formula, sheet name, link, property), pictures inside a Word/Excel file, scanned PDF pages, a value in a PDF's properties or comments, and PDFs inside an agent's request.
 
 | What you send | Masked? | Limit | Past the limit |
 |---|---|---|---|
