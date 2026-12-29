@@ -40,7 +40,11 @@ _TAG_RE = re.compile(r"<(/?)([A-Za-z_][\w.\-]*:)?([A-Za-z_][\w.\-]*)((?:\s[^>]*?
 _SPACE_ATTR_RE = re.compile(r"\sxml:space\s*=")
 _AUTHOR_RE = re.compile(r'(\sw:author=")([^"]*)(")')
 _NUM_CELL_RE = re.compile(r"<c\b([^>]*?)>\s*<v>([^<]*)</v>\s*</c>")
-_CELL_TYPE_RE = re.compile(r'\st="([^"]*)"')
+# Words written straight into the cell: what many websites' Excel exports hold, and a formula's
+# text result. Group 1 is the text shown; a formula before it stays as it is.
+_TEXT_CELL_RE = re.compile(r"""<(?:\w+:)?c\b[^>]*\st\s*=\s*["']str["'][^>]*>\s*(?:<(?:\w+:)?f\b[^>]*?(?:/>|>[^<]*</(?:\w+:)?f>)\s*)?"""
+                           r"<(?:\w+:)?v\b[^>]*>([^<]+)<")
+_CELL_TYPE_RE = re.compile(r"""\st\s*=\s*["']([^"']*)["']""")
 
 
 @dataclass
@@ -434,6 +438,11 @@ def _mask_part(xml: str, rules: _Rules, mask: Mask, excel_sheet: bool) -> str:
             new = mask(name) if name.strip() else name
             if new != name:
                 edits.append((m.start(2), m.end(2), _escape(new).replace('"', "&quot;")))
+    if excel_sheet:
+        cells = list(_TEXT_CELL_RE.finditer(xml))
+        shown = [html.unescape(m.group(1)) for m in cells]
+        edits.extend((m.start(1), m.end(1), _escape(new))
+                     for m, old, new in zip(cells, shown, _mask_units(shown, mask)) if new != old)
     if rules is _ODF_TEXT:
         edits.extend(_ods_number_cell_edits(xml, mask))
     out = _apply(xml, edits)

@@ -199,6 +199,26 @@ def test_a_phone_number_stored_as_a_number_becomes_a_text_cell(tmp_path, monkeyp
     assert re.search(r'<c r="B4" t="inlineStr"><is><t>\[PHONE_\d+\]</t></is></c>', sheet), sheet
 
 
+def test_text_kept_inside_the_cell_is_masked(tmp_path, monkeypatch):
+    """Websites that export to Excel write the words straight into the cell (t="str"),
+    and Excel keeps a formula's text result the same way."""
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    sheet = ('<worksheet><sheetData>'
+             f'<row r="1"><c r="A1" t="str"><v>{EMAIL}</v></c><c r="B1" s="2" t="str"><v>Smith &amp; Sons</v></c></row>'
+             f'<row r="2"><c r="A2" t="str"><f>A9&amp;B9</f><v>{EMAIL}</v></c><c r="B2" t="str"><f t="shared" si="0"/><v>{EMAIL2}</v></c></row>'
+             '<row r="3"><c r="A3" t="str"/><c r="B3"><v>42</v></c><c r="C3" t="b"><v>1</v></c></row>'
+             f'<x:row r="4"><x:c r="A4" t="str"><x:v>ssn {SSN}</x:v></x:c></x:row>'
+             f"<row r='5'><c r='A5' t='str'><v>{EMAIL}</v></c><c r='B5' t = 'str'><v>{EMAIL2}</v></c></row>"
+             '</sheetData></worksheet>')
+    masked, stats = pipeline().mask_file(zip_of({"xl/workbook.xml": "<workbook/>", "xl/worksheets/sheet1.xml": sheet}), "")
+    out = parts(masked)["xl/worksheets/sheet1.xml"].decode()
+    for real in (EMAIL, EMAIL2, SSN):
+        assert real not in out, out
+    # only the words changed: same cells, same formulas, same type
+    assert STAND_IN.sub("X", out) == sheet.replace(EMAIL, "X").replace(EMAIL2, "X").replace(SSN, "X")
+    assert stats.pii >= 3
+
+
 def test_nothing_to_mask_gives_back_the_very_same_bytes(tmp_path, monkeypatch):
     monkeypatch.setenv("OMNA_HOME", str(tmp_path))
     clean = zip_of({"word/document.xml": f'<w:document {W}><w:body><w:p><w:r><w:t>Hello there</w:t></w:r></w:p></w:body></w:document>'})
