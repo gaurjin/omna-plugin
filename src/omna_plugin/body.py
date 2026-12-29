@@ -1039,6 +1039,12 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
 
     own = sites.as_is(sending_site()) if person is not None else frozenset()
 
+    def not_the_persons(key: str | None) -> bool:
+        """The company's security check (``sites.Site.as_is``), any website; or, on a
+        website, anything but the person's fields (decision 1, rebuild 2026-12-07)."""
+        return key in own or (website and (key or "").lower() in ROBOT_CHECK_KEYS) or (
+            careful and person is not None and not _in_person_text.get())
+
     def tally(r: MaskResult, s: str, key: str | None) -> None:
         """Add what was found in one text or picture (``s``) to this request's counts."""
         # A website may carry the typed message in two fields (Perplexity, Poe): one message.
@@ -1073,10 +1079,8 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
             c[k] = c.get(k, 0) + n
 
     def fn(s: str, key: str | None = None, _in_tool: bool = False) -> str:
-        if key in own or (website and (key or "").lower() in ROBOT_CHECK_KEYS):
-            return s            # the company's security check (``sites.Site.as_is``), any website
-        if careful and person is not None and not _in_person_text.get():
-            return s            # a website: only the person's fields (decision 1, rebuild 2026-12-07)
+        if not_the_persons(key):
+            return s
         if careful and person is not None and (key in sites.LABEL_KEYS or is_id_key(key)):
             return s            # the site's label next to the typed words: a file's name, id, picture pointer (decision 1)
         only = ONLY_IN_IDS if careful and is_id_key(key) else None
@@ -1148,6 +1152,7 @@ def mask_body(session: MaskingSession, obj, style: str = TOKENS, careful: bool =
         made_with = f"{style}\x00{smart_models.model_now(session.smart)}"
         out, word = _media(parent, key, value, lambda text: fn(text, key), detect, files_read,
                            getattr(session, "file_cache", None), made_with,
+                           None if not_the_persons(key) else
                            lambda payload, raw: _picture(payload, raw, session, made_with,
                                                          lambda r: tally(r, payload, key)))
         if not word:

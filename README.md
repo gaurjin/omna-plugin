@@ -592,7 +592,7 @@ mask goes as it is, `omna log` says `NOT masked: ...`, and `omna report` counts 
 | Messages from AI tools, chat sites and agents | Yes | none | — |
 | Text, `.env`, code files | Yes, same format | none | — |
 | Word `.docx`, Excel `.xlsx` / `.xlsb` / `.xls`, LibreOffice `.odt` / `.ods`, `.rtf` | Yes, inside the file — formatting kept | 200 MB unzipped | goes as it is, logged |
-| Pictures, screenshots | **Mac only** — each line holding a value is blacked out | 100 MB per picture; a rotated photo is not masked | goes as it is, logged |
+| Pictures, screenshots | **Mac only** — each line holding a value is blacked out | 100 MB per picture, or 5 MB once blacked out inside an agent's request; a rotated photo is not masked | goes as it is, logged |
 | PDF | **Mac only** — a page holding a value becomes a picture with black boxes (the text under it is removed); clean pages untouched | 2,000 pages; locked PDFs are not masked | goes as it is, logged |
 | Old Word `.doc`, Excel 95 and older `.xls`, PowerPoint | Not yet | — | goes as it is, logged |
 | Linux: pictures and PDFs | Not yet | — | goes as it is, logged |

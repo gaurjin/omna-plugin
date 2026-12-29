@@ -13,7 +13,7 @@ import json
 
 import pytest
 
-from omna_plugin import body, ocr, picture, policy
+from omna_plugin import body, ocr, picture, policy, sites
 from omna_plugin.adapters import for_host
 from omna_plugin.adapters.base import RequestView
 from omna_plugin.engine import MaskingSession
@@ -125,10 +125,26 @@ def test_claude_code_on_the_web(reader):
     raw = json.dumps(asked).encode()
     req = RequestView(host="claude.ai", method="POST", path="/v1/code/sessions/cse_01CLOUD/events",
                       content_type="application/json", body=raw, headers={})
-    out = for_host(req.host).mask(Pipeline(MaskingSession()), req)
+    session = MaskingSession()
+    with session.sending_to(sites.site_of(req.host)):       # as the real door does
+        out = for_host(req.host).mask(Pipeline(session), req)
     got = json.loads(out.body)["events"][0]["payload"]["message"]
     assert sent_picture({"messages": [got]}) == HIDDEN
     assert out.stats.counts["EMAIL"] == 1 and out.stats.files == 1 and not out.stats.not_masked
+
+
+@pytest.mark.parametrize("host", ["claude.ai", "chatgpt.com", "chat.mistral.ai"])
+@pytest.mark.parametrize("path", ["/api/account/avatar", None])
+def test_a_websites_own_picture_is_never_touched(reader, host, path):
+    sends = {"claude.ai": "/api/organizations/o/chat_conversations/c/completion", "chatgpt.com": "/backend-api/conversation",
+             "chat.mistral.ai": "/api/chat"}
+    raw = json.dumps({"thumbnail": "data:image/png;base64," + b64(SHOT), "image_url": "data:image/png;base64," + b64(SHOT)}).encode()
+    req = RequestView(host=host, method="POST", path=path or sends[host], content_type="application/json", body=raw, headers={})
+    s = MaskingSession()
+    with s.sending_to(sites.site_of(host)):
+        out = for_host(host).mask(Pipeline(s), req)
+        again = Pipeline(s).mask_bytes(raw, "application/json", careful=True)
+    assert out.body in (None, raw) and again.body == raw and not reader
 
 
 @pytest.mark.skipif(not ocr.available(), reason="needs macOS + Apple Vision")
