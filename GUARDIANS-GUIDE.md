@@ -25,9 +25,20 @@ Your log is public, so share only what you are happy to show everyone. We will a
 
 ## 2. A blank canvas. Everything counts.
 
-There is no assignment. What you do is up to you. The eight directions below, with three examples each, only show the size of what we mean.
+**It's a blank canvas.** There's no assignment and no structure. Use Omna every day and guard your team. Or go bigger:
+
+- **Teach thousands.** Make a demo that shows students everywhere how to use AI safely.
+- **Reach a million people.** Make a video so good that people can't help sharing it.
+- **Open a door.** Introduce Omna to a school, a hospital, a clinic or a government office.
+- **Start a paid pilot.** Show Omna to a company, in India or anywhere else, and help it say yes.
+- **Break it.** Find the critical bug that all of us missed, and report it to us privately.
+- **See further than we do.** Where should Omna be in 2030, and how would you get it there?
+
+This is just the tip of the iceberg. These are only our ideas, and we'd love to discover yours.
 
 **Real use by a real person.** Install Omna yourself. Use it in real time, in your real work. Record your screen and talk us through it, the way a real test user would. Using Omna together with your AI agents is welcome. Letting an agent do your Guardian work for you counts for very little.
+
+**Want more detail? Here are some examples.**
 
 **Guard a team** of 2 to 20 people.
 - Your college coding club uses Omna through a whole semester project.
@@ -69,7 +80,7 @@ There is no assignment. What you do is up to you. The eight directions below, wi
 - Add support for an AI tool Omna does not cover yet.
 - Suggest a fix in your Guardian log.
 
-**These are only the tip of the iceberg. You can do anything. If it helps Omna or the people who use it, it counts.**
+**You can do anything. If it helps Omna or the people who use it, it counts.**
 
 ### Show us the proof report in real life
 

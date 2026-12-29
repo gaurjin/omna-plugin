@@ -27,7 +27,20 @@ But we built it, so you should not take our word for it.
 
 So we decided to run an experiment, and we would like you in it.
 
-From **January 1 to June 30, 2027**, take Omna into your real work. You can join any time until June 30. There is no assignment. It is a blank canvas. Use it every day. Guard your team. Make videos. Bring a client. Or do something we never thought of. Then tell us what you found: where it held, and where it broke.
+From **January 1 to June 30, 2027**, take Omna into your real work. You can join any time until June 30.
+
+**It's a blank canvas.** There's no assignment and no structure. Use Omna every day and guard your team. Or go bigger:
+
+- **Teach thousands.** Make a demo that shows students everywhere how to use AI safely.
+- **Reach a million people.** Make a video so good that people can't help sharing it.
+- **Open a door.** Introduce Omna to a school, a hospital, a clinic or a government office.
+- **Start a paid pilot.** Show Omna to a company, in India or anywhere else, and help it say yes.
+- **Break it.** Find the critical bug that all of us missed, and report it to us privately.
+- **See further than we do.** Where should Omna be in 2030, and how would you get it there?
+
+This is just the tip of the iceberg. These are only our ideas, and we'd love to discover yours.
+
+Then tell us what you found: where it held, and where it broke.
 
 **One thing is certain.** Everyone gets the proof report free for 30 days, and pays for it after that. Guardians don't: for you and your team of up to 20 people, the report stays free until June 30, 2029.
 
