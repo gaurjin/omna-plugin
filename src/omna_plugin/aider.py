@@ -33,7 +33,7 @@ from . import config
 MARK = "# added by omna"
 _YAML_KEY_RE = re.compile(r'^openai-api-base:.*$', re.MULTILINE)
 _ENV_BLOCK_RE = re.compile(rf'^{re.escape(MARK)}\nANTHROPIC_BASE_URL=.*$', re.MULTILINE)
-_ENV_KEY_RE = re.compile(r'^ANTHROPIC_BASE_URL=.*$', re.MULTILINE)
+_ENV_KEY_RE = re.compile(r'^[ \t]*(?:export[ \t]+)?ANTHROPIC_BASE_URL[ \t]*=.*$', re.MULTILINE)
 
 
 def conf_file() -> Path:

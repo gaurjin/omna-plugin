@@ -1,3 +1,5 @@
+import pytest
+
 from omna_plugin import aider
 
 
@@ -84,3 +86,20 @@ def test_uninstall_on_missing_files_does_not_raise(monkeypatch, tmp_path):
     monkeypatch.setattr(aider, "env_file", lambda: tmp_path / "nope.env")
     ch = aider.uninstall()
     assert not any(ch.values())
+
+
+@pytest.mark.parametrize("line", [
+    "export ANTHROPIC_BASE_URL=https://gateway.example.test",
+    "ANTHROPIC_BASE_URL = https://gateway.example.test",
+    "  ANTHROPIC_BASE_URL=https://gateway.example.test",
+])
+def test_never_overrides_an_anthropic_base_url_written_another_way(monkeypatch, tmp_path, line):
+    conf, env = tmp_path / ".aider.conf.yml", tmp_path / ".env"
+    env.write_text(line + "\n")
+    monkeypatch.setattr(aider, "conf_file", lambda: conf)
+    monkeypatch.setattr(aider, "env_file", lambda: env)
+
+    ch = aider.init(port=7799)
+
+    assert not ch["anthropic_base"]
+    assert env.read_text() == line + "\n"
