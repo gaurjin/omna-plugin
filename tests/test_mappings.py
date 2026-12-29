@@ -439,3 +439,25 @@ async def test_deleting_while_the_page_reads_receipts_does_not_hold_up_masking(a
     finally:
         release.set()
     assert (await page).status_code == 200
+
+
+def test_sort_by_value_does_not_leak_order_until_reveal_all(home):
+    s = MaskingSession()
+    s.mask_text("middle@example.com", style=TOKENS)
+    s.mask_text("zeta@example.com", style=TOKENS)
+    s.mask_text("alpha@example.com", style=TOKENS)
+    mappings.invalidate_cache()
+
+    for direction in ("asc", "desc"):
+        created_order = [r["label"] for r in mappings.snapshot(s, sort="created", dir=direction)["rows"]]
+        hidden_value_order = [r["label"] for r in mappings.snapshot(s, sort="value", dir=direction)["rows"]]
+        single_reveal_order = [
+            r["label"] for r in mappings.snapshot(s, sort="value", dir=direction, reveal="EMAIL_1")["rows"]
+        ]
+        assert hidden_value_order == created_order
+        assert single_reveal_order == created_order
+
+    asc_revealed = [r["value"] for r in mappings.snapshot(s, sort="value", dir="asc", reveal="all")["rows"]]
+    desc_revealed = [r["value"] for r in mappings.snapshot(s, sort="value", dir="desc", reveal="all")["rows"]]
+    assert asc_revealed == ["alpha@example.com", "middle@example.com", "zeta@example.com"]
+    assert desc_revealed == ["zeta@example.com", "middle@example.com", "alpha@example.com"]
