@@ -608,9 +608,10 @@ def _boxes(page):
     return dict(re.findall(r"<div class=k-label>([^<]+)</div><div class=\"?k-big[^>]*>([^<]+)<", page))
 
 
-def test_the_laws_page_is_off_until_the_owner_says_yes(monkeypatch):
+def test_the_laws_page_has_one_switch(monkeypatch):
     receipts.append({"route": "/v1/messages", "upstream": "api.anthropic.com", "status": 200, "door": "api", "masked": {"EMAIL": 2}, "pii": 2})
-    assert report.LAWS_ON is False
+    assert report.LAWS_ON is True                   # on since the owner's yes of 2026-12-30
+    monkeypatch.setattr(report, "LAWS_ON", False)
     assert "Laws and standards" not in report.render_html(report.build(days=7))
     monkeypatch.setattr(report, "LAWS_ON", True)
     assert "Laws and standards" in report.render_html(report.build(days=7))
@@ -655,6 +656,7 @@ def test_the_report_shows_the_stamps_and_the_days_without_one_only_when_the_stam
         {"day": "2026-12-28", "n": 52, "at": "2026-12-28T09:00:02Z", "ok": False}]})
     page = report.render_html(report.build(days=7))
     assert "Outside stamp" in page
+    assert "Sent to DigiCert" in page and "one 32-byte code" in page           # what leaves the Mac is listed
     assert "<td class=num>2026-12-25</td><td class=num>40</td><td class=num>2026-12-25 14:03:11 UTC</td><td><span class='pill fixed'>AS STAMPED</span>" in page
     assert "DOES NOT CHECK OUT" in page
     assert "No stamp on 2 days: 2026-12-26, 2026-12-27." in page

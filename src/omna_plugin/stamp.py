@@ -21,7 +21,7 @@ it came), ``stamps.jsonl`` (which record number each day's stamp covers) and
 breaks, the next hourly try makes the stamp, and the report names the days
 that have none.
 
-OFF until the owner says yes (``STAMPS_ON``), and always off with
+On since the owner's yes of 2026-12-30 (``STAMPS_ON``), and always off with
 ``OMNA_NO_TELEMETRY=1`` or ``DO_NOT_TRACK=1``. While off, nothing here calls
 anyone or writes a file. The checks never use the internet.
 """
@@ -41,7 +41,7 @@ import httpx
 
 from . import config, installping, receipts
 
-STAMPS_ON = False   # a new outside connection: stays off until the owner's yes
+STAMPS_ON = True    # on since the owner's yes of 2026-12-30; off with OMNA_NO_TELEMETRY or DO_NOT_TRACK
 # DigiCert: a large certificate company's free service, no sign-up, the usual choice of code-signing tools for years.
 # shortcut: plain http, the service has no https. The code is not private, but a made-up answer put in
 # on the way is only noticed by the openssl line; check the signature inside Omna when a client needs that.
@@ -54,7 +54,7 @@ _UNREADABLE = (OSError, ValueError, IndexError, KeyError, TypeError)
 
 
 def on() -> bool:
-    """Only STAMPS_ON switches it on: no setting on a Mac can, until the owner's yes."""
+    """Off with the same two settings that turn off the daily count."""
     return STAMPS_ON and not installping._off()
 
 

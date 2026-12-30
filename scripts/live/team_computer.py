@@ -37,7 +37,7 @@ import httpx  # noqa: E402
 
 from omna_plugin import company, pause, receipts, report  # noqa: E402
 
-company.MORE_FACTS = "--facts" in FLAGS     # the fuller counts are off in the product; this made-up computer may switch them on
+company.MORE_FACTS = "--facts" in FLAGS     # without the flag: a computer that still runs an older Omna
 pause._mac_wide = lambda step: None        # never the real Mac's network settings (CLAUDE.local.md trap, 2026-12-25)
 SERVICE = "https://company.omna-test.invalid"
 sent: list[dict] = []

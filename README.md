@@ -351,9 +351,18 @@ No prompts, no values, no hosts, app names, username, hostname or file path. You
 Only if this computer joined a company (`omna enroll --key`), to Omna's company service: the computer's
 name, system, Omna version, team, a random id and a public key when it joins; a question for new rules
 every 5 minutes; and once an hour how many of each kind were hidden, how many messages were blocked, how
-often Omna was paused or stopped and which rules version it uses, signed by this computer. Never text, values, file
-names or websites. A label you made up yourself is sent as `CUSTOM`. The two settings above do not turn
+often Omna was paused or stopped and which rules version it uses, signed by this computer. Also once an hour: which
+AI apps were used, by name (like ChatGPT in Chrome), and how many messages each one got; how many uploads Omna
+checked; how many things went out as they were and why (like a PDF Omna could not read); and how long Omna was
+off. A program Omna does not know is only called "an app on this Mac". Never text, values, file names or web
+addresses. A label you made up yourself is sent as `CUSTOM`. The two settings above do not turn
 this off; `omna enroll --forget` does. The code is `src/omna_plugin/company.py`.
+
+Once a day, and for each report you save, Omna sends one 32-byte code and a random number to DigiCert's public
+time-stamping service (`http://timestamp.digicert.com`), which signs the code with the date. The code is made
+from the records' own codes or from the report file, so a record or report changed later no longer matches its
+stamp. Nothing about you, your messages or your computer is sent, no id and no version. The code is
+`src/omna_plugin/stamp.py`; the same two settings turn it off.
 
 Once a day Omna also reads the newest version number from the install script of the latest release
 on GitHub (the file the install line itself downloads), so `omna status` and the menu bar can say

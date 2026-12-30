@@ -1,5 +1,5 @@
 """Open item 85: the fuller facts a computer can send its company, so the team
-report shows what the one-person report shows. Off until the owner's yes.
+report shows what the one-person report shows. On since the owner's yes of 2026-12-30.
 All names and values below are made up."""
 
 from __future__ import annotations
@@ -60,7 +60,9 @@ def _batches(calls):
     return [json.loads(c[1]["p_batch"]) for c in calls if c[0].endswith("omna_counts")]
 
 
-def test_off_by_default_nothing_new_is_sent(service):
+def test_switched_off_nothing_new_is_sent(service, monkeypatch):
+    assert company.MORE_FACTS is True               # on since the owner's yes of 2026-12-30
+    monkeypatch.setattr(company, "MORE_FACTS", False)
     _made_up_day()
     assert not company.more_facts()
     assert company.send_counts((H + 3) * 3600 + 600) == 2
@@ -110,6 +112,7 @@ def test_an_hour_that_was_only_off_is_sent_too(service, monkeypatch):
 
 
 def test_the_employees_screen_says_what_is_sent(service, monkeypatch, capsys):
+    monkeypatch.setattr(company, "MORE_FACTS", False)
     main(["enroll"])
     before = capsys.readouterr().out
     assert "which AI apps were used" not in before

@@ -1115,9 +1115,9 @@ def _example_rows(ex: dict | None) -> list[tuple[str, str]]:
 PERIOD_TITLE = {1: "Today", 7: "Last 7 days", 30: "Last 30 days"}
 
 
-# The laws page (open item 86) is built and tested but OFF until the owner's yes
-# (a lawyer checks every line first). No setting on a Mac switches it on.
-LAWS_ON = False
+# The laws page (open item 86). On since the owner's yes of 2026-12-30.
+# shortcut: no lawyer has read the lines yet; they only say "supports", never "compliant".
+LAWS_ON = True
 
 
 def laws_view(v: dict) -> dict:
@@ -1133,8 +1133,11 @@ def view(d: dict) -> dict:
     """What the layout shows for this Mac: every word and number, ready to print."""
     v = _view(d)
     from . import stamp
-    if stamp.on():                                  # the outside stamp (open item 89): off until the owner's yes
+    if stamp.on():                                  # the outside stamp (open item 89)
         v.update(stamps_view(stamp.summary(date.fromisoformat(str(d["since"])[:10]), date.today())))
+        v["trust"].insert(1, {"a": "Sent to DigiCert", "b": "Once a day, and for each report you save: one 32-byte code made from the records "
+                                                         "or the report file, and a random number. Nothing about you or this Mac. "
+                                                         "The same setting turns it off."})
     if LAWS_ON:
         v.update(laws_view(v))
     return v

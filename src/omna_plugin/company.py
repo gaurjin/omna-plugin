@@ -326,9 +326,9 @@ def _kinds(counts: dict[str, int]) -> dict[str, int]:
 
 
 # Open item 85: the fuller facts the team report needs, so it can show what the
-# one-person report shows. OFF until the owner's yes: the exact list, the
-# privacy page and the employee's screen (`cli._company_facts`) come first.
-MORE_FACTS = False
+# one-person report shows. On since the owner's yes of 2026-12-30. The employee's
+# screen (`cli._company_facts`) and the privacy page say exactly what is sent.
+MORE_FACTS = True
 
 
 def more_facts() -> bool:

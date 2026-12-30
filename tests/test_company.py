@@ -289,9 +289,11 @@ def test_counts_are_signed_per_hour_and_hold_nothing_else(service, monkeypatch):
     assert got[1][0]["seq"] > got[0][0]["seq"]
     pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(calls[0][1]["p_public_key"]))
     for batch, args in got:
-        assert set(batch) == {"hour", "seq", "rules_version", "counts", "blocked", "pauses"}
+        assert set(batch) == {"hour", "seq", "rules_version", "counts", "blocked", "pauses", "facts"}
+        # the fuller counts (owner's yes 2026-12-30): these six and nothing else
+        assert set(batch["facts"]) == {"messages", "uploads", "off_seconds", "secrets", "as_is", "apps"}
         pub.verify(base64.b64decode(args["p_sig"]), args["p_batch"].encode())
-        assert len(args["p_sig"]) == 88 and "secret" not in args["p_batch"]
+        assert len(args["p_sig"]) == 88 and "secret" not in args["p_batch"].replace('"secrets"', "")
     assert company.send_counts(now) == 0                        # nothing twice
     assert company.send_counts(now + 3600) == 1
 
