@@ -41,6 +41,7 @@ from .pipeline import MaskStats, Pipeline
 from .pipeline import _merge as _merge_ws_stats
 from .policy import restore_on, Policy, live_policy
 from . import ruleset as ruleset_file
+from . import smart as smart_models
 from .smart import mode as smart_mode
 from .style import style_for_door, style_for_extension
 from .system_door import EXT_HEADER, _is_json
@@ -52,8 +53,9 @@ from .ws_upstream import UpstreamRefused, UpstreamSocket
 # "sent" (issue 18): one message sent with Omna for Chrome on — no finds; counted
 # as a message only when Chrome's own request did not reach this computer's
 # door at that moment (cli.today_counts), so a send never counts twice.
-EXT_FILE_S = 58.0        # Omna for Chrome waits 60 s for a file (plugin-bridge.ts), then sends it as it is
+EXT_FILE_S = 52.0        # Omna for Chrome waits 55 s for a file (plugin-bridge.ts), then sends it as it is
 PDF_MAX_B64 = 60 * 1024 * 1024        # ~45 MB of PDF (issue 15): larger goes as it is, recorded
+BIG_TEXT_MAX = 8_000_000              # Omna for Chrome sends pieces of about 4 million characters
 PDF_MAX_OUT = 380 * 1000 * 1000        # a blacked-out PDF for Chrome: its longest text is 536 million characters (base64)
 CHROME_RECORD_KINDS = shared.CHROME_RECORD_KINDS   # shared.json (issue 21); "sent_as_is" = issue 16
 _SITE_RE = re.compile(r"[a-z0-9][a-z0-9.-]{0,252}")
@@ -74,7 +76,6 @@ def _engine_detect(text: str, model: bool = False, ruleset: str | None = None) -
     """The engine's detect(), behind a name the tests can replace (no model in tests).
     Only Omna for Chrome's /omna/detect-l3 uses it: the Chrome size rule
     applies (smart.py — both models up to 8 KB, the compact model alone above)."""
-    from . import smart as smart_models
 
     return smart_models.detect(text, model, ruleset, for_chrome=True)
 
@@ -236,13 +237,11 @@ def _open_compressed(body: bytes, enc: str) -> bytes | None:
 
 
 def _smart_models_failed() -> dict[str, str]:
-    from . import smart as smart_models
 
     return smart_models.failed_models()
 
 
 def _smart_models_ready() -> list[str]:
-    from . import smart as smart_models
 
     return [smart_models.SHOWN_AS[m] for m in smart_models.ready_models()]
 
@@ -355,6 +354,7 @@ def create_app(
                 # Can this machine read text in pictures (Apple Vision, macOS)?
                 # Omna for Chrome sends screenshots to /omna/ocr only when true.
                 "ocr": ocr.available(),
+                "big_text": smart_models.CAN_DETECT_FOR_CHROME,         # /omna/text
                 "restore_secrets": session.restore_secrets,
                 # What is NOT masked is decided by one file (finding 15): its
                 # fingerprint, sizes, and any allowlist entry the engine refused.
@@ -476,6 +476,23 @@ def create_app(
             ext_l3.model_spans, text, _engine_detect, session._ruleset_arg(),
         )
         return JSONResponse({"smart": True, "spans": spans})
+
+    async def big_text(request: Request) -> Response:
+        """Fast masking of a big file's text for Omna for Chrome, much faster than inside the
+        browser. The answer is the browser engine's own; stand-ins, the box and the record stay
+        the extension's. Extension only, untrusted body."""
+        if not await _extension_ok(request):
+            return JSONResponse({"error": "extension only"}, status_code=403)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        text, rules = (body.get("text"), body.get("ruleset", "")) if isinstance(body, dict) else (None, "")
+        if not isinstance(text, str) or not isinstance(rules, str) or len(text) > BIG_TEXT_MAX:
+            return JSONResponse({"error": "expected {\"text\": string}"}, status_code=400)
+        if not smart_models.CAN_DETECT_FOR_CHROME:
+            return JSONResponse({"error": "not in this engine"}, status_code=404)
+        return Response(await run_in_threadpool(smart_models.detect_for_chrome, text, rules), media_type="application/json")
 
     async def chrome_record(request: Request) -> Response:
         """One record from Omna for Chrome (#184): it joins this computer's
@@ -1139,6 +1156,7 @@ def create_app(
             Route("/omna/proxy.pac", pac, methods=["GET"]),
             Route("/omna/extension-checkin", extension_checkin, methods=["POST"]),
             Route("/omna/detect-l3", detect_l3, methods=["POST"]),
+            Route("/omna/text", big_text, methods=["POST"]),
             Route("/omna/ocr", read_picture, methods=["POST"]),
             Route("/omna/pdf", black_out_pdf, methods=["POST"]),
             Route("/omna/record", chrome_record, methods=["POST"]),

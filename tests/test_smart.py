@@ -59,9 +59,8 @@ def test_the_curl_commands_own_doors_use_both_models_at_every_size(calls):
 
 
 def test_a_long_file_never_runs_out_of_time_because_of_the_models(calls, tmp_path, monkeypatch):
-    """A file not finished in time goes out unchecked (owner 2026-12-30): masking a very
-    long one with the models takes minutes, so it steps down to the compact model, then to
-    fast masking. A message or an agent's request never does."""
+    """A very long file steps down to the compact model, then to fast masking (owner
+    2026-12-30). A message or an agent's request never does."""
     from omna_plugin import filecheck
     from omna_plugin.engine import MaskingSession
     from omna_plugin.pipeline import Pipeline

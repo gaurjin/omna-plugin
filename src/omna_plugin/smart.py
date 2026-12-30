@@ -94,15 +94,15 @@ def rules_only():
         _rules_only.reset(token)
 
 
-# One text of a file that both models, or the compact model, read in about half a minute.
-FILE_BOTH_UP_TO_CHARS = 100_000
-FILE_SMART_UP_TO_CHARS = 1_000_000
+# The longest text of a file for both models, and for the compact model.
+FILE_BOTH_UP_TO_CHARS = 70_000
+FILE_SMART_UP_TO_CHARS = 700_000
 
 
 def for_text(text: str):
-    """While masking ``text``. In a file, the models never use up the file's time: a file not
-    finished in time goes out unchecked, so a longer text gets the compact model alone or
-    fast masking, and so does the rest of a file that already took a third of its time."""
+    """While masking ``text``. In a file, the models never use up the file's time (filecheck.py):
+    a longer text gets the compact model alone or fast masking, and so does the rest of a
+    file that already took a third of its time."""
     late = filecheck.late()
     if late is None or not late and len(text) <= FILE_BOTH_UP_TO_CHARS:
         return contextlib.nullcontext()
@@ -305,6 +305,13 @@ def mask(text: str, smart: bool, ruleset: str | None = None) -> dict:
     if which is None:
         return _guard(lambda: omna_pii_mask.mask(text, model=False, ruleset=ruleset, audit_key=key))
     return _guard(lambda: omna_pii_mask.mask(text, model=True, ruleset=ruleset, smart_model=which, audit_key=key))
+
+
+CAN_DETECT_FOR_CHROME = hasattr(omna_pii_mask, "detect_for_chrome")
+
+
+def detect_for_chrome(text: str, ruleset: str) -> str:
+    return _guard(lambda: omna_pii_mask.detect_for_chrome(text, ruleset, receipts.fingerprint_key()))
 
 
 def detect(text: str, smart: bool, ruleset: str | None = None, for_chrome: bool = False) -> list[dict]:

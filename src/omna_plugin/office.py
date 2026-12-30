@@ -386,7 +386,7 @@ def _escape(text: str) -> str:
 # A birth date or an account number is private because of the title above its column. The masking
 # engine knows such tables as text (a CSV), so a sheet's titled columns are shown to it that way.
 
-# The first look only; the engine decides. The words of KEY in omna-workspace core/src/detection/l1.rs.
+# The first look only; the engine decides.
 _TITLE_RE = re.compile(r"dob|birth|acct|account|routing|aba|rtn|insurance|subscriber|policy|phone|mobile|tel|cell|fax"
                        r"|whatsapp|passport|licen[cs]e|\bdl|bank|curp|street|address|\bf?ein\b|\btin\b|ssn", re.IGNORECASE)
 _BIRTH_RE = re.compile(r"dob|birth", re.IGNORECASE)

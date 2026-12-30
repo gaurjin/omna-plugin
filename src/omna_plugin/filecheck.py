@@ -21,7 +21,7 @@ T = TypeVar("T")
 MAX_BYTES = 100 * 1024 * 1024       # a file of any kind without a smaller limit of its own
 MAX_OPENED = 200 * 1024 * 1024      # an office file once it is unzipped
 MAX_PIXELS = 200_000_000            # a picture once it is opened (4 bytes each); the biggest phone photo fits
-SECONDS = 120.0
+SECONDS = 60.0        # owner 2026-12-30
 
 
 class TooBig(Exception):
