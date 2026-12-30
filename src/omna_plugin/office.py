@@ -496,7 +496,9 @@ def titled_values(rows: list[Row], mask: Mask) -> tuple[dict[str, str], dict[str
             sent.append(cells)
             size += sum(len(t) + 1 for t, _ in cells.values())
         if reads_as_title:
-            second = {c: _title(t) for c, (t, _) in row.items()}, []
+            # Only the columns it names anew: "Bank of Oslo" under "Bank" leaves "Date of birth" as it is.
+            named = {c: _title(t) for c, (t, _) in row.items() if _TITLE_RE.search(t)}
+            second = {**(second[0] if second else {}), **named}, []
         elif second and (cells := under(second[0], row)):
             if not second[1] or len(second[1]) >= 1000:
                 second = second[0], []

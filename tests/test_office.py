@@ -463,6 +463,8 @@ def test_titled_values_in_untidy_tables(tmp_path, monkeypatch):
     assert hidden(["Name", "Date of birth"], row, [], ["Invoice", "Paid on"], ["7", paid]) == {born}
     assert hidden(["Name", "Date of birth", "Street", "City"], *[["x", f"19{n}-02-03", "12 Main Street" if n % 2 else "High Street", "Springfield"] for n in range(60, 90)]) >= {"1960-02-03", "1989-02-03"}
     assert sum(count) <= 90                                             # looked at again in halves, counted once
+    # a heading, the titles, then a row that itself reads as titles
+    assert hidden(["Staff at our bank"], ["Name", "Date of birth", "Bank"], ["Lima desk", "", "Bank of Oslo"], ["Rome desk", "1981-02-03", "Oslo Savings"], row) == {born, "1981-02-03"}
     # a second table right under the first, with no empty row between them
     assert hidden(["Name", "Phone"], ["Oslo desk", "none"], ["Dependents"], ["Name", "Date of birth"], ["Rome desk", "1981-02-03"], row[:2]) == {born, "1981-02-03"}
     far = [{1: ("Date of birth", ""), 16384: ("Note", "")}, *({1: (f"19{n}-02-03", ""), 16384: ("x", "")} for n in range(60, 90))]
