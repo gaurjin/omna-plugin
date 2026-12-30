@@ -34,7 +34,7 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from . import pdf, picture, shared, totals, onemasker, config, crashlog, pause, ext_l3, extension_auth, mappings, ocr, receipts, receipts_page, turns
+from . import aider, pdf, picture, shared, totals, onemasker, config, crashlog, pause, ext_l3, extension_auth, mappings, ocr, receipts, receipts_page, turns
 from .engine import MaskingSession, engine_version
 from .office import SecretNotHidden
 from .pipeline import MaskStats, Pipeline
@@ -915,7 +915,20 @@ def create_app(
                 "access-control-allow-headers": request.headers.get("access-control-request-headers", "*"),
                 "access-control-max-age": "600",
             })
+        own = None
+        if path == aider.OWN_PATH or path.startswith(aider.OWN_PATH + "/"):
+            # aider with the person's own address for Claude (item 95): that address is
+            # read from their file, never from the request, and a web page may not use it.
+            if request.headers.get("origin"):
+                return Response(status_code=403)
+            path = path[len(aider.OWN_PATH):]
+            try:
+                own = aider.own_address(request.url.port or config.DEFAULT_PORT)
+            except (OSError, ValueError) as e:
+                return JSONResponse({"type": "error", "error": {"type": "omna_upstream_error", "message": f"omna: {e}"}}, status_code=502)
         upstream_host, url = _upstream_for(request, path)
+        if own:
+            upstream_host, url = urlsplit(own).netloc.rpartition("@")[2], own + path
         if request.url.query:
             url += "?" + request.url.query
 
@@ -1024,7 +1037,8 @@ def create_app(
         stats["requests"] += 1
         req = client.build_request(request.method, url, headers=headers, content=body)
         try:
-            resp = await client.send(req, stream=True)
+            # An own address that has moved is followed here: aider would follow it itself, with the real values.
+            resp = await client.send(req, stream=True, follow_redirects=bool(own))
         except httpx.HTTPError as e:
             _receipt(request, path, upstream_host, 502, mstats, len(body), t0, stream=False)
             return JSONResponse({"type": "error", "error": {"type": "omna_upstream_error", "message": str(e)}}, status_code=502, headers=cors)

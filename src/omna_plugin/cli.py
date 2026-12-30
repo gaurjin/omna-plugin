@@ -926,9 +926,8 @@ def _status_details(a) -> int:
         tools.append(("Omna Chrome extension", on,
                       f"version {h.get('extension_version') or '?'}" if on else "Quit Chrome and open it again.", None))
     if shutil.which("aider"):
-        ast = aider.status()
-        aw = ast["openai_base"] == f"{config.base_url(a.port)}/v1" or ast["anthropic_base"] == config.base_url(a.port)
-        tools.append(("aider", aw, "", "omna enable aider"))
+        why = aider.problem(a.port)
+        tools.append(("aider", not why, "" if why in (None, "Not set up.") else why.rstrip("."), "omna enable aider"))
     if shutil.which("codex"):
         # Read the way Codex reads it (finding 8): our address at the top
         # level AND Codex on the built-in openai provider.
@@ -1426,9 +1425,8 @@ def cmd_status(a) -> int:
             wrong.append((app, f"Omna cannot check this app yet ({clean(h['deep_error'])}). The rest is not affected."))
             fixes.append(f"`omna capture app {_quoted(app)} --off`")
     if shutil.which("aider"):
-        ast = aider.status()
-        aw = ast["openai_base"] == f"{config.base_url(a.port)}/v1" or ast["anthropic_base"] == config.base_url(a.port)
-        good.append("aider") if aw else (wrong.append(("aider", "Not set up.")), fixes.append("`omna enable aider`"))
+        why = aider.problem(a.port)
+        good.append("aider") if not why else (wrong.append(("aider", why)), fixes.append("`omna enable aider`"))
     if shutil.which("codex"):
         xst = codex.status(codex.settings_file())
         xw = xst["routed"] and xst["base_url"] == f"{config.base_url(a.port)}/v1"
@@ -1802,6 +1800,8 @@ def _auto_wire_other_tools(port: int) -> None:
             files = ([str(aider.conf_file())] if ch["openai_base"] else []) + ([str(aider.env_file())] if ch["anthropic_base"] else [])
             if files:
                 _one_line("ok", "aider is connected", f"Its settings: {', '.join(files)}")
+            if why := ch["problem"] or aider.problem(port):
+                _one_line("note", f"WARNING: aider is NOT protected. {why}")
         except OSError as e:
             _one_line("note", f"WARNING: aider could not be connected ({e}). Everything else continues.")
     if shutil.which("codex"):
@@ -2218,7 +2218,7 @@ def _set_tool(a, state: str) -> int:
             _say("bad", f"{a.tool} was not found on {config.this_computer()}", "Install it first, then:", f"    `omna enable {a.tool}`")
             return 1
         elif a.tool == "aider":
-            aider.init(a.port)
+            problem = aider.init(a.port)["problem"] or aider.problem(a.port)
         else:
             path = codex.settings_file()
             ch = codex.init(path, a.port)
@@ -2240,7 +2240,7 @@ def _set_tool(a, state: str) -> int:
         _say("note", f"Saved: {a.tool} is {state.upper()}, but Omna does not cover it yet",
              "What you type there goes to the AI as it is, on or off.", when)
     elif problem:
-        _say("bad", "Codex is NOT protected", str(problem), when)
+        _say("bad", f"{'Codex' if a.tool == 'codex' else a.tool} is NOT protected", str(problem), when)
     elif state == "on":
         _say("ok", f"{a.tool} is ON", "Omna hides private details in what it sends.", when)
     else:

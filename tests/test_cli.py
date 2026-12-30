@@ -149,7 +149,8 @@ def test_enable_aider_or_codex_refuses_when_not_on_path(monkeypatch, capsys):
 def test_enable_aider_and_codex_wire_when_on_path(monkeypatch):
     monkeypatch.setattr("omna_plugin.cli.shutil.which", lambda name: f"/usr/local/bin/{name}")
     calls = []
-    monkeypatch.setattr("omna_plugin.aider.init", lambda port: calls.append(("aider", port)))
+    monkeypatch.setattr("omna_plugin.aider.init", lambda port: calls.append(("aider", port)) or {"problem": None})
+    monkeypatch.setattr("omna_plugin.aider.problem", lambda port: None)
     monkeypatch.setattr("omna_plugin.codex.init", lambda path, port: calls.append(("codex", port)) or {"base_url": True})
     # `enable codex` reads Codex's config back to prove the wiring (finding 8);
     # never the real ~/.codex in a test.
