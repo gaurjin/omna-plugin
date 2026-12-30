@@ -165,6 +165,14 @@ def test_enable_aider_and_codex_wire_when_on_path(monkeypatch):
     assert Policy.load().tools["codex"] == "on"
 
 
+def test_enable_aider_says_when_it_is_not_protected(monkeypatch, capsys):
+    monkeypatch.setattr("omna_plugin.cli.shutil.which", lambda name: f"/usr/local/bin/{name}")
+    monkeypatch.setattr("omna_plugin.aider.init", lambda port: {"problem": "Omna cannot read your own address."})
+    assert main(["enable", "aider"]) == 0
+    out = capsys.readouterr().out
+    assert "aider is NOT protected" in out and "cannot read your own address" in out and "aider is ON" not in out
+
+
 def test_disable_aider_and_codex_always_runs_even_when_not_on_path(monkeypatch):
     # Uninstall must work regardless of whether the tool is currently
     # installed, so someone can clean up after uninstalling the tool itself.

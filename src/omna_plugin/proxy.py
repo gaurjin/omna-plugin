@@ -917,9 +917,10 @@ def create_app(
             })
         own = None
         if path == aider.OWN_PATH or path.startswith(aider.OWN_PATH + "/"):
-            # aider with the person's own address for Claude (item 95): that address is
-            # read from their file, never from the request, and a web page may not use it.
-            if request.headers.get("origin"):
+            # aider with the person's own address for Claude (issue 258): that address is
+            # read from their file, never from the request, and a web page may not use it
+            # (a browser marks its own requests; a picture on a page has no Origin).
+            if request.headers.get("origin") or request.headers.get("sec-fetch-site"):
                 return Response(status_code=403)
             path = path[len(aider.OWN_PATH):]
             try:

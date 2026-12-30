@@ -93,7 +93,7 @@ def files(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("line", WAYS)
 def test_own_address_goes_through_omna_first(files, line):
-    """Issue 258 / item 95: the person's line stays, Omna's wins, and Omna knows where to send on."""
+    """Issue 258: the person's line stays, Omna's wins, and Omna knows where to send on."""
     _, env = files
     env.write_text(f"KEY=1\n{line}\n")
     aider.init(port=7799)
@@ -115,6 +115,10 @@ def test_says_so_when_messages_go_around_omna(files, monkeypatch, tmp_path):
     wired = env.read_text()
     env.write_text(wired + f"ANTHROPIC_BASE_URL={OWN}\n")               # added below Omna's line later
     assert str(env) in aider.problem(7799)
+    aider.init(port=7799)
+    assert aider.problem(7799) is None
+    env.write_text(f"ANTHROPIC_BASE_URL={OWN}\n" + wired)               # added above it later
+    assert "own address" in aider.problem(7799)
     aider.init(port=7799)
     assert aider.problem(7799) is None
     (tmp_path / "project" / ".env").write_text(WAYS[1])                  # the project's own file wins in aider
@@ -198,6 +202,7 @@ def test_web_pages_cannot_use_the_own_address_and_a_bad_one_goes_nowhere(files):
     env.write_text(WAYS[0])
     client, seen = _proxy()
     assert client.post("/aider/v1/messages", json=BODY, headers={**HEAD, "origin": "https://page.example.test"}).status_code == 403
+    assert client.get("/aider/admin?id=1", headers={"sec-fetch-site": "cross-site"}).status_code == 403
     env.write_text("ANTHROPIC_BASE_URL=$TEAM\n")
     assert client.post("/aider/v1/messages", json=BODY, headers=HEAD).status_code == 502
     assert not seen

@@ -229,6 +229,12 @@ def problem(port: int = config.DEFAULT_PORT) -> str | None:
         return f"Its messages for Claude go to the address in {where[name]}, not through Omna.{move}"
     if not st["anthropic_base"] or not st["openai_base"]:
         return "Not set up."
+    try:
+        own = own_address(port)
+    except ValueError as e:
+        return str(e)
+    if own and used == config.base_url(port):     # written after Omna was set up
+        return f"Its messages for Claude do not go to your own address in {env_file()} yet."
     if st["openai_base"] != f"{config.base_url(port)}/v1":
         return f"Its messages for OpenAI go to the address in {conf_file()}, not through Omna. Take that line out first."
     return None
