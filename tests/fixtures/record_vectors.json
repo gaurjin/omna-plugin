@@ -96,7 +96,7 @@
         "product": "chrome",
         "engine": "",
         "kind": "cleared",
-        "note": "Clear pressed — café, 東京, 😀",
+        "note": "Clear pressed \u2014 caf\u00e9, \u6771\u4eac, \ud83d\ude00",
         "carried": {
           "masked": 5,
           "files": 1
@@ -107,5 +107,45 @@
       "canonical": "{\"carried\":{\"files\":1,\"masked\":5},\"engine\":\"\",\"finds\":[],\"kind\":\"cleared\",\"note\":\"Clear pressed \\u2014 caf\\u00e9, \\u6771\\u4eac, \\ud83d\\ude00\",\"prev\":\"3b456937636588f1aa9fdaf16e8fee5311e837e8ee5a497f1107afd9ce18a779\",\"product\":\"chrome\",\"ts\":\"2026-11-01T10:02:00.000Z\",\"v\":1}",
       "hash": "f5e4ca54a7a4bc79b8242b67f52a08f8d697be906147a3e28f0fabb8afab7ba3"
     }
-  ]
+  ],
+  "keyed": {
+    "about": "Open item 88: a record with keyed 1 gets HMAC-SHA256(key, prev + canonical) as its hash. key_hex is a made-up test key.",
+    "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "record": {
+      "v": 1,
+      "ts": "2026-11-01T10:00:00.000Z",
+      "product": "chrome",
+      "engine": "0.2.19+abc",
+      "kind": "typed",
+      "door": "chrome",
+      "route": "typed",
+      "host": "claude.ai",
+      "upstream": "claude.ai",
+      "status": 200,
+      "finds": [
+        {
+          "entity": "EMAIL",
+          "layer": "L1",
+          "risk": "direct_identifier",
+          "action": "tokenized",
+          "n": 2,
+          "fp": [
+            "0123456789abcdef"
+          ]
+        }
+      ],
+      "masked": {
+        "EMAIL": 2
+      },
+      "secrets": 0,
+      "pii": 2,
+      "by_layer": {
+        "L1": 2
+      },
+      "prev": "0000000000000000000000000000000000000000000000000000000000000000",
+      "keyed": 1
+    },
+    "canonical": "{\"by_layer\":{\"L1\":2},\"door\":\"chrome\",\"engine\":\"0.2.19+abc\",\"finds\":[{\"action\":\"tokenized\",\"entity\":\"EMAIL\",\"fp\":[\"0123456789abcdef\"],\"layer\":\"L1\",\"n\":2,\"risk\":\"direct_identifier\"}],\"host\":\"claude.ai\",\"keyed\":1,\"kind\":\"typed\",\"masked\":{\"EMAIL\":2},\"pii\":2,\"prev\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"product\":\"chrome\",\"route\":\"typed\",\"secrets\":0,\"status\":200,\"ts\":\"2026-11-01T10:00:00.000Z\",\"upstream\":\"claude.ai\",\"v\":1}",
+    "hash": "70b9e300a6a00354eb477d788ac2149307f9713c955394620061d1eb679fcbcb"
+  }
 }

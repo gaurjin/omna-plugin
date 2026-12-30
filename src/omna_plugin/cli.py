@@ -972,6 +972,8 @@ def _status_details(a) -> int:
     p = report.plain([x for x in todays if x.get("door") != "control"], (ok, total))
     s.topic("Records")
     s.under(f"{_count(total, 'record')} on {config.this_computer()}, none changed ✓" if ok else
+            # only the stand-in for missing newest records (open item 87): say that, not "number 451 of 450"
+            f"{msg[:1].upper()}{msg[1:]}. {_count(total, 'record')} left on {config.this_computer()}." if bad[0][0] > total else
             f"{len(bad)} of {_count(total, 'record')} don't check out (first: number {bad[0][0]}, {msg})")
     if receipts.missed():
         s.under(f"{_count(int(receipts.missed().get('n', 0)), 'record')} could not be written")
@@ -1474,7 +1476,7 @@ def cmd_status(a) -> int:
             f"{_count(details, 'private detail')} {'was' if details == 1 else 'were'} hidden")
     total, bad = receipts.bad_receipts()
     gap = receipts.missed()
-    if not total and not gap:
+    if not total and not gap and not bad:
         s.under("Proof: nothing yet. Omna writes a record for every message.")
     else:
         s.under(f"Proof: {_count(total, 'record')} on {config.this_computer()}"
@@ -1483,7 +1485,10 @@ def cmd_status(a) -> int:
         n = int(gap.get("n", 0))
         s.note(f"{_count(n, 'record')} could not be written", f"The last time: {_when(gap.get('last', ''))}. Masking still works.",
                f"Check that this file can be written to: {_tilde(config.receipts_path())}")
-    if bad:
+    if bad and bad[0][0] > total:            # only the newest records are missing (open item 87)
+        msg = receipts.verify()[2]
+        s.note("Records are missing", f"{msg[:1].upper()}{msg[1:]}. Masking still works.", "See:  `omna log --verify`")
+    elif bad:
         s.note(f"{len(bad):,} of {_count(total, 'record')} don't check out",
                f"The first one: {_when(bad[0][1])}. All others do. Masking still works.")
     if not pol.reports_enabled:
