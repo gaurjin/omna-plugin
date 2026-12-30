@@ -514,6 +514,8 @@ def _note_written(rec: dict) -> None:
 
 def _save_now() -> None:
     _save_pending[0] = False
+    if str(config.receipts_path()) not in _RUNS:    # this process wrote no record here: nothing of its own to remember
+        return
     try:
         with beside_the_loop():
             save_head()

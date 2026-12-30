@@ -120,6 +120,9 @@ One line per tool and AI service, with the number of messages. In this demo they
 - **none changed**: every record still matches the one before it. If a record was edited, deleted, reordered
   or cut off, the report says so. Do not rely on it then: run `omna log --verify` to find the first bad line,
   or `omna log --verify --json` to list every bad line (see Step 4).
+  On a Mac, the Keychain also remembers the newest record and how many there are, so deleting the newest
+  records shows too. Each new record's code is made with a key from the Keychain, so a record cannot be
+  edited and given a fresh code without that key.
 - **Masking was never paused or stopped**: the clean case. Otherwise the report says **Protection was off**, how many
   times and for how long. In that time, messages went to the AI unmasked.
 - **The same rules were in force the whole time**: nobody changed what is *not* masked. Otherwise it says

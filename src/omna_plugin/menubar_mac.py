@@ -30,7 +30,7 @@ from PIL import Image
 from PyObjCTools import AppHelper
 from WebKit import WKUserContentController, WKWebView, WKWebViewConfiguration
 
-from . import config, menubar, menupanel, ruleset
+from . import config, menubar, menupanel, ruleset, stamp
 from .mac import browsers
 
 TICK_SECONDS = 10
@@ -336,6 +336,8 @@ class Controller(NSObject, protocols=_PROTOCOLS):
         except OSError as e:
             self._failed(e)
             return
+        # Outside stamp for the saved report (open item 89): does nothing while the switch is off. Not on the menu's own thread.
+        threading.Thread(target=stamp.stamp_file, args=(dest,), daemon=True).start()
         NSWorkspace.sharedWorkspace().activateFileViewerSelectingURLs_([NSURL.fileURLWithPath_(str(dest))])
 
     # ------------------------------------------------------------ quit

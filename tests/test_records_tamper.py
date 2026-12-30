@@ -314,3 +314,17 @@ def test_the_keyed_vector_is_the_same_in_every_product():
     key = bytes.fromhex(item["key_hex"])
     assert receipts._canonical(item["record"]) == item["canonical"]
     assert receipts._hash(item["record"]["prev"], item["record"], key) == item["hash"]
+
+
+def test_the_timer_and_the_exit_only_remember_records_this_process_wrote_here(home, keychain, tmp_path, monkeypatch):
+    """Found 2026-12-29: after the whole test suite, the exit step told this
+    Mac's real Keychain about this Mac's real records, which no test had touched."""
+    receipts.append({"route": "/v1/0"})
+    other = tmp_path / "another-omna-home"
+    other.mkdir()
+    monkeypatch.setenv("OMNA_HOME", str(other))        # what the suite's end looks like: the folder the records went to is no longer "home"
+    receipts._save_now()
+    assert keychain.keys() <= {"receipts-key"}, keychain.keys()     # nothing remembered for a folder this process wrote nothing in
+    monkeypatch.setenv("OMNA_HOME", str(home))
+    receipts._save_now()
+    assert vault.load_head(receipts._head_account()) == (1, receipts.last_hash())

@@ -79,6 +79,22 @@ for i in range({n}):
 getattr(receipts, "save_head", lambda: None)()
 """
 
+# Omna killed right after writing (a crash, a forced restart): the Keychain was not told yet.
+KILLED = """
+import os, signal
+from omna_plugin import receipts
+for i in range(5):
+    receipts.append({"route": "/made-up/killed/%d" % i, "masked": {"EMAIL": 1}, "note": "open-items-87-88-check"})
+os.kill(os.getpid(), signal.SIGKILL)
+"""
+
+# Omna stopped the normal way: nothing in the code below tells the Keychain; leaving does.
+STOPPED = """
+from omna_plugin import receipts
+for i in range(2):
+    receipts.append({"route": "/made-up/stopped/%d" % i, "masked": {"EMAIL": 1}, "note": "open-items-87-88-check"})
+"""
+
 CUT = """
 from omna_plugin import receipts
 path = receipts.files()[-1]
@@ -161,6 +177,15 @@ def main() -> int:
         saw = verdict()
         check("after putting the good records back, Omna writes on and all check out",
               saw == f"OK: {old + 63} receipts, chain intact", saw)
+
+        py(KILLED)
+        saw = verdict()
+        check("Omna killed right after writing 5 records: no false alarm", saw == f"OK: {old + 68} receipts, chain intact", saw)
+        py(STOPPED)
+        py(CUT.format(n=1))
+        saw = verdict()
+        check("Omna stopped the normal way after 2 more records, then the newest deleted: caught",
+              saw.startswith("BROKEN") and "the newest record is missing" in saw, saw)
     finally:
         print(py("from omna_plugin import receipts, vault\n"
                  "a = getattr(receipts, '_head_account', lambda: None)()\n"

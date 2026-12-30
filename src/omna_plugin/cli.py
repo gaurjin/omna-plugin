@@ -2341,7 +2341,11 @@ def _company_facts(s: Screen, d: dict) -> Screen:
             "and when it was last seen.",
             "Once an hour: how many of each kind Omna hid (like 12 emails), how many messages it blocked, "
             "and how often it was paused or stopped.",
+            *(["Also once an hour: which AI apps were used, by name (like ChatGPT in Chrome), and how many messages each "
+               "one got; how many uploads Omna checked; how many things went out as they were and why (like a PDF Omna "
+               "could not read); and how long Omna was off."] if company.more_facts() else []),
             "Omna's company service also gets a random ID and a public key for this computer, to know the counts are its own.",
+            "Never your messages, what Omna hid, your files or their names, or a web address." if company.more_facts() else
             "Never your messages, what Omna hid, your files or the websites you use.")
     s.topic("What your company decides here")
     s.under(*(company.decides() or ["Nothing yet. Your own settings apply."]))

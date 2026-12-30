@@ -544,3 +544,76 @@ def test_renderers_and_exports_reflect_midnight_window(monkeypatch):
     assert exp_json["summary"]["messages_checked"] == 2
     assert expected_range in csv_out and "AI messages checked,2" in csv_out
     assert shared_out["since"] == "2026-12-11" and shared_out["requests"] == 2
+
+
+# ------------------------------------------------ one layout for one person and a team (open item 84)
+def test_the_words_file_the_team_report_uses_matches_this_report():
+    """omna-website's team report reads these words from a copy of this file."""
+    from pathlib import Path
+    doc = json.loads((Path(report.__file__).parent / "assets" / "report-words.json").read_text())
+    assert doc["kinds"] == report.KIND_WORDS
+    assert doc["upper"] == sorted(report._UPPER)
+    assert doc["secret_hints"] == list(report.SECRET_KINDS_HINT)
+
+
+def test_the_layout_and_the_words_are_the_files_the_team_report_uses():
+    """The same codes are in omna-website src/lib/company/report-layout.test.ts. A change
+    to one of these files goes into both repos, then the code is updated in both tests."""
+    import hashlib
+    from pathlib import Path
+    assets = Path(report.__file__).parent / "assets"
+    assert hashlib.sha256((assets / "report.html").read_bytes()).hexdigest() == "b3edcc24b1a40d54e50dce8f3bd98e780e10b8572fe79c6d61a190fd10ebe7f2"
+    assert hashlib.sha256((assets / "report-words.json").read_bytes()).hexdigest() == "7cb065067183f76df8002be608a8b9428e3cce9d00d8bfb0286efaaf68ea3667"
+
+
+def test_fill_follows_the_few_rules_the_layout_needs():
+    tpl = "{{a}}|{{{raw}}}|{{#rows}}<{{x}}{{a}}>{{/rows}}{{^rows}}none{{/rows}}|{{#on}}yes{{/on}}{{^on}}no{{/on}}|{{missing}}"
+    assert report.fill(tpl, {"a": "<&\"'>", "raw": "<b>", "rows": [{"x": 1}, {"x": 2, "a": "in"}], "on": True}) == \
+        "&lt;&amp;&quot;&#x27;&gt;|<b>|<1&lt;&amp;&quot;&#x27;&gt;><2in>|yes|"
+    assert report.fill(tpl, {"a": 0, "raw": "", "rows": [], "on": False}) == "0||none|no|"
+
+
+# ------------------------------------------------ open item 90: the report names the AI app
+def test_the_sites_the_owner_saw_as_an_ai_service_are_named():
+    """Tested 2026-12-29 on the installed 1.24: Lovable (through the Mac-wide
+    door) and Grok on x.com (the Omna Chrome extension) were both "an AI service"."""
+    receipts.append({"door": "system", "app": "Google Chrome", "host": "api.lovable.dev", "upstream": "api.lovable.dev",
+                     "route": "/projects/abc/chat", "status": 200, "masked": {"EMAIL": 1}})
+    receipts.append({"door": "chrome", "product": "chrome", "kind": "sent", "host": "x.com", "upstream": "x.com", "status": 200})
+    receipts.append({"door": "system", "app": "Google Chrome", "host": "llm.made-up.example", "route": "/chat", "status": 200,
+                     "masked": {"EMAIL": 1}})
+    d = report.build(days=7)
+    tools = {t["tool"] for t in d["plain"]["tools"]}
+    assert tools == {"Lovable in Chrome", "Grok on X in Chrome", "an AI service in Chrome"}
+    page = report.render_html(d)
+    assert "Lovable in Chrome" in page and "Grok on X in Chrome" in page
+
+
+def test_every_listed_ai_site_has_a_name_and_an_unknown_one_keeps_the_plain_words():
+    from omna_plugin import sites
+    for host in sites.all_hosts():
+        assert report._site_words(host) != "an AI service", host
+        assert report._site_words("app." + host) != "an AI service", host
+    assert report._site_words("x.com") == "Grok on X"
+    assert report._site_words("llm.made-up.example") == "an AI service"
+    assert report._site_words("unknown") == "an AI service"
+    assert report._site_words("") == "an AI service"
+    assert report._site_words("notlovable.dev") == "an AI service"       # a name is never given by a look-alike address
+
+
+# ------------------------------------------------ open item 89: the outside stamp in the report
+def test_the_report_shows_the_stamps_and_the_days_without_one_only_when_the_stamp_is_on(monkeypatch):
+    from omna_plugin import stamp
+    receipts.append({"route": "/v1/messages", "upstream": "api.anthropic.com", "status": 200, "door": "api", "masked": {"EMAIL": 2}, "pii": 2})
+    assert "Outside stamp" not in report.render_html(report.build(days=7))          # off: nothing in the report
+    monkeypatch.setenv("OMNA_OUTSIDE_STAMP", "1")
+    monkeypatch.delenv("OMNA_NO_TELEMETRY", raising=False)      # the tests' own "send nothing" setting also keeps the stamp off
+    monkeypatch.delenv("DO_NOT_TRACK", raising=False)
+    monkeypatch.setattr(stamp, "summary", lambda since, until: {"on": True, "days_without": ["2026-12-26", "2026-12-27"], "stamps": [
+        {"day": "2026-12-25", "n": 40, "at": "2026-12-25T14:03:11Z", "ok": True},
+        {"day": "2026-12-28", "n": 52, "at": "2026-12-28T09:00:02Z", "ok": False}]})
+    page = report.render_html(report.build(days=7))
+    assert "Outside stamp" in page
+    assert "<td class=num>2026-12-25</td><td class=num>40</td><td class=num>2026-12-25 14:03:11 UTC</td><td><span class='pill fixed'>AS STAMPED</span>" in page
+    assert "CHANGED AFTER THE STAMP" in page
+    assert "No stamp on 2 days: 2026-12-26, 2026-12-27." in page

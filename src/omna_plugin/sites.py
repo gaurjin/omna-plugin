@@ -391,67 +391,69 @@ SITES: tuple[Site, ...] = (
 )
 
 # Every other listed AI site: one host each, nothing site-specific known yet.
-OTHER_HOSTS: tuple[str, ...] = (
-    "chat.qwen.ai",
-    "character.ai",
-    "pi.ai",
+# The name is what the report and the Receipts page call it (open item 90).
+OTHER_SITES: dict[str, str] = {
+    "chat.qwen.ai": "Qwen",
+    "character.ai": "Character.AI",
+    "pi.ai": "Pi",
     # general-purpose chatbots
-    "duck.ai",
-    "huggingface.co",
-    "you.com",
-    "assistant.kagi.com",
-    "lmarena.ai",
-    "kimi.com",
-    "t3.chat",
-    "z.ai",
+    "duck.ai": "Duck.ai",
+    "huggingface.co": "Hugging Face",
+    "you.com": "You.com",
+    "assistant.kagi.com": "Kagi Assistant",
+    "lmarena.ai": "LMArena",
+    "kimi.com": "Kimi",
+    "t3.chat": "T3 Chat",
+    "z.ai": "Z.ai",
     # Chinese / regional AI chatbots
-    "chatglm.cn",
-    "yiyan.baidu.com",
-    "xinghuo.xfyun.cn",
-    "doubao.com",
-    "hunyuan.tencent.com",
-    "minimax.io",
+    "chatglm.cn": "ChatGLM",
+    "yiyan.baidu.com": "Baidu ERNIE Bot",
+    "xinghuo.xfyun.cn": "iFlytek Spark",
+    "doubao.com": "Doubao",
+    "hunyuan.tencent.com": "Tencent Hunyuan",
+    "minimax.io": "MiniMax",
     # AI coding / agent web platforms (browser chat, not IDE extensions)
-    "v0.app",
-    "bolt.new",
-    "lovable.dev",
-    "replit.com",
-    "warp.dev",
-    "devin.ai",
-    "manus.im",
+    "v0.app": "v0",
+    "bolt.new": "Bolt",
+    "lovable.dev": "Lovable",
+    "replit.com": "Replit",
+    "warp.dev": "Warp",
+    "devin.ai": "Devin",
+    "manus.im": "Manus",
     # AI writing / productivity assistants
-    "jasper.ai",
-    "copy.ai",
-    "writesonic.com",
-    "rytr.me",
-    "wordtune.com",
-    "quillbot.com",
-    "jenni.ai",
-    "fireflies.ai",
+    "jasper.ai": "Jasper",
+    "copy.ai": "Copy.ai",
+    "writesonic.com": "Writesonic",
+    "rytr.me": "Rytr",
+    "wordtune.com": "Wordtune",
+    "quillbot.com": "QuillBot",
+    "jenni.ai": "Jenni",
+    "fireflies.ai": "Fireflies",
     # AI companion / character chat
-    "replika.com",
-    "chai-research.com",
-    "polybuzz.ai",
-    "janitorai.com",
+    "replika.com": "Replika",
+    "chai-research.com": "Chai",
+    "polybuzz.ai": "PolyBuzz",
+    "janitorai.com": "JanitorAI",
     # enterprise AI assistant
-    "glean.com",
+    "glean.com": "Glean",
     # education AI tutor
-    "khanmigo.khanacademy.org",
+    "khanmigo.khanacademy.org": "Khanmigo",
     # legal / medical AI (high sensitivity)
-    "harvey.ai",
-    "nabla.com",
+    "harvey.ai": "Harvey",
+    "nabla.com": "Nabla",
     # research AI
-    "app.reka.ai",
-    "elicit.org",
+    "app.reka.ai": "Reka",
+    "elicit.org": "Elicit",
     # creative tools with a real chat/prompt interface
-    "midjourney.com",
-    "ideogram.ai",
-    "leonardo.ai",
-    "elevenlabs.io",
-    "heygen.com",
+    "midjourney.com": "Midjourney",
+    "ideogram.ai": "Ideogram",
+    "leonardo.ai": "Leonardo",
+    "elevenlabs.io": "ElevenLabs",
+    "heygen.com": "HeyGen",
     # computation
-    "wolframalpha.com",
-)
+    "wolframalpha.com": "WolframAlpha",
+}
+OTHER_HOSTS: tuple[str, ...] = tuple(OTHER_SITES)
 
 
 # The sites Omna for Chrome runs on (its manifest.json content scripts —
