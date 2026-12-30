@@ -39,7 +39,7 @@ SCALE = 2.0      # 144 dpi: readable for the AI, not huge
 PAD = 2.0        # points of margin around each box
 MAX_PAGES = 2000
 SURE_PAGES = 1000   # up to here it also works with something blacked out on every page
-QUALITY = 0.5       # of a painted page's picture: under half the size, reads the same
+QUALITY = 0.5       # of a painted page's picture: smaller, reads the same
 
 
 def available() -> bool:
