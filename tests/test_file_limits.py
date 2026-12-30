@@ -203,3 +203,11 @@ sys.exit(any(d is None or not d[1] for d in done))
 """
     for _ in range(3):
         assert subprocess.run([sys.executable, "-c", code], timeout=60).returncode == 0
+
+
+def test_a_finished_file_is_not_thrown_away_when_the_last_look_is_late():
+    def work():
+        filecheck.keep("masked")
+        time.sleep(0.1)
+        filecheck.step()
+    assert filecheck.run(work, 0.05) == ("masked", None, False)

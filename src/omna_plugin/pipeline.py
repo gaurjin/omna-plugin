@@ -4,6 +4,7 @@ request. It owns nothing network-related."""
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import logging
@@ -687,6 +688,7 @@ class Pipeline:
                 masked, st = self.mask_text(text, style)
                 parts.append(st)
                 return masked
+            mask.undo = parts.pop       # type: ignore[attr-defined]  # office.titled_values
             try:
                 try:
                     with self.session.one_save():
@@ -702,6 +704,9 @@ class Pipeline:
             if out is not None:
                 # Places that are not masked (formulas, sheet names, links,
                 # pictures inside …): the file still goes, the receipt says so.
+                unsure = dataclasses.replace(total)
+                add_not_masked(unsure, "office-unchecked")
+                filecheck.keep((out, unsure))
                 add_not_masked(total, *office.not_read(out, self._detect))
                 return out, total
             # Locked with a password, damaged, or too big to open.
@@ -756,9 +761,10 @@ class Pipeline:
                 st = picture.stats_of(spans)
                 # A painted page loses its comments and the file its
                 # properties; pages left as they were keep theirs.
-                return out, MaskStats(counts=st["counts"], secrets=st["secrets"], pii=st["pii"],
-                                      validated=st["validated"], by_layer=st["by_layer"],
-                                      finds=st["finds"], not_masked=",".join(pdf.not_read(data, out, self._detect)))
+                stats = MaskStats(counts=st["counts"], secrets=st["secrets"], pii=st["pii"],
+                                  validated=st["validated"], by_layer=st["by_layer"], finds=st["finds"])
+                filecheck.keep((out, dataclasses.replace(stats, not_masked="pdf-unchecked")))
+                return out, dataclasses.replace(stats, not_masked=",".join(pdf.not_read(data, out, self._detect)))
         if kind:
             return data, MaskStats(not_masked=kind)
         ct = (content_type or "").lower()

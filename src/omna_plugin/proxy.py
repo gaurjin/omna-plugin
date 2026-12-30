@@ -572,9 +572,9 @@ def create_app(
         if not data.startswith(b"%PDF"):
             return 400, {"error": "not a PDF"}
         values: list = []
-        done, error, _ = filecheck.run(lambda: pdf.redact(data, pipeline._detect, keep, values), EXT_FILE_S)
+        done, error, secret = filecheck.run(lambda: pdf.redact(data, pipeline._detect, keep, values), EXT_FILE_S)
         if error is not None and not isinstance(error, filecheck.TooBig):    # the extension then sends it as it is, and records that
-            return 500, {"error": type(error).__name__}
+            return 500, {"error": type(error).__name__, "secret": secret}     # a secret was read: the extension holds it
         if done is None:
             return 200, {"available": False, **pdf.too_big(data)}    # neither: locked or damaged
         out, spans = done

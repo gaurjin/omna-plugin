@@ -262,15 +262,20 @@ class _Edits:
         self.strings: list[str] = []
 
     def cell(self, row: int, col: int, text: str | int, at: str = "") -> None:
-        if self.sheets and text != "":
+        if self.sheets and text != "" and row < 1 << 20 and col < 1 << 14:       # as far as Excel goes
             self.sheets[-1].setdefault(row, {})[col + 1] = (text, at)
 
     def titled(self, mask: Mask) -> Titled:
         texts, numbers = {}, {}
         for sheet in self.sheets:
-            rows: list[Row] = [{c: (t if isinstance(t, str) else self.strings[t] if t < len(self.strings) else "", at)
-                                for c, (t, at) in sheet.get(r, {}).items()} for r in range(max(sheet, default=-1) + 1)]
-            more = titled_values([{c: x for c, x in r.items() if x[0].strip()} for r in rows], mask)
+            rows: list[Row] = []
+            for r in sorted(sheet):
+                if rows and r - 1 not in sheet:
+                    rows.append({})
+                cells = {c: (t if isinstance(t, str) else self.strings[t] if t < len(self.strings) else "", at)
+                         for c, (t, at) in sheet[r].items()}
+                rows.append({c: x for c, x in cells.items() if x[0].strip()})
+            more = titled_values(rows, mask)
             texts.update(more[0])
             numbers.update(more[1])
         return texts, numbers
@@ -561,7 +566,7 @@ def _mask_workbook(stream: bytes) -> Callable[[Mask], bytes]:
                     edits.numbers.append((start, end, texts, build))
         elif kind in _ONE_TEXT or kind == _TXO:
             found = _text_box(pieces) if kind == _TXO else _one_text(kind, pieces)
-            if found and kind in (_LABEL, _RSTRING):
+            if found and kind in (_LABEL, _RSTRING) and parts[-1:] == [_WORKSHEET]:     # not a chart's
                 edits.cell(*struct.unpack_from("<2H", body), found[0][0])
             if found:
                 edits.texts.append((start, end, *found))

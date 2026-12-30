@@ -404,61 +404,95 @@ def _as_date(number: str) -> str:
     return (date(1899, 12, 30) + timedelta(int(days))).isoformat() if 1 <= days < 80_000 else number
 
 
+def _title(text: str) -> str:
+    """A title as the engine reads one: at most 40 bytes, letters first, no other signs. One title it
+    cannot read would leave the whole table unread."""
+    plain = re.sub(r"[^\w .#/()'’-]", " ", text).strip(" _.#/()'’-0123456789")
+    return " ".join(plain.encode()[:40].decode(errors="ignore").split())
+
+
+def _form_values(row: Row) -> list[tuple[str, int]]:
+    """A form has the title at the left, "Date of birth | 1980-02-03": (title, column of its value)."""
+    return [(t, c + 1) for c, (t, where) in row.items()
+            if c + 1 in row and not where and len(t) <= 60 and not any(ch.isdigit() for ch in t) and _TITLE_RE.search(t)
+            and any(ch.isdigit() for ch in row[c + 1][0]) and not _TITLE_RE.search(row[c + 1][0])]
+
+
 def titled_values(rows: list[Row], mask: Mask) -> tuple[dict[str, str], dict[str, str]]:
-    """What is private in a table because of its titles: ({text: masked}, {where a number cell is: masked})."""
+    """What is private in a table because of its titles: ({text: masked}, {where a number cell is: masked}).
+    ``mask.undo()``, when it has one, takes back the count of the last call."""
     texts: dict[str, str] = {}
     numbers: dict[str, str] = {}
-    width = max((max(r, default=0) for r in rows), default=0) + 1
+    undo = getattr(mask, "undo", lambda: None)
     title: dict[int, str] = {}
-    lines: list[list[str]] = []
-    sent: list[Row] = []
+    named = 0                                         # how many titles of this table name a private column
+    sent: list[Row] = []                              # the rows under it, only the cells to look at
+    forms: dict[tuple[str, str], list[tuple[str, str]]] = {}        # (title, value as shown): its cells
 
-    def look(a: int, b: int) -> None:
-        table = [["no", *(title.get(c, "") for c in range(1, width))]] * bool(title) + lines[a:b]
+    def show(text: str, where: str, near: str) -> str:
+        # a quote mark opens a quoted cell for the engine: shown as another one
+        return _as_date(text) if where and _BIRTH_RE.search(near) else " ".join(text.split()).replace('"', "″")
+
+    def keep(cell: tuple[str, str], value: str) -> None:
+        text, where = cell
+        (numbers if where else texts)[where or text] = value.replace("″", '"')
+
+    def look(at: list[Row], only: int | None = None) -> None:
+        cols = [only] if only else sorted({c for row in at for c in row} | set(title))
+        shown = [[show(*row[c], title.get(c, "")) if c in row else "" for c in cols] for row in at]
+        table = [["no", *(title.get(c, "") for c in cols)], *(["-", *line] for line in shown)]     # "-": a row is never empty
         masked = [line.split("\t") for line in mask("\n".join("\t".join(line) for line in table)).split("\n")]
-        if [len(line) for line in masked] == [width] * len(table):
-            for old, new, row in zip(lines[a:b], masked[-(b - a):], sent[a:b]):
-                for c, (text, where) in row.items():
-                    if new[c] != old[c]:
-                        (numbers if where else texts)[where or text] = new[c]
-        elif b - a > 1:                               # one find ran over two cells: look at fewer rows
-            half = (a + b) // 2
-            look(a, half)
-            look(half, b)
+        if [len(line) for line in masked] == [len(cols) + 1] * len(table):
+            for row, old, new in zip(at, shown, masked[1:]):
+                for c, was, value in zip(cols, old, new[1:]):
+                    if value != was:
+                        keep(row[c], value)
+            return
+        undo()              # one find ran over two cells (a street and its town): each column alone, then fewer rows
+        if not only:
+            for c in sorted({c for row in at for c in row}):
+                look(at, c)
+        elif len(at) > 1:
+            look(at[:len(at) // 2], only)
+            look(at[len(at) // 2:], only)
 
     def flush() -> None:
-        if lines:
-            look(0, len(lines))
-        lines.clear()
+        if sent:
+            look(sent)
         sent.clear()
 
     size = 0
     for row in rows:
-        says = any(len(t) <= 60 and _TITLE_RE.search(t) for t, _ in row.values())
-        a_title_row = says and not any(where or any(ch.isdigit() for ch in t) for t, where in row.values())
+        names = sum(len(t) <= 60 and bool(_TITLE_RE.search(t)) for t, _ in row.values())
+        for t, c in _form_values(row):
+            forms.setdefault((_title(t), show(*row[c], t)), []).append(row[c])
+        # "Address 1" is a title, "1980-02-03" a value. A row under the titles that only happens to
+        # say "Bank of Oslo" is not a new title row; one that says more, right under a heading, is.
+        reads_as_title = names and not any(where or sum(ch.isdigit() for ch in t) > 4 for t, where in row.values())
+        a_title_row = reads_as_title and (not title or not sent and (len(title) == 1 or names > named))
         if not row or a_title_row or size > _BATCH_CHARS:
             flush()
             size = 0
         if not row or a_title_row:                    # a table ends at an empty row
-            title = {c: " ".join(t.split()) for c, (t, _) in row.items()}
+            title, named = {c: _title(t) for c, (t, _) in row.items()}, names
             continue
-        # A row that says it itself ("Date of birth | 1980-02-03") goes whole.
-        row = row if says else {c: cell for c, cell in row.items() if _TITLE_RE.search(title.get(c, ""))}
-        if not row:
-            continue
-        line = ["-"] + [""] * (width - 1)             # the first column: a row is never empty
-        for c, (text, where) in row.items():
-            near = title.get(c, "") + " " + row.get(c - 1, ("", ""))[0]
-            line[c] = _as_date(text) if where and _BIRTH_RE.search(near) else " ".join(text.split())
-            size += len(line[c]) + 1
-        lines.append(line)
-        sent.append(row)
+        row = {c: cell for c, cell in row.items() if _TITLE_RE.search(title.get(c, ""))}
+        if row:
+            sent.append(row)
+            size += sum(len(t) + 1 for t, _ in row.values())
     flush()
+    for (_, was), cells, new in zip(forms, forms.values(), _mask_units([f"no\t{t}\n-\t{v}" for t, v in forms], mask)):
+        value = new.partition("\n-\t")[2]
+        if value and value != was and "\n" not in value and "\t" not in value:
+            for cell in cells:
+                keep(cell, value)
     return texts, numbers
 
 
 _ROW_RE = re.compile(r"<(?:\w+:)?row\b[^>]*?(?<!/)>(.*?)</(?:\w+:)?row>", re.DOTALL)
 _CELL_RE = re.compile(r"<(?:\w+:)?c\b([^>]*?)(?:/>|(?<!/)>(.*?)</(?:\w+:)?c>)", re.DOTALL)
+_ROW_NUMBER_RE = re.compile(r"""<[^>]*?\sr\s*=\s*["'](\d{1,7})["']""")
+_FORMULA_RE = re.compile(r"<(?:\w+:)?f\b")
 _CELL_REF_RE = re.compile(r"""\br\s*=\s*["']([A-Z]+)(\d+)["']""")
 _VALUE_RE = re.compile(r"<(?:\w+:)?v\b[^>]*>([^<]*)<")
 _SHOWN_RE = re.compile(r"<(?:\w+:)?t\b[^>]*?(?<!/)>([^<]*)<")
@@ -478,9 +512,14 @@ def _column(letters: str) -> int:
 
 
 def _sheet_rows(xml: str, shared: list[str]) -> list[Row]:
-    rows = []
+    rows: list[Row] = []
+    last = 0
     for found in _ROW_RE.finditer(xml):
         row: Row = {}
+        at = _ROW_NUMBER_RE.match(found.group(0))
+        if at and int(at.group(1)) > last + 1 and rows:
+            rows.append({})                           # Excel leaves empty rows out, and they end a table
+        last = int(at.group(1)) if at else last + 1
         col = 0
         for m in _CELL_RE.finditer(found.group(1)):
             attrs, inside = m.group(1), m.group(2) or ""
@@ -494,7 +533,8 @@ def _sheet_rows(xml: str, shared: list[str]) -> list[Row]:
                 text = _shown(inside)
             elif kind == "s":
                 text = shared[int(text)] if text.isdigit() and int(text) < len(shared) else ""
-            if text.strip() and (kind != "n" or ref):
+            formula = kind == "n" and _FORMULA_RE.search(inside)      # stays as it is (_mask_number_cells)
+            if text.strip() and (kind != "n" or ref) and not formula:
                 row[col] = (text, "".join(ref.groups()) if kind == "n" else "")
         rows.append(row)
     return rows
@@ -502,6 +542,7 @@ def _sheet_rows(xml: str, shared: list[str]) -> list[Row]:
 
 _WORD_TABLE_RE = re.compile(r"<w:tbl>.*?</w:tbl>", re.DOTALL)
 _WORD_ROW_RE = re.compile(r"<w:tr\b.*?</w:tr>", re.DOTALL)
+_WORD_SPAN_RE = re.compile(r'<w:gridSpan w:val="([1-9]\d?)"')
 _WORD_CELL_RE = re.compile(r"<w:tc>.*?</w:tc>", re.DOTALL)
 
 
@@ -511,10 +552,14 @@ def _word_rows(xml: str) -> list[Row]:
     for table in _WORD_TABLE_RE.finditer(xml):
         for found in _WORD_ROW_RE.finditer(table.group(0)):
             row: Row = {}
-            for col, cell in enumerate(_WORD_CELL_RE.finditer(found.group(0)), 1):
+            col = 0
+            for cell in _WORD_CELL_RE.finditer(found.group(0)):
+                col += 1
                 part = _scan(cell.group(0), _WORD)
                 if len(part.units) == 1 and (text := "".join(_texts(part, part.units[0]))).strip():
                     row[col] = (text, "")
+                merged = _WORD_SPAN_RE.search(cell.group(0))
+                col += int(merged.group(1)) - 1 if merged else 0
             rows.append(row)
         rows.append({})
     return rows

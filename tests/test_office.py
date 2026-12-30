@@ -434,3 +434,65 @@ def test_titled_columns_in_every_kind_of_table(tmp_path, monkeypatch):
     out, stats = pipe.mask_file(word.getvalue(), "")
     text = re.sub("<[^>]*>", "", zipfile.ZipFile(io.BytesIO(out)).read("word/document.xml").decode())
     assert stats.counts == {"DATE_OF_BIRTH": 1} and "1980-02-03" not in text and "1980-02-04" in text
+
+
+def test_titled_values_in_untidy_tables(tmp_path, monkeypatch):
+    """Tables as people really make them. Made-up values, the real engine."""
+    from omna_plugin.engine import MaskingSession
+    from omna_plugin.office import titled_values
+    from omna_plugin.pipeline import Pipeline
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    pipe, count = Pipeline(MaskingSession()), []
+
+    def mask(text):
+        masked, stats = pipe.mask_text(text)
+        count.append(sum(stats.counts.values()))
+        return masked
+    mask.undo = count.pop
+    born, paid = "1980-02-03", "2026-01-15"
+
+    def hidden(*rows):
+        count.clear()
+        rows = [{c: (v, "") for c, v in enumerate(r, 1) if v} for r in rows]
+        return set(titled_values(rows, mask)[0])
+    row = ["Oslo desk", born, "Savings"]
+    assert hidden(["Name", "Date of birth", "Bank"], ["Rome desk", "1981-02-03", "Oslo Savings"], ["Lima desk", "", "Bank of Oslo"], row) == {born, "1981-02-03"}
+    assert hidden(["Staff at our bank"], ["Name", "Date of birth", "Address 1"], row) == {born}         # a heading, a digit
+    assert hidden(["Name (as on the form, in capitals please)", "Date of birth", "Discount %"], row) == {born}
+    assert hidden(["Name", "Date of birth", "Note"], ['"Oak" desk', "1981-02-03", '"x" y'], row) == {born, "1981-02-03"}
+    assert hidden(["Name", "Date of birth"], row, [], ["Invoice", "Paid on"], ["7", paid]) == {born}
+    assert hidden(["Name", "Date of birth", "Street", "City"], *[["x", f"19{n}-02-03", "12 Main Street" if n % 2 else "High Street", "Springfield"] for n in range(60, 90)]) >= {"1960-02-03", "1989-02-03"}
+    assert sum(count) <= 90                                             # looked at again in halves, counted once
+    far = [{1: ("Date of birth", ""), 16384: ("Note", "")}, *({1: (f"19{n}-02-03", ""), 16384: ("x", "")} for n in range(60, 90))]
+    seen = []
+    assert len(titled_values(far, lambda t: seen.append(len(t)) or mask(t))[0]) == 30
+    assert max(seen) < 1000                                             # one far column does not make every row wide
+
+
+def test_rows_left_out_formulas_and_merged_cells():
+    from omna_plugin.office import _sheet_rows, _word_rows
+    assert _sheet_rows('<row r="1"><c r="A1"><v>1</v></c></row><row r="3"><c r="B3"><f>A1</f><v>2</v></c><c r="C3"><v>3</v></c></row>', []) == [
+        {1: ("1", "A1")}, {}, {3: ("3", "C3")}]
+    cell = "<w:tc>{}<w:p><w:r><w:t>{}</w:t></w:r></w:p></w:tc>"
+    table = "<w:tbl><w:tr>" + cell.format('<w:tcPr><w:gridSpan w:val="2"/></w:tcPr>', "a") + cell.format("", "b") + "</w:tr></w:tbl>"
+    assert _word_rows(f"<w:body>{table}</w:body>")[0] == {1: ("a", ""), 3: ("b", "")}
+
+
+def test_forms_with_the_title_at_the_left(tmp_path, monkeypatch):
+    from omna_plugin.engine import MaskingSession
+    from omna_plugin.office import titled_values
+    from omna_plugin.pipeline import Pipeline
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    pipe = Pipeline(MaskingSession())
+    born = "1980-02-03"
+
+    def hidden(*rows):
+        rows = [{c: (v, "") for c, v in enumerate(r, 1) if v} for r in rows]
+        return titled_values(rows, lambda t: pipe.mask_text(t)[0])[0]
+    form = ["Date of birth", born]
+    for rows in ([form], [["Bank", "Oslo Savings"], form], [["Bank details"], ["Name", "Oslo desk"], form],
+                 [["Address", "High Street"], ["Phone", "none"], ["Name", "Oslo desk", *form]]):
+        assert list(hidden(*rows)) == [born], rows
+        assert "Date" not in hidden(*rows)[born]            # only the value is replaced
+    assert not hidden(["Bank", "Opened"], ["Oslo Savings", "2026-01-15"])
+    assert titled_values([{1: ("DOB", ""), 2: ("29254", "B1")}], lambda t: pipe.mask_text(t)[0])[1].keys() == {"B1"}

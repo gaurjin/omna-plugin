@@ -37,6 +37,7 @@ class _Check:
     start: float
     until: float
     secret: bool = False            # a secret was read in this file
+    done: object = None             # the finished answer, when only the look at what is left can be late
 
 
 _now: contextvars.ContextVar[_Check | None] = contextvars.ContextVar("omna_file_check", default=None)
@@ -50,6 +51,13 @@ def step(secret: bool = False) -> None:
     check.secret = check.secret or secret
     if time.monotonic() > check.until:
         raise TooSlow
+
+
+def keep(answer: object) -> None:
+    """The file is ready to go: when the time runs out from here on, this is the answer."""
+    check = _now.get()
+    if check is not None:
+        check.done = answer
 
 
 def late() -> bool | None:
@@ -77,6 +85,8 @@ def run(work: Callable[[], T], seconds: float | None = None) -> tuple[T | None, 
     t.start()
     t.join(seconds + 1)
     out, error = box[0] if box else (None, TooSlow())
+    if check.done is not None and isinstance(error, TooSlow):
+        return check.done, None, check.secret       # type: ignore[return-value]
     return out, error, check.secret
 
 
