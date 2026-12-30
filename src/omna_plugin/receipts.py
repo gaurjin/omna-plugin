@@ -550,8 +550,8 @@ def save_head() -> None:
             if chain.missing():
                 return      # records are gone: keep what the Keychain remembers, so every check keeps saying so
             n = chain.n
-            if n:
-                tip = chain.prev
+            if n and chain.prev != tip:
+                return      # the walk and the file's end disagree (unreadable for a moment, or written meanwhile): next time
         vault.save_head(n, tip, account)
 
 

@@ -615,5 +615,5 @@ def test_the_report_shows_the_stamps_and_the_days_without_one_only_when_the_stam
     page = report.render_html(report.build(days=7))
     assert "Outside stamp" in page
     assert "<td class=num>2026-12-25</td><td class=num>40</td><td class=num>2026-12-25 14:03:11 UTC</td><td><span class='pill fixed'>AS STAMPED</span>" in page
-    assert "CHANGED AFTER THE STAMP" in page
+    assert "DOES NOT CHECK OUT" in page
     assert "No stamp on 2 days: 2026-12-26, 2026-12-27." in page

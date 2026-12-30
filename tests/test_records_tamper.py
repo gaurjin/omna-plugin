@@ -328,3 +328,20 @@ def test_the_timer_and_the_exit_only_remember_records_this_process_wrote_here(ho
     monkeypatch.setenv("OMNA_HOME", str(home))
     receipts._save_now()
     assert vault.load_head(receipts._head_account()) == (1, receipts.last_hash())
+
+
+def test_a_keychain_that_does_not_answer_once_never_leaves_a_wrong_note_behind(home, keychain, monkeypatch):
+    """Review 2026-12-29: on the first start, if the records could not be opened
+    for one moment, a note of all zeros was saved and every later check raised an alarm."""
+    for i in range(4):
+        receipts.append({"route": f"/v1/{i}"})
+    _new_process()
+    receipts._RUNS.clear()
+    real = receipts._iter_all
+    monkeypatch.setattr(receipts, "_iter_all", lambda: iter([{"_corrupt": "x"}] * 4))      # that one moment: no record can be opened
+    receipts.save_head()
+    assert vault.load_head(receipts._head_account()) is None, "nothing may be remembered from a read that opened no record"
+    monkeypatch.setattr(receipts, "_iter_all", real)
+    receipts.save_head()                                                # the next try reads them fine
+    assert vault.load_head(receipts._head_account()) == (4, receipts.last_hash())
+    assert receipts.verify() == (True, 4, "chain intact")

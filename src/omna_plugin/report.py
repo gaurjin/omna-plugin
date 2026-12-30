@@ -1132,10 +1132,10 @@ def stamps_view(s: dict) -> dict:
                              "Only the code is sent. A record changed after its stamp no longer matches it, "
                              "also when someone with this Mac's password made every record code again."),
             "stamps": [{"day": x["day"], "n": x["n"], "at": str(x["at"]).replace("T", " ").replace("Z", " UTC"),
-                        "status": "AS STAMPED" if x["ok"] else "CHANGED AFTER THE STAMP", "pill": "fixed" if x["ok"] else "open"}
+                        "status": "AS STAMPED" if x["ok"] else "DOES NOT CHECK OUT", "pill": "fixed" if x["ok"] else "open"}
                        for x in s["stamps"]],
             "stamps_missing": (f"No stamp on {_n(len(days), 'day')}: {', '.join(days)}. "
-                               "Omna was offline or not running then; the next stamp covers those records too.") if days else ""}
+                               "No stamp was made on those days; the next stamp covers those records too.") if days else ""}
 
 
 def _view(d: dict) -> dict:
