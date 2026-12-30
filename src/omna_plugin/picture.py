@@ -20,9 +20,10 @@ looks masked and isn't; a "not masked" label is honest.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 
-from . import ocr, receipts
+from . import filecheck, ocr, receipts
 
 PAD = 3  # pixels of margin around each box, so letter edges don't show
 
@@ -159,3 +160,6 @@ def redact(data: bytes, detect: Callable[[str], list[dict]]) -> tuple[bytes, dic
     if out is None:
         return None
     return out, stats
+
+
+filecheck.load_names(sys.modules[__name__])

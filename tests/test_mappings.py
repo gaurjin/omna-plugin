@@ -56,12 +56,13 @@ def test_times_sent_skips_older_records_of_the_same_stand_in(home):
                           "app": "Claude Code", "ts": f"2026-09-{day % 28 + 1:02d}T10:00:00+0000"})
     s = MaskingSession()
     s.mask_text("email john.smith@acme.com", style=TOKENS)
+    ts = _later(1)
     receipts.append({"tokens": ["EMAIL_1"], "upstream": "api.openai.com", "app": "aider",
-                      "ts": _later(1)})
+                      "ts": ts})
     mappings.invalidate_cache()
     r = mappings.snapshot(s)["rows"][0]
     assert r["times_sent"] == 1
-    assert r["last_sent"] == _later(1)
+    assert r["last_sent"] == ts
     assert r["providers"] == ["api.openai.com"]
     assert r["apps"] == ["aider"]
 

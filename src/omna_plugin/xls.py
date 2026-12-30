@@ -15,7 +15,7 @@ import struct
 from itertools import accumulate, pairwise
 from typing import Callable, Iterator
 
-from .office import _HIDDEN_SCAN_CHARS, Mask, SizeChanged, _left_behind_in, _mask_units, _spread
+from .office import _HIDDEN_SCAN_CHARS, Mask, SizeChanged, _left_behind_in, _mask_units, _spread, Row, titled_values
 
 # What a damaged file raises while it is read (LookupError: a list ran out, an unknown code page).
 _BAD = (ValueError, LookupError, OverflowError, struct.error)
@@ -246,6 +246,9 @@ def _rk(raw: int) -> float:
 _HEADER_CODE_RE = re.compile(r'(&(?:"[^"]*"|K[0-9A-Fa-f]{2}[0-9A-Fa-f+\-]{4}|\d+|.))', re.S)
 
 
+Titled = tuple[dict[str, str], dict[str, str]]
+
+
 class _Edits:
     """The records of one stream that may change: where, their texts, and how
     to write them with new texts."""
@@ -253,11 +256,33 @@ class _Edits:
     def __init__(self) -> None:
         self.texts: list[tuple[int, int, list[str], _Build]] = []
         self.numbers: list[tuple[int, int, list[str], _Build]] = []
+        # For the titles above a sheet's columns (office.titled_values): each sheet's rows, every cell
+        # as its text, or its place in ``strings`` / ``numbers`` until the whole file is read.
+        self.sheets: list[dict[int, dict[int, tuple[str | int, str]]]] = []
+        self.strings: list[str] = []
 
-    def masked(self, mask: Mask) -> list[tuple[int, int, bytes]]:
+    def cell(self, row: int, col: int, text: str | int, at: str = "") -> None:
+        if self.sheets and text != "":
+            self.sheets[-1].setdefault(row, {})[col + 1] = (text, at)
+
+    def titled(self, mask: Mask) -> Titled:
+        texts, numbers = {}, {}
+        for sheet in self.sheets:
+            rows: list[Row] = [{c: (t if isinstance(t, str) else self.strings[t] if t < len(self.strings) else "", at)
+                                for c, (t, at) in sheet.get(r, {}).items()} for r in range(max(sheet, default=-1) + 1)]
+            more = titled_values([{c: x for c, x in r.items() if x[0].strip()} for r in rows], mask)
+            texts.update(more[0])
+            numbers.update(more[1])
+        return texts, numbers
+
+    def masked(self, mask: Mask, titled: Titled | None = None) -> list[tuple[int, int, bytes]]:
         out = []
+        known, numbers = titled or self.titled(mask)
         for found in (self.texts, self.numbers):
-            new = iter(_mask_units([t for _, _, texts, _ in found for t in texts], mask))
+            at = [f"{n}.{i}" for n, (_, _, texts, _) in enumerate(found) for i in range(len(texts))] if found is self.numbers else []
+            units = [t for _, _, texts, _ in found for t in texts]
+            rest = iter(_mask_units([t for t, a in zip(units, at) if a not in numbers] if at else units, mask, None if at else known))
+            new = (numbers[a] if a in numbers else next(rest) for a in at) if at else rest
             for start, end, texts, build in found:
                 after = [next(new) for _ in texts]
                 if after != texts:
@@ -279,7 +304,7 @@ def _splice(stream: bytes, edits: list[tuple[int, int, bytes]]) -> bytes:
 # --- .xls records ---------------------------------------------------------------
 _MAX_RECORD = 8224                       # longer ones go on in CONTINUE records
 _CONTINUE, _BOF, _EOF, _FILEPASS, _BOUNDSHEET = 0x3C, 0x809, 0x0A, 0x2F, 0x85
-_SST, _LABEL, _RSTRING, _NUMBER, _RK_CELL, _MULRK, _TXO = 0xFC, 0x204, 0xD6, 0x203, 0x27E, 0xBD, 0x1B6
+_SST, _LABEL, _RSTRING, _NUMBER, _RK_CELL, _MULRK, _TXO, _LABELSST = 0xFC, 0x204, 0xD6, 0x203, 0x27E, 0xBD, 0x1B6, 0xFD
 _HEADER, _FOOTER, _WRITEACCESS, _FORMULA, _DRAWINGS = 0x14, 0x15, 0x5C, 0x06, 0xEB
 _LOOKUPS = frozenset({0x20B, 0xD7, 0xFF})        # INDEX, DBCELL, EXTSST: optional shortcuts to places that move
 _WORKSHEET = 0x10
@@ -508,6 +533,8 @@ def _mask_workbook(stream: bytes) -> Callable[[Mask], bytes]:
                 raise ValueError("an older Excel's workbook")
             places.add(start)
             parts.append(part)
+            if part == _WORKSHEET:
+                edits.sheets.append({})
         elif not parts or kind == _FILEPASS:
             raise ValueError("locked with a password, or not a workbook")
         elif kind == _EOF:
@@ -518,15 +545,24 @@ def _mask_workbook(stream: bytes) -> Callable[[Mask], bytes]:
             sheets.append((start + 4, struct.unpack_from("<I", body)[0]))
         elif kind == _SST:
             head, strings = _read_strings(pieces)
+            edits.strings = [_text(s[0]) for s in strings]
             edits.texts.append((start, end, [_text(s[0]) for s in strings],
                                 lambda new, head=head, strings=strings: _write_strings(head, strings, new)))
+        elif kind == _LABELSST:
+            row, col, _, nth = struct.unpack_from("<3HI", body)
+            edits.cell(row, col, nth)
         elif kind in (_NUMBER, _RK_CELL, _MULRK):
             if parts[-1] == _WORKSHEET:                         # a chart's own numbers stay numbers
                 texts, build = _numbers_in(kind, body)
+                row, col = struct.unpack_from("<2H", body)
+                for i, text in enumerate(texts):
+                    edits.cell(row, col + i, text, f"{len(edits.numbers)}.{i}")
                 if any(texts):
                     edits.numbers.append((start, end, texts, build))
         elif kind in _ONE_TEXT or kind == _TXO:
             found = _text_box(pieces) if kind == _TXO else _one_text(kind, pieces)
+            if found and kind in (_LABEL, _RSTRING):
+                edits.cell(*struct.unpack_from("<2H", body), found[0][0])
             if found:
                 edits.texts.append((start, end, *found))
     if parts or any(at not in places for _, at in sheets):
@@ -634,6 +670,7 @@ _BIN_TEXT = {6: 8, 17: 4, 8: 8, 632: 0}                 # a text cell (two forms
 _BIN_RICH = {19: 0, 62: 8, 637: 0}                      # a shared string, a text cell with fonts, a comment
 _BIN_NUMBER = {2: (8, 6), 5: (8, 6), 13: (4, 17), 16: (4, 17)}     # a number cell: bytes before it, the text cell it becomes
 _BIN_HEADERS, _BIN_FORMULA_NUMBER = 479, 9
+_BIN_ROW, _BIN_SHARED, _BIN_TEXT_CELLS = 0, {7: 8, 18: 4}, frozenset({6, 17, 62})
 
 
 def _bin_records(raw: bytes) -> Iterator[tuple[int, int, int, bytes]]:
@@ -720,24 +757,50 @@ def _bin_parts(kind: int, body: bytes) -> tuple[list[str], _Build] | None:
     return None
 
 
-def mask_bin(raw: bytes, mask: Mask) -> bytes:
-    """One part of an .xlsb file (a sheet, the shared strings, comments);
-    ``raw`` itself when nothing in it changed. A damaged part raises ValueError."""
-    edits = _Edits()
+def _bin_edits(raw: bytes) -> _Edits:
+    edits, row, col = _Edits(), 0, -1
+    edits.sheets.append({})
     try:
         for kind, start, end, body in _bin_records(raw):
+            if kind == _BIN_ROW:
+                (row,), col = struct.unpack_from("<I", body), -1
+            elif 1 <= kind <= 18 or kind == 62:                 # a cell; the short form (12 to 18) is the next column
+                col = col + 1 if 12 <= kind <= 18 else struct.unpack_from("<I", body)[0]
+            if kind in _BIN_SHARED:
+                edits.cell(row, col, struct.unpack_from("<I", body, _BIN_SHARED[kind])[0])
             if kind in _BIN_NUMBER:
                 before, cell = _BIN_NUMBER[kind]
                 value = struct.unpack_from("<d", body, before)[0] if kind in (5, 16) else \
                     _rk(struct.unpack_from("<I", body, before)[0])
                 if text := _number_text(value):
+                    edits.cell(row, col, text, f"{len(edits.numbers)}.0")
                     edits.numbers.append((start, end, [text], lambda new, head=body[:before], cell=cell:
                                           _bin_record(cell, head + _bin_packed(new[0]))))
             elif found := _bin_parts(kind, body):
                 edits.texts.append((start, end, *found))
+                if kind in _BIN_TEXT_CELLS:
+                    edits.cell(row, col, found[0][0])
     except _BAD as e:
         raise ValueError(str(e)) from None
-    changed = edits.masked(mask)
+    return edits
+
+
+def bin_titled(sheets: dict[str, bytes], strings: bytes, mask: Mask) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+    """What the titles above the columns of an .xlsb file say: ({text: masked}, {sheet: its number cells})."""
+    texts, numbers = {}, {}
+    shared = [t for _, _, (t, *_), _ in _bin_edits(strings).texts] if strings else []
+    for name, raw in sheets.items():
+        edits = _bin_edits(raw)
+        edits.strings = shared
+        more, numbers[name] = edits.titled(mask)
+        texts.update(more)
+    return texts, numbers
+
+
+def mask_bin(raw: bytes, mask: Mask, titled: Titled) -> bytes:
+    """One part of an .xlsb file (a sheet, the shared strings, comments);
+    ``raw`` itself when nothing in it changed. A damaged part raises ValueError."""
+    changed = _bin_edits(raw).masked(mask, titled)
     return _splice(raw, changed) if changed else raw
 
 
@@ -747,7 +810,7 @@ _GAP = b"\0\0\0"                         # keeps the text of two records apart
 _TYPED_RE = re.compile(rb"(\x17.[\0\1])|\x1f(.{8})", re.S)   # in a formula: the start of a text, or a number
 _WIDE_RUN_RE = re.compile(rb"(?:[\x20-\x7e\xa0-\xff]\0){6,}")
 # .xls: records that hold only numbers, or a picture; formulas (a cell's, a shared one, an array's, a name's).
-_ONLY_NUMBERS = frozenset({_NUMBER, _RK_CELL, _MULRK, 0xFD, 0xBE, 0x201, 0x205, 0x208, *_LOOKUPS})
+_ONLY_NUMBERS = frozenset({_NUMBER, _RK_CELL, _MULRK, _LABELSST, 0xBE, 0x201, 0x205, 0x208, *_LOOKUPS})
 _PICTURES = frozenset({_DRAWINGS, 0x866, 0xE9, 0x7F})
 _FORMULAS = frozenset({_FORMULA, 0x4BC, 0x221, 0x18})
 _PIVOT_NUMBER = 0xC9

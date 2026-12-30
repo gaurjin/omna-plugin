@@ -6,12 +6,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import time
 from dataclasses import dataclass, field
 from urllib.parse import parse_qsl, quote, unquote, urlencode
 
-from . import batchexecute, office, pdf, picture, protobuf, receipts, sites, turns, webchannel
+from . import batchexecute, filecheck, office, pdf, picture, protobuf, receipts, sites, turns, webchannel
 from . import ruleset as ruleset_file
 from . import smart as smart_models
 from .body import ONLY_IN_IDS, ROBOT_CHECK_KEYS, _looks_like_text, is_api_request, is_id_key, mask_body, restore_body
@@ -20,6 +21,8 @@ from .policy import Policy, live_tool_rule
 from .stream import StreamRestorer, TextRestorer
 from .style import TOKENS
 
+
+log = logging.getLogger("omna")
 
 # Decision 1 (owner 2026-12-07): file names are labels, never masked.
 FILE_NAMES_MASKED = False
@@ -169,29 +172,30 @@ def add_not_masked(stats: MaskStats, *kinds: str) -> None:
     stats.not_masked = ",".join(have)
 
 
-def _merge(total: MaskStats, st: MaskStats) -> None:
-    for k, v in st.counts.items():
-        total.counts[k] = total.counts.get(k, 0) + v
-    total.secrets += st.secrets
-    total.pii += st.pii
-    total.mask_ms += st.mask_ms
-    total.validated += st.validated
-    for k, v in st.by_layer.items():
-        total.by_layer[k] = total.by_layer.get(k, 0) + v
-    total.tokens = sorted(set(total.tokens) | set(st.tokens))
-    add_not_masked(total, *st.not_masked.split(","))
-    if st.sent is not None or total.sent is not None:
-        total.sent = receipts.merge_finds(total.finds if total.sent is None else total.sent,
-                                          st.finds if st.sent is None else st.sent)
-    if st.finds:
-        total.finds = receipts.merge_finds(total.finds, st.finds)
-    if st.again:
-        total.again = receipts.merge_finds(total.again, st.again)
-    total.turn = st.turn or total.turn
-    total.files += st.files
-    total.files_unread += st.files_unread
-    total.left_visible += st.left_visible
-    total.always_masked += st.always_masked
+def _merge(total: MaskStats, *more: MaskStats) -> None:
+    """Add ``more`` to ``total``. For the thousands of parts of one file: all in one call."""
+    if any(st.sent is not None for st in (total, *more)):
+        total.sent = receipts.merge_finds(*(st.finds if st.sent is None else st.sent for st in (total, *more)))
+    if any(st.finds for st in more):
+        total.finds = receipts.merge_finds(total.finds, *(st.finds for st in more))
+    if any(st.again for st in more):
+        total.again = receipts.merge_finds(total.again, *(st.again for st in more))
+    total.tokens = sorted(set(total.tokens).union(*(st.tokens for st in more)))
+    for st in more:
+        for k, v in st.counts.items():
+            total.counts[k] = total.counts.get(k, 0) + v
+        total.secrets += st.secrets
+        total.pii += st.pii
+        total.mask_ms += st.mask_ms
+        total.validated += st.validated
+        for k, v in st.by_layer.items():
+            total.by_layer[k] = total.by_layer.get(k, 0) + v
+        add_not_masked(total, *st.not_masked.split(","))
+        total.turn = st.turn or total.turn
+        total.files += st.files
+        total.files_unread += st.files_unread
+        total.left_visible += st.left_visible
+        total.always_masked += st.always_masked
 
 
 # A file Omna could not read AT ALL ("Sent as-is", decision 19) — as opposed to
@@ -270,14 +274,19 @@ class Pipeline:
         ruleset) — without minting stand-ins: a picture's values are blacked
         out, never sent as tokens, so they must not appear as "sent"."""
         from .engine import _drop_not_values
-        found = smart_models.detect(text, self.session.smart, self.session._ruleset_arg())
+        with smart_models.for_text(text):
+            found = smart_models.detect(text, self.session.smart, self.session._ruleset_arg())
         # The same false-alarm filters as a typed message (owner 2026-12-12: a screenshot's
         # calendar days and cities were blacked out; pictures skipped these filters).
-        return _drop_not_values(text, {"spans": found})["spans"] if found else found
+        found = _drop_not_values(text, {"spans": found})["spans"] if found else found
+        filecheck.step(any(s.get("layer") == "L2" for s in found))
+        return found
 
     def mask_text(self, text: str, style: str = TOKENS, only: frozenset[str] | None = None) -> tuple[str, MaskStats]:
         t0 = time.time()
-        r = self.session.mask_text(text, style=style, only=only)
+        with smart_models.for_text(text):
+            r = self.session.mask_text(text, style=style, only=only)
+        filecheck.step(r.secrets > 0)
         return r.masked, MaskStats(counts=dict(r.counts), secrets=r.secrets, pii=r.pii,
                                     validated=r.validated, by_layer=dict(r.by_layer),
                                     mask_ms=int((time.time() - t0) * 1000), tokens=list(r.labels),
@@ -657,16 +666,33 @@ class Pipeline:
             # The person switched File uploads off (issue 13): the file goes as
             # it is, and the record says so ("Sent as-is").
             return data, MaskStats(not_masked="uploads-off")
+        if len(data) > filecheck.MAX_BYTES:
+            return data, MaskStats(not_masked="too-large")
+        done, error, secret = filecheck.run(lambda: self._read_file(data, content_type, style, same_size))
+        if error is None:
+            return done
+        if secret or isinstance(error, office.SecretNotHidden):
+            raise office.SecretNotHidden from None      # the only block: a secret Omna read and cannot hide
+        log.warning("omna: a file could not be checked (%s): sent as it is, recorded", type(error).__name__)
+        slow_or_big = isinstance(error, (filecheck.TooBig, filecheck.TooSlow, MemoryError))
+        return data, MaskStats(not_masked="too-large" if slow_or_big else "engine-error")
+
+    def _read_file(self, data: bytes, content_type: str, style: str, same_size: bool) -> tuple[bytes | None, MaskStats]:
         doc = office.kind(data)
         if doc is not None:
             total = MaskStats()
+            parts: list[MaskStats] = []
 
             def mask(text: str) -> str:
                 masked, st = self.mask_text(text, style)
-                _merge(total, st)
+                parts.append(st)
                 return masked
             try:
-                out = office.mask_office(data, mask, same_size=same_size)
+                try:
+                    with self.session.one_save():
+                        out = office.mask_office(data, mask, same_size=same_size)
+                finally:
+                    _merge(total, *parts)
             except office.SizeChanged:
                 if same_size:
                     return None, total

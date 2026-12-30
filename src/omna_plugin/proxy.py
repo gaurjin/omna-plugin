@@ -34,7 +34,7 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from . import aider, pdf, picture, shared, totals, onemasker, config, crashlog, pause, ext_l3, extension_auth, mappings, ocr, receipts, receipts_page, turns
+from . import aider, filecheck, pdf, picture, shared, totals, onemasker, config, crashlog, pause, ext_l3, extension_auth, mappings, ocr, receipts, receipts_page, turns
 from .engine import MaskingSession, engine_version
 from .office import SecretNotHidden
 from .pipeline import MaskStats, Pipeline
@@ -52,6 +52,7 @@ from .ws_upstream import UpstreamRefused, UpstreamSocket
 # "sent" (issue 18): one message sent with Omna for Chrome on — no finds; counted
 # as a message only when Chrome's own request did not reach this computer's
 # door at that moment (cli.today_counts), so a send never counts twice.
+EXT_FILE_S = 58.0        # Omna for Chrome waits 60 s for a file (plugin-bridge.ts), then sends it as it is
 PDF_MAX_B64 = 60 * 1024 * 1024        # ~45 MB of PDF (issue 15): larger goes as it is, recorded
 PDF_MAX_OUT = 380 * 1000 * 1000        # a blacked-out PDF for Chrome: its longest text is 536 million characters (base64)
 CHROME_RECORD_KINDS = shared.CHROME_RECORD_KINDS   # shared.json (issue 21); "sent_as_is" = issue 16
@@ -571,12 +572,11 @@ def create_app(
         if not data.startswith(b"%PDF"):
             return 400, {"error": "not a PDF"}
         values: list = []
-        try:
-            done = pdf.redact(data, pipeline._detect, keep, values)
-        except Exception as e:  # noqa: BLE001 — the extension then sends it as it is, and records that
-            return 500, {"error": type(e).__name__}
+        done, error, _ = filecheck.run(lambda: pdf.redact(data, pipeline._detect, keep, values), EXT_FILE_S)
+        if error is not None and not isinstance(error, filecheck.TooBig):    # the extension then sends it as it is, and records that
+            return 500, {"error": type(error).__name__}
         if done is None:
-            return 200, {"available": False, "too_long": pdf.too_long(data)}    # else locked or damaged
+            return 200, {"available": False, **pdf.too_big(data)}    # neither: locked or damaged
         out, spans = done
         # What Omna could NOT read (scanned pages, values in the properties or
         # comments), like the curl command's own PDF uploads: never "checked".
@@ -590,7 +590,7 @@ def create_app(
         if not spans:
             return 200, {"available": True, "changed": False, "finds": [], "not_read": unread}
         if len(out) > PDF_MAX_OUT:              # a picture for each blacked-out page: more than Chrome can take
-            return 200, {"available": False, "too_long": pdf.too_long(data)}
+            return 200, {"available": False, **pdf.too_big(data)}
         st = picture.stats_of(spans)
         return 200, {"available": True, "changed": True, "content_b64": base64.b64encode(out).decode("ascii"),
                      "finds": st["finds"], "counts": st["counts"], "not_read": unread, "found": list(found.values())}
@@ -627,10 +627,9 @@ def create_app(
         data = _b64_bytes(b64)
         if data is None:
             return JSONResponse({"error": "content_b64 is not base64"}, status_code=400)
-        try:
-            result = await run_in_threadpool(ocr.recognize, data)
-        except (ValueError, RuntimeError) as e:
-            return JSONResponse({"error": str(e)}, status_code=400)
+        result, error, _ = await run_in_threadpool(filecheck.run, lambda: ocr.recognize(data), EXT_FILE_S)
+        if error is not None:
+            return JSONResponse({"error": str(error) or type(error).__name__}, status_code=400)
         return JSONResponse({"available": True, **result, "split": ocr.split_emails(result["lines"])})
 
     def _dashboard_ok(request: Request) -> bool:

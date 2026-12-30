@@ -45,7 +45,7 @@ from pathlib import Path
 
 import omna_pii_mask
 
-from . import receipts
+from . import filecheck, receipts
 
 # Omna for Chrome only: texts up to this many characters are read by both
 # models, longer ones by the compact model alone. Measured 2026-11-01 (4 cores, real
@@ -92,6 +92,21 @@ def rules_only():
         yield
     finally:
         _rules_only.reset(token)
+
+
+# One text of a file that both models, or the compact model, read in about half a minute.
+FILE_BOTH_UP_TO_CHARS = 100_000
+FILE_SMART_UP_TO_CHARS = 1_000_000
+
+
+def for_text(text: str):
+    """While masking ``text``. In a file, the models never use up the file's time: a file not
+    finished in time goes out unchecked, so a longer text gets the compact model alone or
+    fast masking, and so does the rest of a file that already took a third of its time."""
+    late = filecheck.late()
+    if late is None or not late and len(text) <= FILE_BOTH_UP_TO_CHARS:
+        return contextlib.nullcontext()
+    return rules_only() if late or len(text) > FILE_SMART_UP_TO_CHARS else request(len(text))
 
 
 _ready = {"compact": threading.Event(), "privacy-filter": threading.Event()}

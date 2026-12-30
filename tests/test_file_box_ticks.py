@@ -44,11 +44,11 @@ async def test_keep_is_a_list_of_words(home, keep):  # noqa: F811
 async def test_a_pdf_with_too_many_pages_says_so(home, monkeypatch):  # noqa: F811
     monkeypatch.setattr(pdf, "SURE_PAGES", 0)
     monkeypatch.setattr("omna_plugin.proxy.PDF_MAX_OUT", 1000)      # the blacked-out copy is too big for Chrome
-    assert (await _pdf_call(home, {"content_b64": B64})).json() == {"available": False, "too_long": True}
+    assert (await _pdf_call(home, {"content_b64": B64})).json() == {"available": False, "too_long": True, "big_page": False}
     monkeypatch.setattr(pdf, "MAX_PAGES", 0)
-    assert (await _pdf_call(home, {"content_b64": B64})).json() == {"available": False, "too_long": True}
+    assert (await _pdf_call(home, {"content_b64": B64})).json() == {"available": False, "too_long": True, "big_page": False}
     broken = base64.b64encode(b"%PDF-1.4 nothing here").decode()
-    assert (await _pdf_call(home, {"content_b64": broken})).json() == {"available": False, "too_long": False}
+    assert (await _pdf_call(home, {"content_b64": broken})).json() == {"available": False, "too_long": False, "big_page": False}
 
 
 @pytest.mark.skipif(not (pdf.available() and ocr.available()), reason="needs Apple Vision")

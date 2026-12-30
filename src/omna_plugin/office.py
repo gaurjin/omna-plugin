@@ -28,11 +28,13 @@ import struct
 import zipfile
 import zlib
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from typing import Callable
+
+from . import filecheck
 
 Mask = Callable[[str], str]
 
-_MAX_UNZIPPED = 200 * 1024 * 1024      # a "document" bigger than this is not one
 _BATCH_CHARS = 50_000                  # text per engine call
 _SEP = "\n\n"                          # between paragraphs in one engine call
 
@@ -380,8 +382,187 @@ def _escape(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def _mask_units(texts: list[str], mask: Mask) -> list[str]:
-    """Mask many units, several per engine call, each kept separate."""
+# ── Tables ───────────────────────────────────────────────────────────────────
+# A birth date or an account number is private because of the title above its column. The masking
+# engine knows such tables as text (a CSV), so a sheet's titled columns are shown to it that way.
+
+# The first look only; the engine decides. The words of KEY in omna-workspace core/src/detection/l1.rs.
+_TITLE_RE = re.compile(r"dob|birth|acct|account|routing|aba|rtn|insurance|subscriber|policy|phone|mobile|tel|cell|fax"
+                       r"|whatsapp|passport|licen[cs]e|\bdl|bank|curp", re.IGNORECASE)
+_BIRTH_RE = re.compile(r"dob|birth", re.IGNORECASE)
+
+# A row: {column, from 1: (its text, where a NUMBER cell is, or "" for text)}.
+Row = dict[int, tuple[str, str]]
+
+
+def _as_date(number: str) -> str:
+    """Excel keeps a date as the days since 1899-12-30."""
+    try:
+        days = float(number)
+    except ValueError:
+        return number
+    return (date(1899, 12, 30) + timedelta(int(days))).isoformat() if 1 <= days < 80_000 else number
+
+
+def titled_values(rows: list[Row], mask: Mask) -> tuple[dict[str, str], dict[str, str]]:
+    """What is private in a table because of its titles: ({text: masked}, {where a number cell is: masked})."""
+    texts: dict[str, str] = {}
+    numbers: dict[str, str] = {}
+    width = max((max(r, default=0) for r in rows), default=0) + 1
+    title: dict[int, str] = {}
+    lines: list[list[str]] = []
+    sent: list[Row] = []
+
+    def look(a: int, b: int) -> None:
+        table = [["no", *(title.get(c, "") for c in range(1, width))]] * bool(title) + lines[a:b]
+        masked = [line.split("\t") for line in mask("\n".join("\t".join(line) for line in table)).split("\n")]
+        if [len(line) for line in masked] == [width] * len(table):
+            for old, new, row in zip(lines[a:b], masked[-(b - a):], sent[a:b]):
+                for c, (text, where) in row.items():
+                    if new[c] != old[c]:
+                        (numbers if where else texts)[where or text] = new[c]
+        elif b - a > 1:                               # one find ran over two cells: look at fewer rows
+            half = (a + b) // 2
+            look(a, half)
+            look(half, b)
+
+    def flush() -> None:
+        if lines:
+            look(0, len(lines))
+        lines.clear()
+        sent.clear()
+
+    size = 0
+    for row in rows:
+        says = any(len(t) <= 60 and _TITLE_RE.search(t) for t, _ in row.values())
+        a_title_row = says and not any(where or any(ch.isdigit() for ch in t) for t, where in row.values())
+        if not row or a_title_row or size > _BATCH_CHARS:
+            flush()
+            size = 0
+        if not row or a_title_row:                    # a table ends at an empty row
+            title = {c: " ".join(t.split()) for c, (t, _) in row.items()}
+            continue
+        # A row that says it itself ("Date of birth | 1980-02-03") goes whole.
+        row = row if says else {c: cell for c, cell in row.items() if _TITLE_RE.search(title.get(c, ""))}
+        if not row:
+            continue
+        line = ["-"] + [""] * (width - 1)             # the first column: a row is never empty
+        for c, (text, where) in row.items():
+            near = title.get(c, "") + " " + row.get(c - 1, ("", ""))[0]
+            line[c] = _as_date(text) if where and _BIRTH_RE.search(near) else " ".join(text.split())
+            size += len(line[c]) + 1
+        lines.append(line)
+        sent.append(row)
+    flush()
+    return texts, numbers
+
+
+_ROW_RE = re.compile(r"<(?:\w+:)?row\b[^>]*?(?<!/)>(.*?)</(?:\w+:)?row>", re.DOTALL)
+_CELL_RE = re.compile(r"<(?:\w+:)?c\b([^>]*?)(?:/>|(?<!/)>(.*?)</(?:\w+:)?c>)", re.DOTALL)
+_CELL_REF_RE = re.compile(r"""\br\s*=\s*["']([A-Z]+)(\d+)["']""")
+_VALUE_RE = re.compile(r"<(?:\w+:)?v\b[^>]*>([^<]*)<")
+_SHOWN_RE = re.compile(r"<(?:\w+:)?t\b[^>]*?(?<!/)>([^<]*)<")
+_ITEM_RE = re.compile(r"<(?:\w+:)?si\b[^>]*?(?:/>|(?<!/)>(.*?)</(?:\w+:)?si>)", re.DOTALL)
+_PHONETIC_RE = re.compile(r"<(?:\w+:)?rPh\b.*?</(?:\w+:)?rPh>", re.DOTALL)
+
+
+def _shown(xml: str | None) -> str:
+    return html.unescape("".join(_SHOWN_RE.findall(_PHONETIC_RE.sub("", xml or ""))))
+
+
+def _column(letters: str) -> int:
+    n = 0
+    for ch in letters:
+        n = n * 26 + ord(ch) - 64
+    return n
+
+
+def _sheet_rows(xml: str, shared: list[str]) -> list[Row]:
+    rows = []
+    for found in _ROW_RE.finditer(xml):
+        row: Row = {}
+        col = 0
+        for m in _CELL_RE.finditer(found.group(1)):
+            attrs, inside = m.group(1), m.group(2) or ""
+            ref = _CELL_REF_RE.search(attrs)
+            col = _column(ref.group(1)) if ref else col + 1
+            t = _CELL_TYPE_RE.search(attrs)
+            kind = t.group(1) if t else "n"
+            v = _VALUE_RE.search(inside)
+            text = html.unescape(v.group(1)).strip() if v else ""
+            if kind == "inlineStr":
+                text = _shown(inside)
+            elif kind == "s":
+                text = shared[int(text)] if text.isdigit() and int(text) < len(shared) else ""
+            if text.strip() and (kind != "n" or ref):
+                row[col] = (text, "".join(ref.groups()) if kind == "n" else "")
+        rows.append(row)
+    return rows
+
+
+_WORD_TABLE_RE = re.compile(r"<w:tbl>.*?</w:tbl>", re.DOTALL)
+_WORD_ROW_RE = re.compile(r"<w:tr\b.*?</w:tr>", re.DOTALL)
+_WORD_CELL_RE = re.compile(r"<w:tc>.*?</w:tc>", re.DOTALL)
+
+
+def _word_rows(xml: str) -> list[Row]:
+    """The tables of a Word file; an empty row after each. Cells of one paragraph (a value is never two)."""
+    rows: list[Row] = []
+    for table in _WORD_TABLE_RE.finditer(xml):
+        for found in _WORD_ROW_RE.finditer(table.group(0)):
+            row: Row = {}
+            for col, cell in enumerate(_WORD_CELL_RE.finditer(found.group(0)), 1):
+                part = _scan(cell.group(0), _WORD)
+                if len(part.units) == 1 and (text := "".join(_texts(part, part.units[0]))).strip():
+                    row[col] = (text, "")
+            rows.append(row)
+        rows.append({})
+    return rows
+
+
+_ODS_ROW_RE = re.compile(r"<table:table-row\b[^>]*?(?<!/)>(.*?)</table:table-row>", re.DOTALL)
+_ODS_CELL_RE = re.compile(r"<table:(?:covered-)?table-cell\b([^>]*?)(?:/>|(?<!/)>(.*?)</table:(?:covered-)?table-cell>)", re.DOTALL)
+_ODS_REPEAT_RE = re.compile(r'\stable:number-columns-repeated="(\d+)"')
+_ODS_VALUE_RE = re.compile(r'\soffice:(?:date-)?value="([^"]*)"')
+_ODS_KEPT_RE = re.compile(r'\s(?:office|calcext):[\w-]+="[^"]*"|\stable:formula="[^"]*"')
+_ODS_TEXT_RE = re.compile(r"<text:p\b[^>]*?(?<!/)>(.*?)</text:p>", re.DOTALL)
+
+
+def _ods_titled(xml: str, mask: Mask) -> str:
+    """The same for an OpenDocument sheet: a titled value's cell becomes a text cell with its stand-in."""
+    rows: list[Row] = []
+    cells: list[tuple[int, int, str, str, str]] = []     # from, to, attributes to keep, text, its place if a number
+    for found in _ODS_ROW_RE.finditer(xml):
+        row: Row = {}
+        col = 0
+        for m in _ODS_CELL_RE.finditer(found.group(1)):
+            col += 1
+            value = _ODS_VALUE_RE.search(m.group(1))
+            if value:
+                text = value.group(1)[:10] if "date-value" in value.group(0) else value.group(1)
+            else:
+                text = html.unescape(" ".join(re.sub(r"<[^>]*>", "", t) for t in _ODS_TEXT_RE.findall(m.group(2) or "")))
+            if text.strip():
+                at = found.start(1) + m.start()
+                row[col] = (text, str(at) if value else "")
+                cells.append((at, at + len(m.group(0)), _ODS_KEPT_RE.sub("", m.group(1)), *row[col]))
+            repeat = _ODS_REPEAT_RE.search(m.group(1))
+            col += int(repeat.group(1)) - 1 if repeat else 0
+        rows.append(row)
+    texts, numbers = titled_values(rows, mask)
+    edits = []
+    for start, end, attrs, text, at in cells:
+        new = numbers.get(at) if at else texts.get(text)
+        if new is not None:
+            edits.append((start, end, f'<table:table-cell{attrs} office:value-type="string"><text:p>{_escape(new)}</text:p></table:table-cell>'))
+    return _apply(xml, edits)
+
+
+def _mask_units(texts: list[str], mask: Mask, known: dict[str, str] | None = None) -> list[str]:
+    """Mask many units, several per engine call, each kept separate. ``known``: masked already, by their text."""
+    if known:
+        rest = iter(_mask_units([t for t in texts if t not in known], mask))
+        return [known[t] if t in known else next(rest) for t in texts]
     out: list[str] = []
     batch: list[str] = []
     size = 0
@@ -413,11 +594,12 @@ def _mask_units(texts: list[str], mask: Mask) -> list[str]:
     return out
 
 
-def _mask_part(xml: str, rules: _Rules, mask: Mask, excel_sheet: bool) -> str:
+def _mask_part(xml: str, rules: _Rules, mask: Mask, excel_sheet: bool,
+               known: dict[str, str] | None = None, numbers: dict[str, str] | None = None) -> str:
     part = _scan(xml, rules)
     pieces = [_texts(part, u) for u in part.units]
     joined = ["".join(p) for p in pieces]
-    masked = _mask_units(joined, mask)
+    masked = _mask_units(joined, mask, known)
     edits: list[tuple[int, int, str]] = []
     for unit, before, orig, new in zip(part.units, pieces, joined, masked):
         if new == orig:
@@ -442,12 +624,12 @@ def _mask_part(xml: str, rules: _Rules, mask: Mask, excel_sheet: bool) -> str:
         cells = list(_TEXT_CELL_RE.finditer(xml))
         shown = [html.unescape(m.group(1)) for m in cells]
         edits.extend((m.start(1), m.end(1), _escape(new))
-                     for m, old, new in zip(cells, shown, _mask_units(shown, mask)) if new != old)
+                     for m, old, new in zip(cells, shown, _mask_units(shown, mask, known)) if new != old)
     if rules is _ODF_TEXT:
         edits.extend(_ods_number_cell_edits(xml, mask))
     out = _apply(xml, edits)
     if excel_sheet:
-        out = _mask_number_cells(out, mask)
+        out = _mask_number_cells(out, mask, numbers or {})
     return out
 
 
@@ -484,7 +666,7 @@ def _apply(xml: str, edits: list[tuple[int, int, str]]) -> str:
     return "".join(out)
 
 
-def _mask_number_cells(xml: str, mask: Mask) -> str:
+def _mask_number_cells(xml: str, mask: Mask, numbers: dict[str, str]) -> str:
     """A phone number or ID typed into Excel is stored as a number. If the
     engine flags it, the cell becomes a text cell holding the stand-in (a
     number cell cannot hold a bracketed stand-in). Cells with a formula, and
@@ -493,9 +675,11 @@ def _mask_number_cells(xml: str, mask: Mask) -> str:
              if (t := _CELL_TYPE_RE.search(m.group(1))) is None or t.group(1) == "n"]
     if not cells:
         return xml
-    masked = _mask_units([m.group(2) for m in cells], mask)
+    where = ["".join(r.groups()) if (r := _CELL_REF_RE.search(m.group(1))) else "" for m in cells]
+    rest = iter(_mask_units([m.group(2) for m, at in zip(cells, where) if at not in numbers], mask))
     edits = []
-    for m, new in zip(cells, masked):
+    for m, at in zip(cells, where):
+        new = numbers[at] if at in numbers else next(rest)
         if new == m.group(2):
             continue
         attrs = _CELL_TYPE_RE.sub("", m.group(1))
@@ -525,7 +709,7 @@ def _write_zip(infos: list[zipfile.ZipInfo], raw: dict[str, bytes], changed: dic
     """A zip with the same entries in the same order: unchanged ones copied
     as stored, changed ones compressed with ``setting`` (stored ones stay
     stored — OpenDocument's "mimetype" must). Sizes go in the headers, so no
-    data descriptors; ZIP64 is never needed under _MAX_UNZIPPED."""
+    data descriptors; ZIP64 is never needed under filecheck.MAX_OPENED."""
     level, mem, strategy = setting
     out = io.BytesIO()
     central = []
@@ -652,8 +836,28 @@ def mask_office(data: bytes, mask: Mask, _depth: int = 0, same_size: bool = Fals
     try:
         zin = zipfile.ZipFile(io.BytesIO(data))
         infos = zin.infolist()
-        if sum(i.file_size for i in infos) > _MAX_UNZIPPED or any(i.flag_bits & 0x1 for i in infos):
+        if any(i.flag_bits & 0x1 for i in infos):
             return None
+        if sum(i.file_size for i in infos) > filecheck.MAX_OPENED:
+            if _depth:
+                return None                     # only the file inside is not read
+            raise filecheck.TooBig
+        known: dict[str, str] = {}
+        numbers: dict[str, dict[str, str]] = {}
+        if doc == "xlsx":
+            def part(name: str) -> str:
+                return zin.read(name).decode("utf-8", "replace")
+            names = [i.filename for i in infos]
+            shared = [_shown(m.group(1)) for m in _ITEM_RE.finditer(part("xl/sharedStrings.xml"))] \
+                if "xl/sharedStrings.xml" in names else []
+            for name in names:
+                if name.startswith("xl/worksheets/") and name.endswith(".xml") and "/_rels/" not in name:
+                    texts, numbers[name] = titled_values(_sheet_rows(part(name), shared), mask)
+                    known.update(texts)
+        elif doc == "xlsb":
+            from .xls import bin_titled
+            bins = {i.filename: zin.read(i) for i in infos if i.filename.startswith("xl/worksheets/") and _BIN_PART_RE.match(i.filename)}
+            known, numbers = bin_titled(bins, zin.read("xl/sharedStrings.bin") if "xl/sharedStrings.bin" in zin.namelist() else b"", mask)
         for info in infos:
             name = info.filename
             if _depth == 0 and "/embeddings/" in name and name.endswith((".xlsx", ".docx")):
@@ -664,7 +868,7 @@ def mask_office(data: bytes, mask: Mask, _depth: int = 0, same_size: bool = Fals
             if doc == "xlsb" and _BIN_PART_RE.match(name):
                 from .xls import mask_bin
                 raw = zin.read(info)
-                out = mask_bin(raw, mask)
+                out = mask_bin(raw, mask, (known, numbers.get(name, {})))
                 if out is not raw:
                     changed[name] = out
                 continue
@@ -677,7 +881,10 @@ def mask_office(data: bytes, mask: Mask, _depth: int = 0, same_size: bool = Fals
             except UnicodeDecodeError:
                 continue                        # UTF-16 parts are legal but not seen in practice
             sheet = doc == "xlsx" and name.startswith("xl/worksheets/")
-            out = _mask_part(xml, rules, mask, sheet)
+            seen = _ods_titled(xml, mask) if doc in ("ods", "odt") and name == "content.xml" else xml
+            if rules is _WORD and "<w:tbl>" in xml:
+                known = titled_values(_word_rows(xml), mask)[0]
+            out = _mask_part(seen, rules, mask, sheet, known, numbers.get(name))
             if out != xml:
                 changed[name] = out.encode("utf-8")
         if not changed:

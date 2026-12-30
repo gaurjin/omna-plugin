@@ -379,3 +379,58 @@ def test_unchanged_parts_are_copied_byte_for_byte_even_compressed(tmp_path, monk
         for name in ("word/styles.xml", "word/media/image1.png", "[Content_Types].xml"):
             assert office._raw_entry(masked, b.getinfo(name)) == office._raw_entry(original, a.getinfo(name)), name
             assert b.getinfo(name).date_time == a.getinfo(name).date_time
+
+
+def test_excel_columns_named_by_their_title(tmp_path, monkeypatch):
+    """A birth date or an account number in Excel is private because of the title above its column."""
+    from omna_plugin.engine import MaskingSession
+    from omna_plugin.pipeline import Pipeline
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    words = ["Name", "Date of birth", "Bank account", "Insurance ID", "Paid on", "1980-02-03", "Oslo desk",
+             "XH" + "20418833", "Bank of the river", "1980-02-04"]
+    ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    sheet = (f'<worksheet {ns}><sheetData>'
+             '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c><c r="D1" t="s"><v>3</v></c><c r="E1" t="s"><v>4</v></c></row>'
+             '<row r="2"><c r="A2" t="s"><v>6</v></c><c r="B2" t="s"><v>5</v></c><c r="C2"><v>4417123456</v></c><c r="D2" t="s"><v>7</v></c><c r="E2"><v>29254</v></c></row>'
+             '<row r="3"><c r="A3" t="s"><v>8</v></c><c r="B3" s="4"><v>29254</v></c><c r="C3" t="inlineStr"><is><t>4417123457</t></is></c><c r="E3" t="s"><v>9</v></c></row>'
+             '</sheetData></worksheet>')
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        z.writestr("xl/workbook.xml", f"<workbook {ns}/>")
+        z.writestr("xl/sharedStrings.xml", f"<sst {ns}>" + "".join(f"<si><t>{w}</t></si>" for w in words) + "</sst>")
+        z.writestr("xl/worksheets/sheet1.xml", sheet)
+    masked, stats = Pipeline(MaskingSession()).mask_file(out.getvalue(), "")
+    with zipfile.ZipFile(io.BytesIO(masked)) as z:
+        strings, cells = z.read("xl/sharedStrings.xml").decode(), z.read("xl/worksheets/sheet1.xml").decode()
+    for private in (words[5], words[7]):
+        assert private not in strings
+    assert "4417123456" not in cells and "4417123457" not in cells
+    assert '<c r="B3" s="4" t="inlineStr">' in cells, "a birth date Excel keeps as a number"
+    assert '<c r="E2"><v>29254</v></c>' in cells and words[9] in strings, "a date under another title stays"
+    assert words[6] in strings and words[8] in strings
+    assert sum(stats.counts.values()) == 5, "each value is counted once"
+
+
+def test_titled_columns_in_every_kind_of_table(tmp_path, monkeypatch):
+    """The same in .xls, .xlsb and .ods (made with SheetJS, made-up values) and in a Word table."""
+    from pathlib import Path
+
+    from omna_plugin.engine import MaskingSession
+    from omna_plugin.pipeline import Pipeline
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    pipe = Pipeline(MaskingSession())
+    two_each = {"DATE_OF_BIRTH": 2, "BANK_ACCOUNT": 2, "INSURANCE_ID": 2}
+    for kind in ("xls", "xlsb", "ods"):
+        out, stats = pipe.mask_file((Path(__file__).parent / "fixtures" / f"titled_columns.{kind}").read_bytes(), "")
+        assert stats.counts == two_each, kind
+        assert pipe.mask_file(out, "")[1].counts == {}, kind
+    rows = [["Name", "Date of birth", "Paid on"], ["Oslo desk", "1980-02-03", "1980-02-04"]]
+    table = "<w:tbl>" + "".join("<w:tr>" + "".join(f"<w:tc><w:p><w:r><w:t>{c[:4]}</w:t></w:r><w:r><w:t>{c[4:]}</w:t></w:r></w:p></w:tc>"
+                                                   for c in r) + "</w:tr>" for r in rows) + "</w:tbl>"
+    word = io.BytesIO()
+    with zipfile.ZipFile(word, "w") as z:
+        z.writestr("word/document.xml", f'<w:document xmlns:w="x"><w:body>{table}</w:body></w:document>')
+    out, stats = pipe.mask_file(word.getvalue(), "")
+    text = re.sub("<[^>]*>", "", zipfile.ZipFile(io.BytesIO(out)).read("word/document.xml").decode())
+    assert stats.counts == {"DATE_OF_BIRTH": 1} and "1980-02-03" not in text and "1980-02-04" in text
