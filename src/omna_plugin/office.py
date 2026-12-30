@@ -388,7 +388,7 @@ def _escape(text: str) -> str:
 
 # The first look only; the engine decides. The words of KEY in omna-workspace core/src/detection/l1.rs.
 _TITLE_RE = re.compile(r"dob|birth|acct|account|routing|aba|rtn|insurance|subscriber|policy|phone|mobile|tel|cell|fax"
-                       r"|whatsapp|passport|licen[cs]e|\bdl|bank|curp", re.IGNORECASE)
+                       r"|whatsapp|passport|licen[cs]e|\bdl|bank|curp|street|address|\bf?ein\b|\btin\b|ssn", re.IGNORECASE)
 _BIRTH_RE = re.compile(r"dob|birth", re.IGNORECASE)
 
 # A row: {column, from 1: (its text, where a NUMBER cell is, or "" for text)}.
