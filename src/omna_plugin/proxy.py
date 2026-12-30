@@ -53,6 +53,7 @@ from .ws_upstream import UpstreamRefused, UpstreamSocket
 # as a message only when Chrome's own request did not reach this computer's
 # door at that moment (cli.today_counts), so a send never counts twice.
 PDF_MAX_B64 = 60 * 1024 * 1024        # ~45 MB of PDF (issue 15): larger goes as it is, recorded
+PDF_MAX_OUT = 380 * 1000 * 1000        # a blacked-out PDF for Chrome: its longest text is 536 million characters (base64)
 CHROME_RECORD_KINDS = shared.CHROME_RECORD_KINDS   # shared.json (issue 21); "sent_as_is" = issue 16
 _SITE_RE = re.compile(r"[a-z0-9][a-z0-9.-]{0,252}")
 
@@ -575,7 +576,7 @@ def create_app(
         except Exception as e:  # noqa: BLE001 — the extension then sends it as it is, and records that
             return 500, {"error": type(e).__name__}
         if done is None:
-            return 200, {"available": False}    # locked, damaged or too many pages
+            return 200, {"available": False, "too_long": pdf.too_long(data)}    # else locked or damaged
         out, spans = done
         # What Omna could NOT read (scanned pages, values in the properties or
         # comments), like the curl command's own PDF uploads: never "checked".
@@ -588,6 +589,8 @@ def create_app(
             row[2] += 1
         if not spans:
             return 200, {"available": True, "changed": False, "finds": [], "not_read": unread}
+        if len(out) > PDF_MAX_OUT:              # a picture for each blacked-out page: more than Chrome can take
+            return 200, {"available": False, "too_long": pdf.too_long(data)}
         st = picture.stats_of(spans)
         return 200, {"available": True, "changed": True, "content_b64": base64.b64encode(out).decode("ascii"),
                      "finds": st["finds"], "counts": st["counts"], "not_read": unread, "found": list(found.values())}

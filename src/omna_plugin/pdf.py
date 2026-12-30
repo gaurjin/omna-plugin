@@ -28,7 +28,7 @@ from collections.abc import Callable
 try:
     import Quartz  # type: ignore[import-not-found]
     from AppKit import NSImage  # type: ignore[import-not-found]
-    from Foundation import NSData, NSMakeRange  # type: ignore[import-not-found]
+    from Foundation import NSData, NSMakeRange, NSValue  # type: ignore[import-not-found]
     from Quartz import PDFDocument, PDFPage  # type: ignore[import-not-found]
 
     _HAVE_PDFKIT = True
@@ -38,6 +38,8 @@ except Exception:  # noqa: BLE001 - any import problem means "no PDF masking her
 SCALE = 2.0      # 144 dpi: readable for the AI, not huge
 PAD = 2.0        # points of margin around each box
 MAX_PAGES = 2000
+SURE_PAGES = 1000   # up to here it also works with something blacked out on every page
+QUALITY = 0.5       # of a painted page's picture: under half the size, reads the same
 
 
 def available() -> bool:
@@ -86,6 +88,12 @@ def _value_rects(page, text: str, spans: list[dict]) -> list:
     return rects
 
 
+def too_long(data: bytes) -> bool:
+    """Why it was not checked, for Omna for Chrome's note ("PDFs over 1,000 pages are too big")."""
+    doc = _open(data) if available() else None
+    return doc is not None and doc.pageCount() > SURE_PAGES
+
+
 def _painted_page(page, rects):
     box = page.boundsForBox_(Quartz.kPDFDisplayBoxMediaBox)
     w, h = int(box.size.width * SCALE), int(box.size.height * SCALE)
@@ -106,7 +114,10 @@ def _painted_page(page, rects):
     img = Quartz.CGBitmapContextCreateImage(ctx)
     if img is None:
         return None
-    return PDFPage.alloc().initWithImage_(NSImage.alloc().initWithCGImage_size_(img, (box.size.width, box.size.height)))
+    return PDFPage.alloc().initWithImage_options_(
+        NSImage.alloc().initWithCGImage_size_(img, (box.size.width, box.size.height)),
+        {Quartz.PDFPageImageInitializationOptionCompressionQuality: QUALITY,
+         Quartz.PDFPageImageInitializationOptionMediaBox: NSValue.valueWithRect_(Quartz.CGRectMake(0, 0, box.size.width, box.size.height))})
 
 
 def redact(data: bytes, detect: Callable[[str], list[dict]], keep: frozenset[str] = frozenset(),

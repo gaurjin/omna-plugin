@@ -40,6 +40,17 @@ async def test_keep_is_a_list_of_words(home, keep):  # noqa: F811
     assert (await _pdf_call(home, {"content_b64": B64, "keep": keep})).status_code == 400
 
 
+@mac
+async def test_a_pdf_with_too_many_pages_says_so(home, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(pdf, "SURE_PAGES", 0)
+    monkeypatch.setattr("omna_plugin.proxy.PDF_MAX_OUT", 1000)      # the blacked-out copy is too big for Chrome
+    assert (await _pdf_call(home, {"content_b64": B64})).json() == {"available": False, "too_long": True}
+    monkeypatch.setattr(pdf, "MAX_PAGES", 0)
+    assert (await _pdf_call(home, {"content_b64": B64})).json() == {"available": False, "too_long": True}
+    broken = base64.b64encode(b"%PDF-1.4 nothing here").decode()
+    assert (await _pdf_call(home, {"content_b64": broken})).json() == {"available": False, "too_long": False}
+
+
 @pytest.mark.skipif(not (pdf.available() and ocr.available()), reason="needs Apple Vision")
 def test_a_picture_tells_where_each_word_is():
     lines = [line for line in ocr.recognize(pdf.render_page_png(REVIEW, 0))["lines"] if " " in line["text"]]

@@ -1680,6 +1680,9 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
             run = [i] if sp is not None and sp.get("entity") == "ADDRESS" else []
         else:
             run.append(i)
+    # Searched once here, not once per catch: a big table has thousands of catches.
+    own_dirs = [m.span() for m in _CLAUDE_CODE_DIR.finditer(text)]
+    own_ids = [m.span(1) for m in _CLAUDE_CODE_IDS.finditer(text)]
     keep = []
     for idx, sp in enumerate(chars):
         a, b = sp["start"], sp["end"]
@@ -1716,7 +1719,7 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
                                             or _file_paths_only(text, a, b, sp.get("entity"))
                                             or _tool_name_catch(text, a, b, sp.get("entity"))):
                 continue
-            if _in_claude_code_dir(text, a, b) or (sp.get("layer") == "L3" and _in_claude_code_id(text, a, b)):
+            if any(s <= a and b <= e for s, e in own_dirs + (own_ids if sp.get("layer") == "L3" else [])):
                 continue       # issue 16: never masked, not even fast
             if sp.get("layer") == "L3" and (_in_path(text, a, b, sp.get("entity"))
                                             or _exact_not_value(text, a, b, sp.get("entity"))):
@@ -2113,16 +2116,6 @@ _CLAUDE_CODE_DIR = re.compile(
 # tool call (exact shapes, seen masked as names 2026-12-05).
 _CLAUDE_CODE_IDS = re.compile(
     r"(?:running in background with ID: |<task-id>|<tool-use-id>)((?:toolu_)?(?=[A-Za-z]*\d)[A-Za-z0-9]{6,40})(?=[.<\s]|$)")
-
-
-def _in_claude_code_dir(text: str, a: int, b: int) -> bool:
-    """A catch wholly inside one of Claude Code's own folder names."""
-    return any(m.start() <= a and b <= m.end() for m in _CLAUDE_CODE_DIR.finditer(text))
-
-
-def _in_claude_code_id(text: str, a: int, b: int) -> bool:
-    """A catch wholly inside an id Claude Code prints in its own status lines."""
-    return any(m.start(1) <= a and b <= m.end(1) for m in _CLAUDE_CODE_IDS.finditer(text))
 
 
 # 2. Paths and file names. A "word" here stops at spaces, quotes, brackets and
