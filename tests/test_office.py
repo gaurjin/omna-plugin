@@ -463,6 +463,8 @@ def test_titled_values_in_untidy_tables(tmp_path, monkeypatch):
     assert hidden(["Name", "Date of birth"], row, [], ["Invoice", "Paid on"], ["7", paid]) == {born}
     assert hidden(["Name", "Date of birth", "Street", "City"], *[["x", f"19{n}-02-03", "12 Main Street" if n % 2 else "High Street", "Springfield"] for n in range(60, 90)]) >= {"1960-02-03", "1989-02-03"}
     assert sum(count) <= 90                                             # looked at again in halves, counted once
+    # a second table right under the first, with no empty row between them
+    assert hidden(["Name", "Phone"], ["Oslo desk", "none"], ["Dependents"], ["Name", "Date of birth"], ["Rome desk", "1981-02-03"], row[:2]) == {born, "1981-02-03"}
     far = [{1: ("Date of birth", ""), 16384: ("Note", "")}, *({1: (f"19{n}-02-03", ""), 16384: ("x", "")} for n in range(60, 90))]
     seen = []
     assert len(titled_values(far, lambda t: seen.append(len(t)) or mask(t))[0]) == 30
@@ -491,6 +493,7 @@ def test_forms_with_the_title_at_the_left(tmp_path, monkeypatch):
         return titled_values(rows, lambda t: pipe.mask_text(t)[0])[0]
     form = ["Date of birth", born]
     for rows in ([form], [["Bank", "Oslo Savings"], form], [["Bank details"], ["Name", "Oslo desk"], form],
+                 [["Date of birth", "", born]],         # a title merged over two columns
                  [["Address", "High Street"], ["Phone", "none"], ["Name", "Oslo desk", *form]]):
         assert list(hidden(*rows)) == [born], rows
         assert "Date" not in hidden(*rows)[born]            # only the value is replaced

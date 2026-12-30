@@ -763,7 +763,9 @@ class Pipeline:
                 # properties; pages left as they were keep theirs.
                 stats = MaskStats(counts=st["counts"], secrets=st["secrets"], pii=st["pii"],
                                   validated=st["validated"], by_layer=st["by_layer"], finds=st["finds"])
-                filecheck.keep((out, dataclasses.replace(stats, not_masked="pdf-unchecked")))
+                if not same_size or len(out) <= len(data):          # the size _read_file gives it
+                    ready = out + b" " * (len(data) - len(out)) if same_size else out
+                    filecheck.keep((ready, dataclasses.replace(stats, not_masked="pdf-unchecked")))
                 return out, dataclasses.replace(stats, not_masked=",".join(pdf.not_read(data, out, self._detect)))
         if kind:
             return data, MaskStats(not_masked=kind)

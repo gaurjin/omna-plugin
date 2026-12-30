@@ -211,3 +211,18 @@ def test_a_finished_file_is_not_thrown_away_when_the_last_look_is_late():
         time.sleep(0.1)
         filecheck.step()
     assert filecheck.run(work, 0.05) == ("masked", None, False)
+
+
+def test_a_late_pdf_still_has_the_size_the_website_was_told(pipe, monkeypatch):
+    from omna_plugin import pdf
+    raw = b"%PDF-1.4 " + b"x" * 500
+    monkeypatch.setattr(filecheck, "SECONDS", 0.05)
+    monkeypatch.setattr(pdf, "page_texts", lambda data: [""])
+    monkeypatch.setattr(pdf, "redact", lambda *a: (b"%PDF" + b"y" * 296, []))
+
+    def late(*a):
+        time.sleep(0.1)
+        filecheck.step()
+    monkeypatch.setattr(pdf, "not_read", late)
+    out, _ = pipe.mask_file_same_size(raw, "application/pdf")
+    assert out.startswith(b"%PDFy") and len(out) == len(raw)

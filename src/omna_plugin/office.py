@@ -412,10 +412,11 @@ def _title(text: str) -> str:
 
 
 def _form_values(row: Row) -> list[tuple[str, int]]:
-    """A form has the title at the left, "Date of birth | 1980-02-03": (title, column of its value)."""
-    return [(t, c + 1) for c, (t, where) in row.items()
-            if c + 1 in row and not where and len(t) <= 60 and not any(ch.isdigit() for ch in t) and _TITLE_RE.search(t)
-            and any(ch.isdigit() for ch in row[c + 1][0]) and not _TITLE_RE.search(row[c + 1][0])]
+    """A form has the title at the left, "Date of birth | 1980-02-03": (title, column of its value,
+    the next filled one)."""
+    return [(t, after) for (c, (t, where)), after in zip(sorted(row.items()), sorted(row)[1:])
+            if not where and len(t) <= 60 and not any(ch.isdigit() for ch in t) and _TITLE_RE.search(t)
+            and any(ch.isdigit() for ch in row[after][0]) and not _TITLE_RE.search(row[after][0])]
 
 
 def titled_values(rows: list[Row], mask: Mask) -> tuple[dict[str, str], dict[str, str]]:
@@ -424,9 +425,12 @@ def titled_values(rows: list[Row], mask: Mask) -> tuple[dict[str, str], dict[str
     texts: dict[str, str] = {}
     numbers: dict[str, str] = {}
     undo = getattr(mask, "undo", lambda: None)
-    title: dict[int, str] = {}
-    named = 0                                         # how many titles of this table name a private column
+    title: dict[int, str] = {}                        # the first title row of a table
     sent: list[Row] = []                              # the rows under it, only the cells to look at
+    # A later row that also reads as titles may be a second table right under the first one, or a value
+    # ("Bank of Oslo"): the rows under it are looked at with these titles as well.
+    second: tuple[dict[int, str], list[Row]] | None = None
+    seconds: list[tuple[dict[int, str], list[Row]]] = []
     forms: dict[tuple[str, str], list[tuple[str, str]]] = {}        # (title, value as shown): its cells
 
     def show(text: str, where: str, near: str) -> str:
@@ -437,56 +441,82 @@ def titled_values(rows: list[Row], mask: Mask) -> tuple[dict[str, str], dict[str
         text, where = cell
         (numbers if where else texts)[where or text] = value.replace("″", '"')
 
-    def look(at: list[Row], only: int | None = None) -> None:
-        cols = [only] if only else sorted({c for row in at for c in row} | set(title))
-        shown = [[show(*row[c], title.get(c, "")) if c in row else "" for c in cols] for row in at]
-        table = [["no", *(title.get(c, "") for c in cols)], *(["-", *line] for line in shown)]     # "-": a row is never empty
-        masked = [line.split("\t") for line in mask("\n".join("\t".join(line) for line in table)).split("\n")]
-        if [len(line) for line in masked] == [len(cols) + 1] * len(table):
-            for row, old, new in zip(at, shown, masked[1:]):
-                for c, was, value in zip(cols, old, new[1:]):
-                    if value != was:
-                        keep(row[c], value)
+    def table(title: dict[int, str], at: list[Row], cols: list[int]) -> list[list[str]]:
+        return [["no", *(title.get(c, "") for c in cols)],                          # "-": a row is never empty
+                *(["-", *(show(*row[c], title.get(c, "")) if c in row else "" for c in cols)] for row in at)]
+
+    def columns(title: dict[int, str], at: list[Row]) -> list[int]:
+        return sorted({c for row in at for c in row} | set(title))
+
+    def take(at: list[Row], cols: list[int], shown: list[list[str]], answer: str) -> bool:
+        masked = [line.split("\t") for line in answer.split("\n")]
+        if [len(line) for line in masked] != [len(cols) + 1] * len(shown):
+            return False
+        for row, old, new in zip(at, shown[1:], masked[1:]):
+            for c, was, value in zip(cols, old[1:], new[1:]):
+                if value != was:
+                    keep(row[c], value)
+        return True
+
+    def look(title: dict[int, str], at: list[Row], only: int | None = None) -> None:
+        cols = [only] if only else columns(title, at)
+        shown = table(title, at, cols)
+        if take(at, cols, shown, mask(_lines(shown))):
             return
-        undo()              # one find ran over two cells (a street and its town): each column alone, then fewer rows
+        undo()              # one find ran over two cells (a street and its town): each column alone then, then fewer rows
         if not only:
             for c in sorted({c for row in at for c in row}):
-                look(at, c)
+                look(title, at, c)
         elif len(at) > 1:
-            look(at[:len(at) // 2], only)
-            look(at[len(at) // 2:], only)
+            look(title, at[:len(at) // 2], only)
+            look(title, at[len(at) // 2:], only)
 
     def flush() -> None:
         if sent:
-            look(sent)
+            look(title, sent[:])
         sent.clear()
+
+    def under(title: dict[int, str], row: Row) -> Row:
+        return {c: cell for c, cell in row.items() if _TITLE_RE.search(title.get(c, ""))}
 
     size = 0
     for row in rows:
-        names = sum(len(t) <= 60 and bool(_TITLE_RE.search(t)) for t, _ in row.values())
         for t, c in _form_values(row):
             forms.setdefault((_title(t), show(*row[c], t)), []).append(row[c])
-        # "Address 1" is a title, "1980-02-03" a value. A row under the titles that only happens to
-        # say "Bank of Oslo" is not a new title row; one that says more, right under a heading, is.
-        reads_as_title = names and not any(where or sum(ch.isdigit() for ch in t) > 4 for t, where in row.values())
-        a_title_row = reads_as_title and (not title or not sent and (len(title) == 1 or names > named))
-        if not row or a_title_row or size > _BATCH_CHARS:
+        # "Address 1" is a title, "1980-02-03" a value.
+        reads_as_title = (any(len(t) <= 60 and _TITLE_RE.search(t) for t, _ in row.values())
+                          and not any(where or sum(ch.isdigit() for ch in t) > 4 for t, where in row.values()))
+        if not row or size > _BATCH_CHARS:
             flush()
             size = 0
-        if not row or a_title_row:                    # a table ends at an empty row
-            title, named = {c: _title(t) for c, (t, _) in row.items()}, names
+        if not row or reads_as_title and not title:                    # a table ends at an empty row
+            title, second = {c: _title(t) for c, (t, _) in row.items()}, None
             continue
-        row = {c: cell for c, cell in row.items() if _TITLE_RE.search(title.get(c, ""))}
-        if row:
-            sent.append(row)
-            size += sum(len(t) + 1 for t, _ in row.values())
+        if cells := under(title, row):
+            sent.append(cells)
+            size += sum(len(t) + 1 for t, _ in cells.values())
+        if reads_as_title:
+            second = {c: _title(t) for c, (t, _) in row.items()}, []
+        elif second and (cells := under(second[0], row)):
+            if not second[1] or len(second[1]) >= 1000:
+                second = second[0], []
+                seconds.append(second)
+            second[1].append(cells)
     flush()
+    shown = [table(t, at, columns(t, at)) for t, at in seconds]
+    for (t, at), old, new in zip(seconds, shown, _mask_units([_lines(s) for s in shown], mask)):
+        if not take(at, columns(t, at), old, new):
+            look(t, at)
     for (_, was), cells, new in zip(forms, forms.values(), _mask_units([f"no\t{t}\n-\t{v}" for t, v in forms], mask)):
         value = new.partition("\n-\t")[2]
         if value and value != was and "\n" not in value and "\t" not in value:
             for cell in cells:
                 keep(cell, value)
     return texts, numbers
+
+
+def _lines(table: list[list[str]]) -> str:
+    return "\n".join("\t".join(line) for line in table)
 
 
 _ROW_RE = re.compile(r"<(?:\w+:)?row\b[^>]*?(?<!/)>(.*?)</(?:\w+:)?row>", re.DOTALL)
