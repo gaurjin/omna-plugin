@@ -22,7 +22,7 @@ import sys
 try:  # pyobjc: installed on macOS only (pyproject marker)
     import Quartz  # type: ignore[import-not-found]
     import Vision  # type: ignore[import-not-found]
-    from Foundation import NSData  # type: ignore[import-not-found]
+    from Foundation import NSData, NSMakeRange  # type: ignore[import-not-found]
 
     _HAVE_VISION = True
 except Exception:  # noqa: BLE001 - any import problem means "no OCR here"
@@ -82,6 +82,26 @@ def _open(data: bytes):
     return img, w, h, orientation
 
 
+def _words(candidate, text: str, line, width: float) -> list[list[float]]:
+    """Where each word of a line sits: [start, end) in ``text`` (UTF-16, as Chrome
+    counts), x and width in pixels. For a picture where the person keeps one value of
+    a line readable and hides the next. Empty when a word is not level with its line
+    (turned text): the whole line is then hidden or shown."""
+    out = []
+    for m in re.finditer(r"\S+", text):
+        start = len(text[:m.start()].encode("utf-16-le")) // 2
+        size = len(m[0].encode("utf-16-le")) // 2
+        found, _err = candidate.boundingBoxForRange_error_(NSMakeRange(start, size), None)
+        if found is None:
+            return []
+        box = found.boundingBox()
+        if (abs(box.origin.y - line.origin.y) > line.size.height * 0.3
+                or abs(box.size.height - line.size.height) > line.size.height * 0.3):
+            return []
+        out.append([start, start + size, box.origin.x * width, box.size.width * width])
+    return out
+
+
 def _read(handler, width: float, height: float, top: float = 0.0) -> list[dict]:
     """Vision on one handler; boxes in the full picture's pixels (top-left
     origin, like the Mac app). ``width``/``height`` = the part read, ``top`` =
@@ -109,6 +129,7 @@ def _read(handler, width: float, height: float, top: float = 0.0) -> list[dict]:
             "y": top + (1.0 - by - bh) * height,
             "w": bw * width,
             "h": bh * height,
+            "words": _words(cands[0], text, box, width),
         })
     return lines
 

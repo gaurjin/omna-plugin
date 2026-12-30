@@ -561,7 +561,7 @@ def create_app(
         except (binascii.Error, ValueError):
             return None
 
-    def _black_out(b64: str) -> tuple[int, dict]:
+    def _black_out(b64: str, keep: frozenset[str]) -> tuple[int, dict]:
         """Decode, paint over, encode — all off the event loop (a PDF can be 45 MB)."""
         import base64
         data = _b64_bytes(b64)
@@ -569,8 +569,9 @@ def create_app(
             return 400, {"error": "content_b64 is not base64"}
         if not data.startswith(b"%PDF"):
             return 400, {"error": "not a PDF"}
+        values: list = []
         try:
-            done = pdf.redact(data, pipeline._detect)
+            done = pdf.redact(data, pipeline._detect, keep, values)
         except Exception as e:  # noqa: BLE001 — the extension then sends it as it is, and records that
             return 500, {"error": type(e).__name__}
         if done is None:
@@ -579,11 +580,17 @@ def create_app(
         # What Omna could NOT read (scanned pages, values in the properties or
         # comments), like the curl command's own PDF uploads: never "checked".
         unread = pdf.not_read(data, out, pipeline._detect)
+        # What was found, for the box where the person unticks: this Mac's own Chrome
+        # extension only (signed call), it sent the PDF itself a moment ago.
+        found: dict[tuple[str, str], list] = {}
+        for s, value in values:
+            row = found.setdefault((s["entity"], value), [s["entity"], value, 0, s.get("span_hash") or ""])
+            row[2] += 1
         if not spans:
             return 200, {"available": True, "changed": False, "finds": [], "not_read": unread}
         st = picture.stats_of(spans)
         return 200, {"available": True, "changed": True, "content_b64": base64.b64encode(out).decode("ascii"),
-                     "finds": st["finds"], "counts": st["counts"], "not_read": unread}
+                     "finds": st["finds"], "counts": st["counts"], "not_read": unread, "found": list(found.values())}
 
     async def black_out_pdf(request: Request) -> Response:
         """Black out the values inside a PDF for Omna for Chrome (issue 15,
@@ -598,7 +605,10 @@ def create_app(
             return b64
         if not pdf.available():
             return JSONResponse({"available": False})
-        code, answer = await run_in_threadpool(_black_out, b64)
+        keep = (await request.json()).get("keep") or []     # values the person unticked in the box
+        if not isinstance(keep, list) or not all(isinstance(v, str) for v in keep):
+            return JSONResponse({"error": "keep is a list of strings"}, status_code=400)
+        code, answer = await run_in_threadpool(_black_out, b64, frozenset(keep))
         return JSONResponse(answer, status_code=code)
 
     async def read_picture(request: Request) -> Response:

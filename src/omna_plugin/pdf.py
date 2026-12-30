@@ -109,9 +109,13 @@ def _painted_page(page, rects):
     return PDFPage.alloc().initWithImage_(NSImage.alloc().initWithCGImage_size_(img, (box.size.width, box.size.height)))
 
 
-def redact(data: bytes, detect: Callable[[str], list[dict]]) -> tuple[bytes, list[dict]] | None:
-    """(PDF with values painted over, every span found) — or (the original, [])
-    when nothing was found. None = can't do it safely here (see module)."""
+def redact(data: bytes, detect: Callable[[str], list[dict]], keep: frozenset[str] = frozenset(),
+           values: list | None = None) -> tuple[bytes, list[dict]] | None:
+    """(PDF with values painted over, every span painted over) — or (the original, [])
+    when nothing was found. None = can't do it safely here (see module).
+
+    ``keep``: values the person unticked in Omna for Chrome's box; they stay readable.
+    ``values`` collects (span, value) for everything found, for that box."""
     if not available():
         return None
     try:
@@ -124,6 +128,12 @@ def redact(data: bytes, detect: Callable[[str], list[dict]]) -> tuple[bytes, lis
             page = doc.pageAtIndex_(i)
             text = page.string() or ""
             spans = detect(text) if text.strip() else []
+            if values is not None or keep:
+                raw = text.encode("utf-8")
+                pairs = [(s, raw[s["start"]:s["end"]].decode("utf-8", "ignore")) for s in spans]
+                if values is not None:
+                    values.extend(pairs)
+                spans = [s for s, value in pairs if value not in keep]
             if not spans:
                 out.insertPage_atIndex_(page.copy(), out.pageCount())
                 continue
