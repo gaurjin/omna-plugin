@@ -53,7 +53,7 @@ from .ws_upstream import UpstreamRefused, UpstreamSocket
 # "sent" (issue 18): one message sent with Omna for Chrome on — no finds; counted
 # as a message only when Chrome's own request did not reach this computer's
 # door at that moment (cli.today_counts), so a send never counts twice.
-EXT_FILE_S = 52.0        # Omna for Chrome waits 55 s for a file (plugin-bridge.ts), then sends it as it is
+EXT_FILE_S = 52.0        # the Omna Chrome extension waits 55 s for a file, then sends it as it is
 PDF_MAX_B64 = 60 * 1024 * 1024        # ~45 MB of PDF (issue 15): larger goes as it is, recorded
 BIG_TEXT_MAX = 8_000_000              # Omna for Chrome sends pieces of about 4 million characters
 PDF_MAX_OUT = 380 * 1000 * 1000        # a blacked-out PDF for Chrome: its longest text is 536 million characters (base64)
