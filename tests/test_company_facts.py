@@ -69,7 +69,7 @@ def test_off_by_default_nothing_new_is_sent(service):
 
 
 def test_switched_on_the_hours_add_up_to_the_persons_own_report(service, monkeypatch):
-    monkeypatch.setenv("OMNA_TEAM_FACTS", "1")
+    monkeypatch.setattr(company, "MORE_FACTS", True)
     _made_up_day()
     assert company.send_counts((H + 3) * 3600 + 600) == 2
     batches = _batches(service)
@@ -92,7 +92,7 @@ def test_switched_on_the_hours_add_up_to_the_persons_own_report(service, monkeyp
 
 
 def test_switched_on_it_still_holds_no_address_file_or_program_name(service, monkeypatch):
-    monkeypatch.setenv("OMNA_TEAM_FACTS", "1")
+    monkeypatch.setattr(company, "MORE_FACTS", True)
     _made_up_day()
     company.send_counts((H + 3) * 3600 + 600)
     sent = " ".join(c[1]["p_batch"] for c in service if c[0].endswith("omna_counts"))
@@ -102,7 +102,7 @@ def test_switched_on_it_still_holds_no_address_file_or_program_name(service, mon
 
 
 def test_an_hour_that_was_only_off_is_sent_too(service, monkeypatch):
-    monkeypatch.setenv("OMNA_TEAM_FACTS", "1")
+    monkeypatch.setattr(company, "MORE_FACTS", True)
     _record(H, 50, door="control", note="protection-stopped")
     _record(H + 2, 10, door="control", note="protection-resumed", off_seconds=4800)
     company.send_counts((H + 4) * 3600 + 600)
@@ -113,7 +113,7 @@ def test_the_employees_screen_says_what_is_sent(service, monkeypatch, capsys):
     main(["enroll"])
     before = capsys.readouterr().out
     assert "which AI apps were used" not in before
-    monkeypatch.setenv("OMNA_TEAM_FACTS", "1")
+    monkeypatch.setattr(company, "MORE_FACTS", True)
     main(["enroll"])
     after = " ".join(capsys.readouterr().out.split())
     assert "which AI apps were used" in after and "how long Omna was off" in after

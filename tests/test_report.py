@@ -606,7 +606,7 @@ def test_the_report_shows_the_stamps_and_the_days_without_one_only_when_the_stam
     from omna_plugin import stamp
     receipts.append({"route": "/v1/messages", "upstream": "api.anthropic.com", "status": 200, "door": "api", "masked": {"EMAIL": 2}, "pii": 2})
     assert "Outside stamp" not in report.render_html(report.build(days=7))          # off: nothing in the report
-    monkeypatch.setenv("OMNA_OUTSIDE_STAMP", "1")
+    monkeypatch.setattr(stamp, "STAMPS_ON", True)
     monkeypatch.delenv("OMNA_NO_TELEMETRY", raising=False)      # the tests' own "send nothing" setting also keeps the stamp off
     monkeypatch.delenv("DO_NOT_TRACK", raising=False)
     monkeypatch.setattr(stamp, "summary", lambda since, until: {"on": True, "days_without": ["2026-12-26", "2026-12-27"], "stamps": [

@@ -54,7 +54,7 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("OMNA_HOME", str(tmp_path / "omna"))
     monkeypatch.delenv("OMNA_NO_TELEMETRY", raising=False)
     monkeypatch.delenv("DO_NOT_TRACK", raising=False)
-    monkeypatch.setenv("OMNA_OUTSIDE_STAMP", "1")       # the test switch; the product's own switch stays off
+    monkeypatch.setattr(stamp, "STAMPS_ON", True)       # only for this test; the product's own switch stays off
     return tmp_path / "omna"
 
 
@@ -89,7 +89,7 @@ def one_changed(recs):
 
 # ------------------------------------------------------------------ the switch
 def test_off_by_default_no_call_no_file(home, service, monkeypatch, tmp_path):
-    monkeypatch.delenv("OMNA_OUTSIDE_STAMP")
+    monkeypatch.setattr(stamp, "STAMPS_ON", False)
     record("2026-12-01")
     report = tmp_path / "report.csv"
     report.write_text("a,b\n")
@@ -116,10 +116,10 @@ def test_the_no_telemetry_switches_keep_it_off(home, service, monkeypatch, name)
 def test_the_hourly_loop_only_starts_when_on(home, monkeypatch):
     started = []
     monkeypatch.setattr("threading.Thread", lambda **k: type("T", (), {"start": lambda self: started.append(k["name"])})())
-    monkeypatch.delenv("OMNA_OUTSIDE_STAMP")
+    monkeypatch.setattr(stamp, "STAMPS_ON", False)
     stamp.start_loop()
     assert started == []
-    monkeypatch.setenv("OMNA_OUTSIDE_STAMP", "1")
+    monkeypatch.setattr(stamp, "STAMPS_ON", True)
     stamp.start_loop()
     assert started == ["omna-outside-stamp"]
 

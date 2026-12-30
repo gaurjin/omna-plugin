@@ -332,7 +332,7 @@ MORE_FACTS = False
 
 
 def more_facts() -> bool:
-    return MORE_FACTS or os.environ.get("OMNA_TEAM_FACTS") == "1"      # the setting is for tests until then
+    return MORE_FACTS
 
 
 def _facts(recs: list[dict], off_seconds: int) -> dict:

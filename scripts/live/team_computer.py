@@ -32,13 +32,12 @@ for must in ("HOME", "OMNA_HOME"):
         sys.exit(f"{must} must be a throwaway folder")
 if os.environ.get("OMNA_REGISTRY_ENCRYPTION") != "off":
     sys.exit("OMNA_REGISTRY_ENCRYPTION must be off: a made-up computer never touches the Keychain")
-if "--facts" in FLAGS:
-    os.environ["OMNA_TEAM_FACTS"] = "1"
 
 import httpx  # noqa: E402
 
 from omna_plugin import company, pause, receipts, report  # noqa: E402
 
+company.MORE_FACTS = "--facts" in FLAGS     # the fuller counts are off in the product; this made-up computer may switch them on
 pause._mac_wide = lambda step: None        # never the real Mac's network settings (CLAUDE.local.md trap, 2026-12-25)
 SERVICE = "https://company.omna-test.invalid"
 sent: list[dict] = []

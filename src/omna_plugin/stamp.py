@@ -54,8 +54,8 @@ _UNREADABLE = (OSError, ValueError, IndexError, KeyError, TypeError)
 
 
 def on() -> bool:
-    """``OMNA_OUTSIDE_STAMP=1`` is the test switch until the owner's yes."""
-    return not installping._off() and (STAMPS_ON or os.environ.get("OMNA_OUTSIDE_STAMP") == "1")
+    """Only STAMPS_ON switches it on: no setting on a Mac can, until the owner's yes."""
+    return STAMPS_ON and not installping._off()
 
 
 # ------------------------------------------------------- the request and the answer
