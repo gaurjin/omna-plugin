@@ -556,14 +556,15 @@ def test_the_words_file_the_team_report_uses_matches_this_report():
     assert doc["secret_hints"] == list(report.SECRET_KINDS_HINT)
 
 
-def test_the_layout_and_the_words_are_the_files_the_team_report_uses():
-    """The same codes are in omna-website src/lib/company/report-layout.test.ts. A change
+def test_the_layout_the_words_and_the_laws_are_the_files_the_team_report_uses():
+    """The same three codes are in omna-website src/lib/company/report-layout.test.ts. A change
     to one of these files goes into both repos, then the code is updated in both tests."""
     import hashlib
     from pathlib import Path
     assets = Path(report.__file__).parent / "assets"
     assert hashlib.sha256((assets / "report.html").read_bytes()).hexdigest() == "b3edcc24b1a40d54e50dce8f3bd98e780e10b8572fe79c6d61a190fd10ebe7f2"
     assert hashlib.sha256((assets / "report-words.json").read_bytes()).hexdigest() == "7cb065067183f76df8002be608a8b9428e3cce9d00d8bfb0286efaaf68ea3667"
+    assert hashlib.sha256((assets / "report-laws.json").read_bytes()).hexdigest() == "9a723165521ae71e317f8944f8fd80018b43f1749241e0a035bdf1029cdc027a"
 
 
 def test_fill_follows_the_few_rules_the_layout_needs():
@@ -599,6 +600,46 @@ def test_every_listed_ai_site_has_a_name_and_an_unknown_one_keeps_the_plain_word
     assert report._site_words("unknown") == "an AI service"
     assert report._site_words("") == "an AI service"
     assert report._site_words("notlovable.dev") == "an AI service"       # a name is never given by a look-alike address
+
+
+# ------------------------------------------------ open item 86: the laws page
+def _boxes(page):
+    import re
+    return dict(re.findall(r"<div class=k-label>([^<]+)</div><div class=\"?k-big[^>]*>([^<]+)<", page))
+
+
+def test_the_laws_page_is_off_until_the_owner_says_yes(monkeypatch):
+    receipts.append({"route": "/v1/messages", "upstream": "api.anthropic.com", "status": 200, "door": "api", "masked": {"EMAIL": 2}, "pii": 2})
+    assert report.LAWS_ON is False
+    assert "Laws and standards" not in report.render_html(report.build(days=7))
+    monkeypatch.setattr(report, "LAWS_ON", True)
+    assert "Laws and standards" in report.render_html(report.build(days=7))
+
+
+def test_every_line_of_the_laws_page_points_to_a_number_in_the_same_report(monkeypatch):
+    import re
+    monkeypatch.setattr(report, "LAWS_ON", True)
+    receipts.append({"route": "/v1/messages", "upstream": "api.anthropic.com", "status": 200, "door": "api", "masked": {"EMAIL": 2}, "pii": 2})
+    receipts.append({"route": "/backend-api/files/process_upload_stream", "host": "chatgpt.com", "status": 200, "door": "system",
+                     "app": "Google Chrome", "note": "file-not-masked:pdf", "files_unread": 1})
+    page = report.render_html(report.build(days=7))
+    boxes = _boxes(page)
+    assert boxes["Fields masked"] == "2" and boxes["Sent as-is"] == "1"
+    laws = page.split("Laws and standards")[1]
+    rows = re.findall(r"<tr><td class=toolname>(.*?)</td></tr>", laws)
+    assert len(rows) == 10
+    assert rows[0].startswith("SEC Regulation S-P")                      # first, as the owner asked
+    for row in rows:
+        cited = re.findall(r"([A-Z][A-Za-z -]+): ([^·<]+?)(?: ·|$)", row.rsplit("<td>", 1)[1])
+        assert cited, row
+        for label, value in cited:
+            if label == "Times protection was off":
+                assert value == "0"
+            else:
+                assert boxes[label] == value, (label, value)
+    for rule in ("HIPAA", "GDPR", "SOC 2", "ISO/IEC 27001"):
+        assert rule in laws
+    assert "supports" in laws and "compliant" not in page.lower() and "complian" not in laws.lower()
 
 
 # ------------------------------------------------ open item 89: the outside stamp in the report

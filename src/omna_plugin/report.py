@@ -1115,12 +1115,28 @@ def _example_rows(ex: dict | None) -> list[tuple[str, str]]:
 PERIOD_TITLE = {1: "Today", 7: "Last 7 days", 30: "Last 30 days"}
 
 
+# The laws page (open item 86) is built and tested but OFF until the owner's yes
+# (a lawyer checks every line first). No setting on a Mac switches it on.
+LAWS_ON = False
+
+
+def laws_view(v: dict) -> dict:
+    """The laws page for a report whose numbers are in ``v``: every line names
+    numbers of this same report. The same file and rule as omna-website's team report."""
+    doc = json.loads((Path(__file__).parent / "assets" / "report-laws.json").read_text(encoding="utf-8"))
+    shown = {**{k: (label, v[k]) for k, label in doc["labels"].items()}, "proof": (v["proof_label"], v["proof_big"])}
+    return {"has_laws": True, "laws_words": doc["words"], "laws_limit": doc["limit"],
+            "laws": [{**law, "number": " · ".join(f"{shown[k][0]}: {shown[k][1]}" for k in law["numbers"])} for law in doc["laws"]]}
+
+
 def view(d: dict) -> dict:
     """What the layout shows for this Mac: every word and number, ready to print."""
     v = _view(d)
     from . import stamp
     if stamp.on():                                  # the outside stamp (open item 89): off until the owner's yes
         v.update(stamps_view(stamp.summary(date.fromisoformat(str(d["since"])[:10]), date.today())))
+    if LAWS_ON:
+        v.update(laws_view(v))
     return v
 
 
