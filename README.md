@@ -235,7 +235,7 @@ For a simple prompt-level before-and-after example, see
 | `omna report --export FILE` | Write a **counts-only** copy of that report, safe to hand to a company admin — numbers plus your org/department tags. No prompt text, no real values, no usernames, no file paths, no app names. |
 | `omna report --merge FILE...` | Add up exported files into one company view plus a per-department view. A machine whose file is collected twice is counted once. |
 | `omna enroll [--org NAME] [--dept NAME] [--forget]` | Tag this machine so its exports can be grouped. With no arguments, shows the current tags. Nothing is sent anywhere — see below. |
-| `omna enroll --key KEY …` | Join your company, from the install line your Omna admin gives you. The company sees counts, never text; `omna enroll` shows exactly what, and what it decides. `omna enroll --forget` leaves. |
+| `omna enroll --key KEY …` | Join your company, from the install line your Omna admin gives you. The company sees counts and the names of the AI apps used, never text; `omna enroll` shows exactly what, and what it decides. `omna enroll --forget` leaves. |
 | `omna mask [--smart] [--counts] [--explain] [--realistic] [TEXT or -]` | Mask a string or stdin. `--smart` turns on smart masking for that call, `--counts` also says how many of each kind were hidden, `--explain` prints what was hidden and why something was not, and `--realistic` uses realistic made-up values instead of numbered tokens. |
 | `omna style [tokens\|realistic]` | How a masked value is written: a numbered token (the default, every door) or a realistic fake value (your browser only — refused for anything that writes files). Prints what changed and which doors it affects. |
 | `omna allow VALUE` | **Never hide**: leave this exact word or value visible from now on (a false alarm). Same list as Never hide in the menu bar and the Omna Chrome extension. Worked example: [docs/allow-false-positive.md](docs/allow-false-positive.md). |
@@ -360,7 +360,7 @@ off. A program Omna does not know is only called "an app on this Mac". Never tex
 addresses. A label you made up yourself is sent as `CUSTOM`. The two settings above do not turn
 this off; `omna enroll --forget` does. The code is `src/omna_plugin/company.py`.
 
-Once a day, and for each report you save, Omna sends one 32-byte code and a random number to DigiCert's public
+Once a day, and for each report you save from the menu bar, Omna sends one 32-byte code and a random number to DigiCert's public
 time-stamping service (`http://timestamp.digicert.com`), which signs the code with the date. The code is made
 from the records' own codes or from the report file, so a record or report changed later no longer matches its
 stamp. Nothing about you, your messages or your computer is sent, no id and no version. The code is

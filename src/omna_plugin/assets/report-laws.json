@@ -1,5 +1,5 @@
 {
-  "about": "The laws page of the report (open item 86), for the one-person report made by the curl command and the team report made on omna.dev. omna-website keeps a byte-for-byte copy (src/content/report-laws.json); change both together. Each line names the numbers of the same report that support it. Words to keep: 'supports'. A lawyer checks every line before the page is switched on.",
+  "about": "The laws page of the report (open item 86), for the one-person report made by the curl command and the team report made on omna.dev. omna-website keeps a byte-for-byte copy (src/content/report-laws.json); change both together. Each line names the numbers of the same report that support it. Words to keep: 'supports'.",
   "words": "Which numbers in this report support which rule. Each line points to a number shown above, in this same report.",
   "limit": "This page is not legal advice and not a certificate. Omna supports these rules for what people send to AI; it does not make a company meet a rule by itself, and Omna holds no SOC 2 or ISO 27001 certificate of its own.",
   "labels": {

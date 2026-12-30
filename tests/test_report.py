@@ -564,7 +564,7 @@ def test_the_layout_the_words_and_the_laws_are_the_files_the_team_report_uses():
     assets = Path(report.__file__).parent / "assets"
     assert hashlib.sha256((assets / "report.html").read_bytes()).hexdigest() == "b3edcc24b1a40d54e50dce8f3bd98e780e10b8572fe79c6d61a190fd10ebe7f2"
     assert hashlib.sha256((assets / "report-words.json").read_bytes()).hexdigest() == "7cb065067183f76df8002be608a8b9428e3cce9d00d8bfb0286efaaf68ea3667"
-    assert hashlib.sha256((assets / "report-laws.json").read_bytes()).hexdigest() == "9a723165521ae71e317f8944f8fd80018b43f1749241e0a035bdf1029cdc027a"
+    assert hashlib.sha256((assets / "report-laws.json").read_bytes()).hexdigest() == "246978755781e7cd718c6bc7c716f30b3e181d5654261ab8eea48a3decd09d51"
 
 
 def test_fill_follows_the_few_rules_the_layout_needs():
