@@ -149,7 +149,8 @@ def test_enable_aider_or_codex_refuses_when_not_on_path(monkeypatch, capsys):
 def test_enable_aider_and_codex_wire_when_on_path(monkeypatch):
     monkeypatch.setattr("omna_plugin.cli.shutil.which", lambda name: f"/usr/local/bin/{name}")
     calls = []
-    monkeypatch.setattr("omna_plugin.aider.init", lambda port: calls.append(("aider", port)))
+    monkeypatch.setattr("omna_plugin.aider.init", lambda port: calls.append(("aider", port)) or {"problem": None})
+    monkeypatch.setattr("omna_plugin.aider.problem", lambda port: None)
     monkeypatch.setattr("omna_plugin.codex.init", lambda path, port: calls.append(("codex", port)) or {"base_url": True})
     # `enable codex` reads Codex's config back to prove the wiring (finding 8);
     # never the real ~/.codex in a test.
@@ -162,6 +163,14 @@ def test_enable_aider_and_codex_wire_when_on_path(monkeypatch):
     assert ("codex", 7788) in calls
     assert Policy.load().tools["aider"] == "on"
     assert Policy.load().tools["codex"] == "on"
+
+
+def test_enable_aider_says_when_it_is_not_protected(monkeypatch, capsys):
+    monkeypatch.setattr("omna_plugin.cli.shutil.which", lambda name: f"/usr/local/bin/{name}")
+    monkeypatch.setattr("omna_plugin.aider.init", lambda port: {"problem": "Omna cannot read your own address."})
+    assert main(["enable", "aider"]) == 0
+    out = capsys.readouterr().out
+    assert "aider is NOT protected" in out and "cannot read your own address" in out and "aider is ON" not in out
 
 
 def test_disable_aider_and_codex_always_runs_even_when_not_on_path(monkeypatch):

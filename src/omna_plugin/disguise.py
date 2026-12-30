@@ -32,6 +32,7 @@ from __future__ import annotations
 import binascii
 import functools
 import re
+from itertools import islice
 from urllib.parse import quote
 
 MIN_LEN = 6   # shorter values ("Ann", "212") would match by chance
@@ -47,6 +48,13 @@ _SEP = r"(?:[ \t]*\r?\n[ \t]*(?:[0-9a-fA-F]{6,8}:?)?[ \t]*|[ \t]+)"
 _HEX_SEP = r"(?:[ \t]*(?:(?:[ \t]{2}[^\n]{1,24})?\r?\n[ \t]*(?:[0-9a-fA-F]{6,8}:?)?)?[ \t]*)"
 _OFFSET_LINE = re.compile(r"(?m)^[0-9a-fA-F]{6,8}:?")
 _WS = re.compile(r"\s+")
+_URL_CODE = re.compile(r"%[0-9A-Fa-f]{2}")
+_HEX_RUN = re.compile(r"[0-9a-f]{%d,}" % (2 * MIN_LEN))
+
+
+def _heads_in(text: str, heads: set[str], size: int) -> set[str]:
+    """Which of ``heads`` (each ``size`` long) are in ``text``: one walk over the text, however many heads."""
+    return heads.intersection(text[i:i + size] for i in range(len(text) - size + 1))
 
 # A character dump: most whitespace-separated items are single characters
 # (od -c prints "\n" for a line break, so two-character escapes count too).
@@ -185,15 +193,18 @@ def _spread(chars: list[str]) -> str:
 
 class _Entry:
     """Short strings only — no compiled patterns (issue 2, see ``_rx``)."""
-    __slots__ = ("stand_in", "core", "back", "enc", "hex_plain")
+    __slots__ = ("stand_in", "size", "core", "back", "enc", "enc_bits", "hex_plain")
 
     def __init__(self, value: str, stand_in: str) -> None:
         core = _WS.sub("", value)
         self.stand_in = stand_in
+        self.size = len(value)
         self.core = core
         self.back = core[::-1]
         enc = quote(value, safe="")
         self.enc = (enc, enc.lower()) if enc != value else ()
+        at = max(0, enc.find("%") - 3)
+        self.enc_bits = tuple(x[at:at + MIN_LEN] for x in self.enc)     # the piece around its first %XX
         self.hex_plain = value.encode("utf-8").hex()
 
 
@@ -337,17 +348,27 @@ class Finder:
 
     def __init__(self) -> None:
         self._key: tuple[int, int, int] | None = None
-        self._entries: dict[str, _Entry] = {}
+        self._known: dict[str, str] | None = None
+        self._read = 0          # how many of ``_known`` are in ``_entries``
+        # (entries, first characters backwards, first characters as hex, web-encoded pieces).
+        # Always replaced in one go: another thread may be searching (``find``).
+        self._book: tuple[dict[str, _Entry], set[str], set[str], set[str]] = ({}, set(), set(), set())
 
     def compile(self, known: dict[str, str], version: tuple[int, int, int]) -> None:
-        """``known``: real value -> its stand-in."""
+        """``known``: real value -> its stand-in. The same dict again = only new values
+        at its end (``MaskingSession._spreading``), so only those are read."""
         if version == self._key:
             return
-        keep = {v: t for v, t in known.items() if len(_WS.sub("", v)) >= MIN_LEN}
-        # Longest first, so a value that contains another is replaced whole.
-        self._entries = {v: self._entries.get(v) or _Entry(v, t)
-                         for v, t in sorted(keep.items(), key=lambda kv: -len(kv[0]))}
-        self._key = version
+        old, same = self._book[0], known is self._known
+        entries, backs, hexes, encs = book = self._book if same else ({}, set(), set(), set())
+        for v in reversed(list(islice(reversed(known), len(known) - (self._read if same else 0)))):
+            if len(_WS.sub("", v)) >= MIN_LEN:
+                e = entries[v] = old.get(v) or _Entry(v, known[v])
+                backs.add(e.back[:MIN_LEN])
+                hexes.add(e.hex_plain[:2 * MIN_LEN])
+                encs.update(e.enc_bits)
+        self._book = book
+        self._known, self._read, self._key = known, len(known), version
 
     def find(self, text: str, own=None) -> tuple[str, list[str]]:
         """``text`` with every disguised known value replaced; the stand-ins used.
@@ -356,44 +377,59 @@ class Finder:
         the masking engine finds (review 2026-12-12 B02: 219099999 and its
         reverse 999990912 are two people's numbers, not one number written
         backwards). Only asked for the backwards form, only when it is there."""
-        if not self._entries or len(text) < MIN_LEN:
+        entries, all_backs, all_hexes, all_encs = self._book
+        if not entries or len(text) < MIN_LEN:
             return text, []
+
+        def hexes_in(flat: str) -> set[str]:
+            return set().union(*(_heads_in(m.group(0), all_hexes, 2 * MIN_LEN) for m in _HEX_RUN.finditer(flat)))
+
         used: list[str] = []
-        url = "%" in text
+        url = _URL_CODE.search(text) is not None
         spread = _SPREAD_GATE.search(text) is not None
         dump = len(_HEX_LINE.findall(text)) >= 2
         flat = _WS.sub("", text).lower()
+        # A value whose first characters are nowhere in the text cannot be in it. Asked once
+        # for all values, not once per value: a big table has thousands.
+        backs, hexes = _heads_in(text, all_backs, MIN_LEN), set() if dump else hexes_in(flat)
+        encs = _heads_in(text, all_encs, MIN_LEN) if url else set()
+        if not (backs or hexes or encs or spread or dump):
+            return text, []
         sp = _spread_pairs(text) if spread else _NO_GRAMS
         hp = _hex_pairs(text) if dump else _NO_GRAMS
         stale = False                           # lists made before the last change
-        for e in self._entries.values():
+        # Longest first, so a value that contains another is replaced whole.
+        for e in sorted(list(entries.values()), key=lambda e: -e.size):
             before = text
-            if not dump and e.hex_plain in flat:       # hex in one run (xxd -p wraps lines)
+            if e.hex_plain[:2 * MIN_LEN] in hexes and e.hex_plain in flat:       # hex in one run (xxd -p wraps lines)
                 text, n = _rx("hex_run", e.hex_plain).subn(e.stand_in, text)
                 used += [e.stand_in] * n
                 flat = _WS.sub("", text).lower()
-            if e.back in text and e.back != e.core and not (own and own(text, e.back)):
+                hexes = hexes_in(flat)
+            if text is not before:
+                backs, encs = _heads_in(text, all_backs, MIN_LEN), _heads_in(text, all_encs, MIN_LEN)
+            if e.back[:MIN_LEN] in backs and e.back in text and e.back != e.core and not (own and own(text, e.back)):
                 used += [e.stand_in] * text.count(e.back)
                 text = text.replace(e.back, e.stand_in)
-            if url:
-                for enc in e.enc:
-                    if enc in text:
+            if encs:
+                for enc, bit in zip(e.enc, e.enc_bits):
+                    if bit in encs and enc in text:
                         used += [e.stand_in] * text.count(enc)
                         text = text.replace(enc, e.stand_in)
             if text is not before:                     # changed: lists may be out of date
-                stale = True
+                stale, backs, encs = True, _heads_in(text, all_backs, MIN_LEN), _heads_in(text, all_encs, MIN_LEN)
             if spread and stale and not (_all_in(sp, e.core, 1) or _all_in(sp, e.back, 1)):
                 sp, hp, stale = _spread_pairs(text), (_hex_pairs(text) if dump else _NO_GRAMS), False
             if spread and (_all_in(sp, e.core, 1) or _all_in(sp, e.back, 1)):
                 text, n = _rx("spread", e.core).subn(e.stand_in, text)
                 used += [e.stand_in] * n
                 if n:
-                    stale = True
+                    stale, backs, encs = True, _heads_in(text, all_backs, MIN_LEN), _heads_in(text, all_encs, MIN_LEN)
             if dump and stale and not _all_in(hp, e.hex_plain.lower(), 2):
                 sp, hp, stale = (_spread_pairs(text) if spread else _NO_GRAMS), _hex_pairs(text), False
             if dump and _all_in(hp, e.hex_plain.lower(), 2):
                 text, n = _rx("hexed", e.hex_plain).subn(e.stand_in, text)
                 used += [e.stand_in] * n
                 if n:
-                    stale = True
+                    stale, backs, encs = True, _heads_in(text, all_backs, MIN_LEN), _heads_in(text, all_encs, MIN_LEN)
         return text, used

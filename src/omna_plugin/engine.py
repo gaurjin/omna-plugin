@@ -41,6 +41,8 @@ import os
 import re
 import threading
 import time
+from bisect import bisect_right
+from itertools import islice
 from pathlib import Path
 from collections import OrderedDict
 from dataclasses import dataclass, field
@@ -240,6 +242,8 @@ class MaskingSession:
         self._finder = disguise.Finder()
         self._known_re, self._known_re_key = None, None   # mask_known (issue 16)
         self._spread, self._spread_key = {}, None          # _spreading (issue 9)
+        self._hold = None       # one_save: (the file lock, the thread, since when)
+        self._unsaved = False
         self._alone: OrderedDict[str, frozenset] = OrderedDict()   # _found_alone, by text
         self._casefold: dict[str, str] = {}                # "KIND\x00value.casefold()" -> value in the list
         self._casefold_n = -1
@@ -504,8 +508,44 @@ class MaskingSession:
               f"{dead.name} and a new encrypted registry was started. Tokens restart from 1.",
               file=__import__("sys").stderr)
 
+    @contextlib.contextmanager
+    def one_save(self):
+        """For a file of thousands of texts (JSON): what this thread finds inside the
+        block is saved twice a second and at the end, not after every text. The file
+        stays locked in between, so no other program gives out the same number; it
+        gets its turn at every save."""
+        with self._lock:
+            mine = self._hold is None and not self.locked
+            if mine:
+                self._start_hold()
+        try:
+            yield
+        finally:
+            if mine:
+                with self._lock:
+                    self._end_hold()
+
+    def _start_hold(self) -> None:
+        lock = self._file_lock()
+        lock.__enter__()
+        self._hold = (lock, threading.get_ident(), time.monotonic())
+
+    def _end_hold(self) -> None:
+        if self._hold is None:
+            return
+        lock, self._hold = self._hold[0], None
+        try:
+            if self._unsaved:
+                self._unsaved = False
+                self._save_registry()
+        finally:
+            lock.__exit__(None, None, None)
+
     def _save_registry(self) -> None:
         if self.locked:
+            return
+        if self._hold and self._hold[1] == threading.get_ident():
+            self._unsaved = True
             return
         with self._file_lock():
             self._refresh_from_disk()
@@ -543,7 +583,9 @@ class MaskingSession:
         tok = self._value_to_token.get(key)
         if tok:
             if kind == "PERSON" and LEARN_NAMES.get():
-                self._not_typed.discard(key)         # the person typed it after all: it spreads
+                if key in self._not_typed:           # the person typed it after all: it spreads
+                    self._not_typed.discard(key)
+                    self._known_epoch += 1
             return tok
         if kind == "PERSON" and not LEARN_NAMES.get():
             self._not_typed.add(key)                 # a guess in text the person did not type: hidden here only
@@ -907,6 +949,11 @@ class MaskingSession:
         too (disguise.py; found 2026-11-15, an agent re-read a masked file
         with ``od -c``). A dump in ``text`` is read back to plain text first,
         so the values it hides become known before the search."""
+        hold = self._hold
+        if hold and hold[1] == threading.get_ident() and time.monotonic() - hold[2] > 0.5:
+            with self._lock:
+                self._end_hold()
+                self._start_hold()
         if len(text) < disguise.MIN_LEN:
             return self._mask_plain(text, style, only)
         # 1. A hex dump that hides a value becomes its masked text.
@@ -990,6 +1037,20 @@ class MaskingSession:
         the lock."""
         version = (len(self._value_to_token), len(self._secret_value_to_token), self._known_epoch)
         if self._spread_key != version:
+            had = self._spread_key
+            if had and had[1:] == version[1:] and version[0] > had[0]:
+                # Only new values since the last time: read those, not all of them again
+                # (a JSON file is thousands of texts, each with a new value).
+                new = {}
+                for key in islice(reversed(self._value_to_token), version[0] - had[0]):
+                    kind, value = key.split("\x00", 1)
+                    if shape.fits(kind, value) and key not in self._not_typed:
+                        new.setdefault(value, self._value_to_token[key])
+                if self._spread.keys().isdisjoint(new):
+                    for value in reversed(new):
+                        self._spread[value] = new[value]
+                    self._spread_key = version
+                    return self._spread, version
             known = {}
             for key, tok in self._value_to_token.items():
                 kind, value = key.split("\x00", 1)
@@ -1680,11 +1741,15 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
             run = [i] if sp is not None and sp.get("entity") == "ADDRESS" else []
         else:
             run.append(i)
+    # Searched once here, not once per catch: a big table has thousands of catches.
+    own_dirs = [m.span() for m in _CLAUDE_CODE_DIR.finditer(text)]
+    own_ids = [m.span(1) for m in _CLAUDE_CODE_IDS.finditer(text)]
     keep = []
     for idx, sp in enumerate(chars):
         a, b = sp["start"], sp["end"]
         if sp.get("layer") != "L2":
-            if any(a >= s and b <= e for s, e in toks):      # wholly inside a stand-in
+            i = bisect_right(toks, (a, len(text))) - 1       # the last stand-in that starts at or before it
+            if i >= 0 and b <= toks[i][1]:                   # wholly inside a stand-in
                 continue
             if any(a >= s and b <= e for s, e in homes):
                 continue
@@ -1716,7 +1781,7 @@ def _drop_not_values(text: str, raw: dict, issued=lambda t: True) -> dict:
                                             or _file_paths_only(text, a, b, sp.get("entity"))
                                             or _tool_name_catch(text, a, b, sp.get("entity"))):
                 continue
-            if _in_claude_code_dir(text, a, b) or (sp.get("layer") == "L3" and _in_claude_code_id(text, a, b)):
+            if any(s <= a and b <= e for s, e in own_dirs + (own_ids if sp.get("layer") == "L3" else [])):
                 continue       # issue 16: never masked, not even fast
             if sp.get("layer") == "L3" and (_in_path(text, a, b, sp.get("entity"))
                                             or _exact_not_value(text, a, b, sp.get("entity"))):
@@ -2113,16 +2178,6 @@ _CLAUDE_CODE_DIR = re.compile(
 # tool call (exact shapes, seen masked as names 2026-12-05).
 _CLAUDE_CODE_IDS = re.compile(
     r"(?:running in background with ID: |<task-id>|<tool-use-id>)((?:toolu_)?(?=[A-Za-z]*\d)[A-Za-z0-9]{6,40})(?=[.<\s]|$)")
-
-
-def _in_claude_code_dir(text: str, a: int, b: int) -> bool:
-    """A catch wholly inside one of Claude Code's own folder names."""
-    return any(m.start() <= a and b <= m.end() for m in _CLAUDE_CODE_DIR.finditer(text))
-
-
-def _in_claude_code_id(text: str, a: int, b: int) -> bool:
-    """A catch wholly inside an id Claude Code prints in its own status lines."""
-    return any(m.start(1) <= a and b <= m.end(1) for m in _CLAUDE_CODE_IDS.finditer(text))
 
 
 # 2. Paths and file names. A "word" here stops at spaces, quotes, brackets and

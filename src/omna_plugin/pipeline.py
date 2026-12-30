@@ -737,7 +737,8 @@ class Pipeline:
             return data, MaskStats(not_masked=kind)
         ct = (content_type or "").lower()
         if "json" in ct:
-            out = self.mask_bytes(data, ct, style)
+            with self.session.one_save():
+                out = self.mask_bytes(data, ct, style)
             if out.refused is None:
                 out.stats.sent, out.stats.again, out.stats.turn = None, [], None   # a file, whatever it holds: every copy in it was sent
                 return out.body, out.stats

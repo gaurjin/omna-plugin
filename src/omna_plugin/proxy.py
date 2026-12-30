@@ -34,7 +34,7 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from . import pdf, picture, shared, totals, onemasker, config, crashlog, pause, ext_l3, extension_auth, mappings, ocr, receipts, receipts_page, turns
+from . import aider, pdf, picture, shared, totals, onemasker, config, crashlog, pause, ext_l3, extension_auth, mappings, ocr, receipts, receipts_page, turns
 from .engine import MaskingSession, engine_version
 from .office import SecretNotHidden
 from .pipeline import MaskStats, Pipeline
@@ -53,6 +53,7 @@ from .ws_upstream import UpstreamRefused, UpstreamSocket
 # as a message only when Chrome's own request did not reach this computer's
 # door at that moment (cli.today_counts), so a send never counts twice.
 PDF_MAX_B64 = 60 * 1024 * 1024        # ~45 MB of PDF (issue 15): larger goes as it is, recorded
+PDF_MAX_OUT = 380 * 1000 * 1000        # a blacked-out PDF for Chrome: its longest text is 536 million characters (base64)
 CHROME_RECORD_KINDS = shared.CHROME_RECORD_KINDS   # shared.json (issue 21); "sent_as_is" = issue 16
 _SITE_RE = re.compile(r"[a-z0-9][a-z0-9.-]{0,252}")
 
@@ -561,7 +562,7 @@ def create_app(
         except (binascii.Error, ValueError):
             return None
 
-    def _black_out(b64: str) -> tuple[int, dict]:
+    def _black_out(b64: str, keep: frozenset[str]) -> tuple[int, dict]:
         """Decode, paint over, encode — all off the event loop (a PDF can be 45 MB)."""
         import base64
         data = _b64_bytes(b64)
@@ -569,21 +570,30 @@ def create_app(
             return 400, {"error": "content_b64 is not base64"}
         if not data.startswith(b"%PDF"):
             return 400, {"error": "not a PDF"}
+        values: list = []
         try:
-            done = pdf.redact(data, pipeline._detect)
+            done = pdf.redact(data, pipeline._detect, keep, values)
         except Exception as e:  # noqa: BLE001 — the extension then sends it as it is, and records that
             return 500, {"error": type(e).__name__}
         if done is None:
-            return 200, {"available": False}    # locked, damaged or too many pages
+            return 200, {"available": False, "too_long": pdf.too_long(data)}    # else locked or damaged
         out, spans = done
         # What Omna could NOT read (scanned pages, values in the properties or
         # comments), like the curl command's own PDF uploads: never "checked".
         unread = pdf.not_read(data, out, pipeline._detect)
+        # What was found, for the box where the person unticks: this Mac's own Chrome
+        # extension only (signed call), it sent the PDF itself a moment ago.
+        found: dict[tuple[str, str], list] = {}
+        for s, value in values:
+            row = found.setdefault((s["entity"], value), [s["entity"], value, 0, s.get("span_hash") or ""])
+            row[2] += 1
         if not spans:
             return 200, {"available": True, "changed": False, "finds": [], "not_read": unread}
+        if len(out) > PDF_MAX_OUT:              # a picture for each blacked-out page: more than Chrome can take
+            return 200, {"available": False, "too_long": pdf.too_long(data)}
         st = picture.stats_of(spans)
         return 200, {"available": True, "changed": True, "content_b64": base64.b64encode(out).decode("ascii"),
-                     "finds": st["finds"], "counts": st["counts"], "not_read": unread}
+                     "finds": st["finds"], "counts": st["counts"], "not_read": unread, "found": list(found.values())}
 
     async def black_out_pdf(request: Request) -> Response:
         """Black out the values inside a PDF for Omna for Chrome (issue 15,
@@ -598,7 +608,10 @@ def create_app(
             return b64
         if not pdf.available():
             return JSONResponse({"available": False})
-        code, answer = await run_in_threadpool(_black_out, b64)
+        keep = (await request.json()).get("keep") or []     # values the person unticked in the box
+        if not isinstance(keep, list) or not all(isinstance(v, str) for v in keep):
+            return JSONResponse({"error": "keep is a list of strings"}, status_code=400)
+        code, answer = await run_in_threadpool(_black_out, b64, frozenset(keep))
         return JSONResponse(answer, status_code=code)
 
     async def read_picture(request: Request) -> Response:
@@ -905,7 +918,21 @@ def create_app(
                 "access-control-allow-headers": request.headers.get("access-control-request-headers", "*"),
                 "access-control-max-age": "600",
             })
+        own = None
+        if path == aider.OWN_PATH or path.startswith(aider.OWN_PATH + "/"):
+            # aider with the person's own address for Claude (issue 258): that address is
+            # read from their file, never from the request, and a web page may not use it
+            # (a browser marks its own requests; a picture on a page has no Origin).
+            if request.headers.get("origin") or request.headers.get("sec-fetch-site"):
+                return Response(status_code=403)
+            path = path[len(aider.OWN_PATH):]
+            try:
+                own = aider.own_address(request.url.port or config.DEFAULT_PORT)
+            except (OSError, ValueError) as e:
+                return JSONResponse({"type": "error", "error": {"type": "omna_upstream_error", "message": f"omna: {e}"}}, status_code=502)
         upstream_host, url = _upstream_for(request, path)
+        if own:
+            upstream_host, url = urlsplit(own).netloc.rpartition("@")[2], own + path
         if request.url.query:
             url += "?" + request.url.query
 
@@ -1014,7 +1041,8 @@ def create_app(
         stats["requests"] += 1
         req = client.build_request(request.method, url, headers=headers, content=body)
         try:
-            resp = await client.send(req, stream=True)
+            # An own address that has moved is followed here: aider would follow it itself, with the real values.
+            resp = await client.send(req, stream=True, follow_redirects=bool(own))
         except httpx.HTTPError as e:
             _receipt(request, path, upstream_host, 502, mstats, len(body), t0, stream=False)
             return JSONResponse({"type": "error", "error": {"type": "omna_upstream_error", "message": str(e)}}, status_code=502, headers=cors)

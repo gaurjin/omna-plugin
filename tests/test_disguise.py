@@ -271,3 +271,17 @@ def test_the_backwards_check_costs_one_engine_pass_per_text_not_per_turn(monkeyp
         s._cache.clear()                     # each turn is a new request
         s.mask_text(text)
     assert len(calls) <= 6                   # 5 real passes + 1 backwards check, not 10
+
+
+def test_a_search_during_a_rebuild_still_knows_every_value():
+    """Another thread forgets a value (the list is rebuilt) while this one searches."""
+    from omna_plugin import disguise
+    finder = disguise.Finder()
+    finder.compile({"4155550134": "[PHONE_1]"}, (1, 0, 0))
+
+    class Slow(dict):
+        def __getitem__(self, key):           # in the middle of the rebuild
+            assert finder.find("back 4310555514")[0] == "back [PHONE_1]"
+            return super().__getitem__(key)
+    finder.compile(Slow({"4155550199": "[PHONE_2]", "4155550134": "[PHONE_1]"}), (2, 0, 0))
+    assert finder.find("back 9910555514")[0] == "back [PHONE_2]"

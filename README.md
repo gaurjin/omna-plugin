@@ -125,7 +125,9 @@ link, so a reinstall continues the same chain.
 `omna init` also wires **aider**, **Codex CLI**, **VS Code** (Copilot Chat and similar chat
 extensions), and **Continue** automatically if each is already installed/configured — nothing is
 added for a tool you don't have. Wire one later, or a tool you didn't have yet: `omna enable aider`
-/ `codex` / `continue`; `omna disable` reverts it. VS Code is Mac-only for now (`omna init`'s Mac
+/ `codex` / `continue`; `omna disable` reverts it. Is aider set to your own address for Claude (a
+company gateway)? Keep it in `~/.env`: Omna hides private details first, then sends on to that
+address. VS Code is Mac-only for now (`omna init`'s Mac
 step); see [omna.dev/help/plugin-supported-tools](https://omna.dev/help/plugin-supported-tools) for
 the full list, including the tools that only offer an in-app setting (Cline, Windsurf — one
 line, typed once, inside the tool) and the ones not supported yet, with the real reason why.
