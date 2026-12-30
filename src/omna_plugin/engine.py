@@ -117,6 +117,37 @@ _FAKE_ATTEMPTS = 8
 # knows WHICH secret a line holds (omna-workspace MASTER #126).
 # The value may not start with "=": base64 padding ("dXNl…ZA==") is not an assignment (#184).
 _ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_.\- ]{0,63}?\s*[:=]\s*)([^\s=].*)$", re.DOTALL)
+_LABEL_END = re.compile(r"(?i)(?:pass(?:word|wd|code|phrase|wort)?|pwd?|psw|psk|pin|secret|code|otp|token|key|credential|auth"
+                        r"|kennwort|contrase\w+|passe|senha|clave|session|cookie)s?(?:[_-]?(?:id|\d{1,2}))?")
+_IS = "is|was|es|era|est|était|ist|war|são|é|è"
+_SAYS = re.compile(rf"(?i)\s(?:{_IS})\s")
+_PASSWORD_WORD = re.compile(r"(?i)pass|pwd|kennwort|contrase|senha|clave")
+_QUOTE = r"""[\\"'`“‘„*\s]*"""
+_LABEL_BEFORE = re.compile(rf"(?i){_LABEL_END.pattern[4:]}{_QUOTE}(?:[:=]|\s(?:{_IS})\s)?{_QUOTE}$")
+
+
+def _is_label(name: str, value: str, entity, before: str) -> bool:
+    """Is ``name`` ("STRIPE_KEY=") really the label of the secret after it? A password or key can hold "=" or ":"
+    itself: "my password is Blue=Sky77" is no label "password is Blue". In doubt it is hidden with the secret."""
+    # Its label came before: '"password": "Blue=…"', and "password is MyPass=…" (engines after 1.24 leave the label out).
+    line = before.rsplit("\n", 1)[-1]
+    if (entity == "PASSWORD" and _LABEL_END.search(line)
+            or entity == "GENERIC_SECRET" and (_LABEL_BEFORE.search(before) or _PASSWORD_WORD.search(line))):
+        return False
+    word = name.rstrip().rstrip(":=").rstrip()
+    if _SAYS.search(word):
+        return False
+    # "password: x", "KEY = x", 'password:"x"': no secret holds a space or a quoted part.
+    if name[-1].isspace() or word != name.rstrip()[:-1] or re.match(r"""\\?(["'`]).+\1""", value, re.S):
+        return True
+    last = re.split(r"\s", word)[-1]
+    ends = [m for m in _LABEL_END.finditer(last) if m.end() == len(last)]
+    if entity in ("PASSWORD", "GENERIC_SECRET"):               # anything a person can think of: only a known label counts
+        return bool(ends) and (last == word or ends[0].start() == 0)
+    # Key-shaped kinds: "JIRA:", "https:", "FASTLY_API_KEY=" are labels; the first part of a random key is not.
+    return (bool(re.fullmatch(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+", last))
+            or not (any(c.isdigit() for c in last) or _key_shaped(last))
+            or bool(ends) and (ends[0].start() == 0 or last[ends[0].start() - 1] in "_-."))
 
 # Values that are never worth masking on a developer machine. Written into a
 # fresh ``ruleset.json`` so the user can see and edit them. Allowlist regexes
@@ -904,7 +935,7 @@ class MaskingSession:
             name = ""
             if is_secret:
                 m = _ASSIGN_RE.match(core)
-                if m:
+                if m and _is_label(m.group(1), m.group(2), sp.get("entity"), text[max(0, start - 60):start + lead]):
                     name, core = m.group(1), m.group(2)
                 # Secrets never take the realistic path: a fake API key that
                 # looks real is the worst output this program could produce.
