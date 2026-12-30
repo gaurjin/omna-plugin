@@ -40,6 +40,8 @@ PAD = 2.0        # points of margin around each box
 MAX_PAGES = 2000
 SURE_PAGES = 1000   # up to here it also works with something blacked out on every page
 QUALITY = 0.5       # of a painted page's picture: smaller, reads the same
+MAX_PAGE_DIMENSION = 16_384
+MAX_PAGE_PIXELS = 40_000_000
 
 
 def available() -> bool:
@@ -94,9 +96,22 @@ def too_long(data: bytes) -> bool:
     return doc is not None and doc.pageCount() > SURE_PAGES
 
 
+def _bitmap_dimensions(box):
+    try:
+        w, h = int(box.size.width * SCALE), int(box.size.height * SCALE)
+    except (AttributeError, OverflowError, TypeError, ValueError):
+        return None
+    if w <= 0 or h <= 0 or w > MAX_PAGE_DIMENSION or h > MAX_PAGE_DIMENSION or w * h > MAX_PAGE_PIXELS:
+        return None
+    return w, h
+
+
 def _painted_page(page, rects):
     box = page.boundsForBox_(Quartz.kPDFDisplayBoxMediaBox)
-    w, h = int(box.size.width * SCALE), int(box.size.height * SCALE)
+    size = _bitmap_dimensions(box)
+    if size is None:
+        return None
+    w, h = size
     ctx = Quartz.CGBitmapContextCreate(
         None, w, h, 8, 0, Quartz.CGColorSpaceCreateDeviceRGB(), Quartz.kCGImageAlphaPremultipliedLast,
     )

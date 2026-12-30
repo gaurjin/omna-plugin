@@ -8,6 +8,7 @@ Other pages stay byte-for-byte the same page. Fake data only.
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -70,3 +71,29 @@ def test_same_size_sites_get_the_same_size_or_a_refusal(tmp_path, monkeypatch):
 @mac
 def test_unreadable_or_locked_pdf_is_not_pretended_masked():
     assert pdf.redact(b"%PDF-1.4 garbage", lambda t: []) is None
+
+
+def _box(width, height):
+    return SimpleNamespace(size=SimpleNamespace(width=width, height=height))
+
+
+def test_bitmap_dimensions_reject_limits():
+    assert pdf._bitmap_dimensions(_box(612, 792)) == (1224, 1584)
+    assert pdf._bitmap_dimensions(_box(pdf.MAX_PAGE_DIMENSION / pdf.SCALE + 1, 792)) is None
+    assert pdf._bitmap_dimensions(_box(612, pdf.MAX_PAGE_DIMENSION / pdf.SCALE + 1)) is None
+    assert pdf._bitmap_dimensions(_box(6500, 6300)) is None
+    assert pdf._bitmap_dimensions(_box(0, 792)) is None
+    assert pdf._bitmap_dimensions(_box(-1, 792)) is None
+    assert pdf._bitmap_dimensions(_box(float("nan"), 792)) is None
+
+
+@mac
+@pytest.mark.parametrize("width,height", [
+    (pdf.MAX_PAGE_DIMENSION / pdf.SCALE + 1, 792),
+    (612, pdf.MAX_PAGE_DIMENSION / pdf.SCALE + 1),
+    (6500, 6300),
+])
+def test_oversized_page_is_not_rendered(monkeypatch, width, height):
+    page = SimpleNamespace(boundsForBox_=lambda _: _box(width, height))
+    monkeypatch.setattr(pdf.Quartz, "CGBitmapContextCreate", lambda *a, **k: pytest.fail("bitmap allocated"))
+    assert pdf._painted_page(page, []) is None
