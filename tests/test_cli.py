@@ -167,6 +167,53 @@ def test_codex_inside_the_chatgpt_app_is_connected_without_a_codex_command(monke
     assert codex.status(codex.settings_file())["base_url"] == f"{config.base_url(config.DEFAULT_PORT)}/v1"
 
 
+def test_every_screen_that_changes_codex_says_to_reopen_the_chatgpt_app(monkeypatch, tmp_path_factory, home, capsys):
+    """The ChatGPT app reads Codex's settings only when it starts: until it is quit and
+    reopened it sends unmasked (after enable) or to an address nobody answers (after
+    disable, stop, uninstall). Every one of those screens has to say so."""
+    from omna_plugin import codex, config
+    app = tmp_path_factory.mktemp("apps") / "ChatGPT.app" / "codex-cli"   # not in Omna's folder: uninstall deletes that
+    app.mkdir(parents=True)
+    monkeypatch.setattr("omna_plugin.cli.shutil.which", lambda name: None)
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: None)
+    monkeypatch.setattr("omna_plugin.codex.APP", app)
+    monkeypatch.setattr("sys.platform", "linux")       # no Mac-wide steps in a test
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    monkeypatch.setattr("os.kill", lambda pid, sig: (_ for _ in ()).throw(ProcessLookupError()))
+    reopen = "Quit the ChatGPT app and reopen it."
+
+    def screen(*words):
+        assert main(list(words)) == 0
+        return " ".join(capsys.readouterr().out.split())
+
+    assert reopen in screen("enable", "codex")
+    assert reopen in screen("disable", "codex")
+    # setup without the Mac-wide part shows no "restart your AI apps" line, so it says this one
+    out = screen("init", "--no-system")
+    assert "quit the ChatGPT app and reopen it" in out and codex.status(codex.settings_file())["ours"]
+    config.pid_path().write_text("4242")
+    assert "The ChatGPT app and other coding tools cannot connect until Omna is back on." in screen("stop")
+    out = screen("uninstall")
+    assert "Codex settings put back" in out and reopen in out
+
+
+def test_no_word_about_the_chatgpt_app_on_a_computer_without_it(monkeypatch, home, capsys):
+    from omna_plugin import config
+    monkeypatch.setattr("omna_plugin.cli.shutil.which", lambda name: "/usr/bin/codex" if name == "codex" else None)
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: None)
+    monkeypatch.setattr("sys.platform", "linux")
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    monkeypatch.setattr("os.kill", lambda pid, sig: (_ for _ in ()).throw(ProcessLookupError()))
+    out = []
+    for words in (["enable", "codex"], ["init", "--no-system"], ["stop"], ["uninstall"]):
+        if words == ["stop"]:
+            config.pid_path().write_text("4242")
+        assert main(words) == 0
+        out.append(capsys.readouterr().out)
+    assert "ChatGPT app" not in "".join(out)
+    assert "Other coding tools cannot connect until Omna is back on." in " ".join(out[2].split())
+
+
 def test_enable_aider_and_codex_wire_when_on_path(monkeypatch):
     monkeypatch.setattr("omna_plugin.cli.shutil.which", lambda name: f"/usr/local/bin/{name}")
     calls = []

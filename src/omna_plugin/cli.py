@@ -599,7 +599,7 @@ def cmd_stop(a) -> int:
     s = Screen()
     s.alarm("Omna is OFF.", "Nothing is masked.")
     s.under(("Browsers, desktop apps and Claude Code" if sys.platform == "darwin" else "Claude Code") + " now reach AI unmasked.",
-            "Other coding tools cannot connect until Omna is back on.")
+            ("The ChatGPT app and other" if _codex_in_chatgpt_app() else "Other") + " coding tools cannot connect until Omna is back on.")
     s.say("Turn it back on:  `omna start -d`").show()
     return 0
 
@@ -1794,6 +1794,15 @@ def cmd_forget(a) -> int:
                 "Your records are not touched.")
 
 
+# The ChatGPT app reads Codex's settings only when it starts.
+REOPEN_CHATGPT = "Quit the ChatGPT app and reopen it."
+
+
+def _codex_in_chatgpt_app() -> bool:
+    """Omna's line is in Codex's settings and the ChatGPT app (which is Codex) is on this Mac."""
+    return codex.APP.exists() and codex.status(codex.settings_file())["ours"]
+
+
 def _auto_wire_other_tools(port: int) -> None:
     """Wire aider and Codex CLI too, but only if they're actually installed —
     `omna init` shouldn't scatter config files for tools the person doesn't use.
@@ -1814,7 +1823,7 @@ def _auto_wire_other_tools(port: int) -> None:
             ch = codex.init(codex.settings_file(), port)
             if ch["base_url"]:
                 _one_line("ok", "Codex is connected", f"Its settings: {codex.settings_file()}"
-                          + ("  Quit the ChatGPT app and reopen it." if codex.APP.exists() else ""))
+                          + (f"  {REOPEN_CHATGPT}" if codex.APP.exists() else ""))
             elif ch.get("problem"):
                 _one_line("note", f"WARNING: Codex was NOT connected. {ch['problem']}")
             xst = codex.status(codex.settings_file())
@@ -1918,6 +1927,8 @@ def _init(a) -> int:
              *(["The Mac-wide part was skipped, because you asked for that (--no-system)."] if a.no_system else []))
     if restart:
         s.topic("To use Omna, restart your AI apps and browsers.")
+    elif _codex_in_chatgpt_app():
+        s.topic(f"To use Omna, {REOPEN_CHATGPT[0].lower()}{REOPEN_CHATGPT[1:]}")
     s.gap()
     s.commands([("omna status", "Is Omna on, and what is protected?"), ("omna uninstall", "Remove Omna. Dragging it to the Trash is not enough.")],
                indent=2)
@@ -2060,7 +2071,8 @@ def cmd_uninstall(a) -> int:
     ach = aider.uninstall()
     if ach["openai_base"] or ach["anthropic_base"]:
         done("aider settings put back", "")
-    if codex.uninstall(codex.settings_file())["base_url"]:
+    codex_back = codex.uninstall(codex.settings_file())["base_url"]
+    if codex_back:
         done("Codex settings put back", "")
     if extension_auth.unregister():
         done("Link to Chrome removed", "")
@@ -2129,8 +2141,11 @@ def cmd_uninstall(a) -> int:
     if mac:
         s.topic("What stays", "One key and the last record's fingerprint, in your Keychain. If you install Omna again, your records continue from there.",
                 "Reports you saved yourself.")
-    if restart:
-        s.topic("One thing to do once", "Restart your open Claude Code windows.", "(`claude --resume` keeps the chat)")
+    # An open ChatGPT app still holds Omna's address, where nothing answers any more.
+    once = ((["Restart your open Claude Code windows.", "(`claude --resume` keeps the chat)"] if restart else [])
+            + ([REOPEN_CHATGPT] if codex_back and codex.APP.exists() else []))
+    if once:
+        s.topic("Two things to do once" if restart and len(once) == 3 else "One thing to do once", *once)
     if state == "removed":
         s.say("To come back any time:", f"`{COME_BACK}`")
         s.topic(f"Omna is removed from {place}.")
@@ -2241,15 +2256,16 @@ def _set_tool(a, state: str) -> int:
                  "Open Continue once (it makes that file itself), then:", "    `omna enable continue`")
             return 1
     when = _save_policy(pol, a)
+    reopen = [REOPEN_CHATGPT] if a.tool == "codex" and codex.APP.exists() else []
     if a.tool == NOTED_ONLY:
         _say("note", f"Saved: {a.tool} is {state.upper()}, but Omna does not cover it yet",
              "What you type there goes to the AI as it is, on or off.", when)
     elif problem:
         _say("bad", f"{'Codex' if a.tool == 'codex' else a.tool} is NOT protected", str(problem), when)
     elif state == "on":
-        _say("ok", f"{a.tool} is ON", "Omna hides private details in what it sends.", when)
+        _say("ok", f"{a.tool} is ON", "Omna hides private details in what it sends.", *reopen, when)
     else:
-        _say("off", f"{a.tool} is OFF", "Omna took its own settings out of it.", when, "", f"Turn it back on:  `omna enable {a.tool}`")
+        _say("off", f"{a.tool} is OFF", "Omna took its own settings out of it.", *reopen, when, "", f"Turn it back on:  `omna enable {a.tool}`")
     return 0
 
 
