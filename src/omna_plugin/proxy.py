@@ -34,13 +34,14 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from . import aider, pdf, picture, shared, totals, onemasker, config, crashlog, pause, ext_l3, extension_auth, mappings, ocr, receipts, receipts_page, turns
+from . import aider, filecheck, pdf, picture, shared, totals, onemasker, config, crashlog, pause, ext_l3, extension_auth, mappings, ocr, receipts, receipts_page, turns
 from .engine import MaskingSession, engine_version
 from .office import SecretNotHidden
 from .pipeline import MaskStats, Pipeline
 from .pipeline import _merge as _merge_ws_stats
 from .policy import restore_on, Policy, live_policy
 from . import ruleset as ruleset_file
+from . import smart as smart_models
 from .smart import mode as smart_mode
 from .style import style_for_door, style_for_extension
 from .system_door import EXT_HEADER, _is_json
@@ -52,7 +53,9 @@ from .ws_upstream import UpstreamRefused, UpstreamSocket
 # "sent" (issue 18): one message sent with Omna for Chrome on — no finds; counted
 # as a message only when Chrome's own request did not reach this computer's
 # door at that moment (cli.today_counts), so a send never counts twice.
+EXT_FILE_S = 52.0        # the Omna Chrome extension waits 55 s for a file, then sends it as it is
 PDF_MAX_B64 = 60 * 1024 * 1024        # ~45 MB of PDF (issue 15): larger goes as it is, recorded
+BIG_TEXT_MAX = 8_000_000              # Omna for Chrome sends pieces of about 4 million characters
 PDF_MAX_OUT = 380 * 1000 * 1000        # a blacked-out PDF for Chrome: its longest text is 536 million characters (base64)
 CHROME_RECORD_KINDS = shared.CHROME_RECORD_KINDS   # shared.json (issue 21); "sent_as_is" = issue 16
 _SITE_RE = re.compile(r"[a-z0-9][a-z0-9.-]{0,252}")
@@ -73,7 +76,6 @@ def _engine_detect(text: str, model: bool = False, ruleset: str | None = None) -
     """The engine's detect(), behind a name the tests can replace (no model in tests).
     Only Omna for Chrome's /omna/detect-l3 uses it: the Chrome size rule
     applies (smart.py — both models up to 8 KB, the compact model alone above)."""
-    from . import smart as smart_models
 
     return smart_models.detect(text, model, ruleset, for_chrome=True)
 
@@ -235,13 +237,11 @@ def _open_compressed(body: bytes, enc: str) -> bytes | None:
 
 
 def _smart_models_failed() -> dict[str, str]:
-    from . import smart as smart_models
 
     return smart_models.failed_models()
 
 
 def _smart_models_ready() -> list[str]:
-    from . import smart as smart_models
 
     return [smart_models.SHOWN_AS[m] for m in smart_models.ready_models()]
 
@@ -354,6 +354,7 @@ def create_app(
                 # Can this machine read text in pictures (Apple Vision, macOS)?
                 # Omna for Chrome sends screenshots to /omna/ocr only when true.
                 "ocr": ocr.available(),
+                "big_text": smart_models.CAN_DETECT_FOR_CHROME,         # /omna/text
                 "restore_secrets": session.restore_secrets,
                 # What is NOT masked is decided by one file (finding 15): its
                 # fingerprint, sizes, and any allowlist entry the engine refused.
@@ -476,6 +477,23 @@ def create_app(
         )
         return JSONResponse({"smart": True, "spans": spans})
 
+    async def big_text(request: Request) -> Response:
+        """Fast masking of a big file's text for Omna for Chrome, much faster than inside the
+        browser. The answer is the browser engine's own; stand-ins, the box and the record stay
+        the extension's. Extension only, untrusted body."""
+        if not await _extension_ok(request):
+            return JSONResponse({"error": "extension only"}, status_code=403)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        text, rules = (body.get("text"), body.get("ruleset", "")) if isinstance(body, dict) else (None, "")
+        if not isinstance(text, str) or not isinstance(rules, str) or len(text) > BIG_TEXT_MAX:
+            return JSONResponse({"error": "expected {\"text\": string}"}, status_code=400)
+        if not smart_models.CAN_DETECT_FOR_CHROME:
+            return JSONResponse({"error": "not in this engine"}, status_code=404)
+        return Response(await run_in_threadpool(smart_models.detect_for_chrome, text, rules), media_type="application/json")
+
     async def chrome_record(request: Request) -> Response:
         """One record from Omna for Chrome (#184): it joins this computer's
         chain as product "chrome", door "chrome", so `omna report` covers
@@ -571,12 +589,11 @@ def create_app(
         if not data.startswith(b"%PDF"):
             return 400, {"error": "not a PDF"}
         values: list = []
-        try:
-            done = pdf.redact(data, pipeline._detect, keep, values)
-        except Exception as e:  # noqa: BLE001 — the extension then sends it as it is, and records that
-            return 500, {"error": type(e).__name__}
+        done, error, secret = filecheck.run(lambda: pdf.redact(data, pipeline._detect, keep, values), EXT_FILE_S)
+        if error is not None and not isinstance(error, filecheck.TooBig):    # the extension then sends it as it is, and records that
+            return 500, {"error": type(error).__name__, "secret": secret}     # a secret was read: the extension holds it
         if done is None:
-            return 200, {"available": False, "too_long": pdf.too_long(data)}    # else locked or damaged
+            return 200, {"available": False, **pdf.too_big(data)}    # neither: locked or damaged
         out, spans = done
         # What Omna could NOT read (scanned pages, values in the properties or
         # comments), like the curl command's own PDF uploads: never "checked".
@@ -590,7 +607,7 @@ def create_app(
         if not spans:
             return 200, {"available": True, "changed": False, "finds": [], "not_read": unread}
         if len(out) > PDF_MAX_OUT:              # a picture for each blacked-out page: more than Chrome can take
-            return 200, {"available": False, "too_long": pdf.too_long(data)}
+            return 200, {"available": False, **pdf.too_big(data)}
         st = picture.stats_of(spans)
         return 200, {"available": True, "changed": True, "content_b64": base64.b64encode(out).decode("ascii"),
                      "finds": st["finds"], "counts": st["counts"], "not_read": unread, "found": list(found.values())}
@@ -627,10 +644,9 @@ def create_app(
         data = _b64_bytes(b64)
         if data is None:
             return JSONResponse({"error": "content_b64 is not base64"}, status_code=400)
-        try:
-            result = await run_in_threadpool(ocr.recognize, data)
-        except (ValueError, RuntimeError) as e:
-            return JSONResponse({"error": str(e)}, status_code=400)
+        result, error, _ = await run_in_threadpool(filecheck.run, lambda: ocr.recognize(data), EXT_FILE_S)
+        if error is not None:
+            return JSONResponse({"error": str(error) or type(error).__name__}, status_code=400)
         return JSONResponse({"available": True, **result, "split": ocr.split_emails(result["lines"])})
 
     def _dashboard_ok(request: Request) -> bool:
@@ -1140,6 +1156,7 @@ def create_app(
             Route("/omna/proxy.pac", pac, methods=["GET"]),
             Route("/omna/extension-checkin", extension_checkin, methods=["POST"]),
             Route("/omna/detect-l3", detect_l3, methods=["POST"]),
+            Route("/omna/text", big_text, methods=["POST"]),
             Route("/omna/ocr", read_picture, methods=["POST"]),
             Route("/omna/pdf", black_out_pdf, methods=["POST"]),
             Route("/omna/record", chrome_record, methods=["POST"]),

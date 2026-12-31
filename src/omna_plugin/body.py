@@ -21,7 +21,7 @@ import json
 import os
 import re
 
-from . import office, picture, policy, receipts, sites, turns
+from . import filecheck, office, picture, policy, receipts, sites, turns
 from .policy import live_policy
 from . import ruleset as ruleset_file
 from . import smart as smart_models
@@ -223,7 +223,9 @@ def _office_file(raw: bytes, visit, detect, cache=None, style: str = ""):
         if picture.stats_of([hit for t in texts for hit in detect(t)])["secrets"]:
             raise office.SecretNotHidden from None
         out = None
-    done = (raw, [office.unmaskable_kind(raw) or doc]) if out is None else (out, office.not_read(out, detect))
+    except filecheck.TooBig:
+        out, doc = None, "too-large"
+    done = (raw, [doc if doc == "too-large" else office.unmaskable_kind(raw) or doc]) if out is None else (out, office.not_read(out, detect))
     if cache is not None:
         cache[key] = (done, texts)
         if len(cache) > 32:

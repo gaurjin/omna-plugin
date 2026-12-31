@@ -22,14 +22,19 @@ when: not a Mac, unreadable, encrypted/locked, or over MAX_PAGES.
 
 from __future__ import annotations
 
+import os
 import sys
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, wait
+
+from . import filecheck
 
 try:
     import Quartz  # type: ignore[import-not-found]
-    from AppKit import NSImage  # type: ignore[import-not-found]
-    from Foundation import NSData, NSMakeRange, NSValue  # type: ignore[import-not-found]
-    from Quartz import PDFDocument, PDFPage  # type: ignore[import-not-found]
+    import objc  # type: ignore[import-not-found]
+    from Foundation import NSData, NSMakeRange, NSMutableData  # type: ignore[import-not-found]
+    from Quartz import PDFDocument  # type: ignore[import-not-found]
 
     _HAVE_PDFKIT = True
 except Exception:  # noqa: BLE001 - any import problem means "no PDF masking here"
@@ -39,6 +44,8 @@ SCALE = 2.0      # 144 dpi: readable for the AI, not huge
 PAD = 2.0        # points of margin around each box
 MAX_PAGES = 2000
 SURE_PAGES = 1000   # up to here it also works with something blacked out on every page
+MAX_PAGE_AREA = 20 * 595 * 842     # points: 20 times A4 (A0 is 16); a picture of a far bigger page eats all the memory
+CORES = max(1, min(4, (os.cpu_count() or 2) // 2))     # half of them at most: the rest of the Mac keeps working
 QUALITY = 0.5       # of a painted page's picture: smaller, reads the same
 
 
@@ -88,18 +95,29 @@ def _value_rects(page, text: str, spans: list[dict]) -> list:
     return rects
 
 
-def too_long(data: bytes) -> bool:
-    """Why it was not checked, for Omna for Chrome's note ("PDFs over 1,000 pages are too big")."""
+def _has_big_page(doc) -> bool:
+    for i in range(doc.pageCount()):
+        size = doc.pageAtIndex_(i).boundsForBox_(Quartz.kPDFDisplayBoxMediaBox).size
+        if size.width * size.height > MAX_PAGE_AREA:
+            return True
+    return False
+
+
+def too_big(data: bytes) -> dict:
+    """Why it was not checked, for Omna for Chrome's note: "too_long" ("PDFs over 1,000 pages
+    are too big") and "big_page" ("PDF pages over 20 times A4 are too big")."""
     doc = _open(data) if available() else None
-    return doc is not None and doc.pageCount() > SURE_PAGES
+    if doc is None:
+        return {"too_long": False, "big_page": False}
+    long = doc.pageCount() > SURE_PAGES
+    return {"too_long": long, "big_page": not long and _has_big_page(doc)}
 
 
-def _painted_page(page, rects):
+def _painted_jpeg(page, rects):
+    """The page as a JPEG picture of itself, with a black box over each of ``rects``. None = it can't be drawn."""
     box = page.boundsForBox_(Quartz.kPDFDisplayBoxMediaBox)
     w, h = int(box.size.width * SCALE), int(box.size.height * SCALE)
-    ctx = Quartz.CGBitmapContextCreate(
-        None, w, h, 8, 0, Quartz.CGColorSpaceCreateDeviceRGB(), Quartz.kCGImageAlphaPremultipliedLast,
-    )
+    ctx = Quartz.CGBitmapContextCreate(None, w, h, 8, 0, Quartz.CGColorSpaceCreateDeviceRGB(), Quartz.kCGImageAlphaNoneSkipLast)
     if ctx is None:
         return None
     Quartz.CGContextSetRGBFillColor(ctx, 1, 1, 1, 1)
@@ -112,12 +130,72 @@ def _painted_page(page, rects):
         Quartz.CGContextFillRect(ctx, Quartz.CGRectMake(
             r.origin.x - PAD, r.origin.y - PAD, r.size.width + 2 * PAD, r.size.height + 2 * PAD))
     img = Quartz.CGBitmapContextCreateImage(ctx)
-    if img is None:
+    jpeg = NSMutableData.data()
+    to = Quartz.CGImageDestinationCreateWithData(jpeg, "public.jpeg", 1, None)
+    if img is None or to is None:
         return None
-    return PDFPage.alloc().initWithImage_options_(
-        NSImage.alloc().initWithCGImage_size_(img, (box.size.width, box.size.height)),
-        {Quartz.PDFPageImageInitializationOptionCompressionQuality: QUALITY,
-         Quartz.PDFPageImageInitializationOptionMediaBox: NSValue.valueWithRect_(Quartz.CGRectMake(0, 0, box.size.width, box.size.height))})
+    Quartz.CGImageDestinationAddImage(to, img, {Quartz.kCGImageDestinationLossyCompressionQuality: QUALITY})
+    return jpeg if Quartz.CGImageDestinationFinalize(to) else None
+
+
+def _painted_pages(data: bytes, rects: dict[int, list]) -> bytes | None:
+    """A PDF of the painted pages, one per key of ``rects`` (page number -> boxes), in that order.
+    Drawn on a few cores, each with its own copy of the document open. None = a page can't be drawn."""
+    pages = list(rects)
+    cores = min(CORES, len(pages))
+    jpegs: dict[int, object] = {}
+    stop = threading.Event()
+
+    def draw(first: int) -> None:
+        doc = _open(data)
+        for i in pages[first::cores]:
+            if stop.is_set():
+                return
+            with objc.autorelease_pool():
+                jpegs[i] = _painted_jpeg(doc.pageAtIndex_(i), rects[i])
+
+    with ThreadPoolExecutor(cores) as pool:
+        try:
+            work = [pool.submit(draw, k) for k in range(cores)]
+            while not all(w.done() for w in work):
+                filecheck.step()
+                wait(work, timeout=0.5)
+            for w in work:
+                w.result()
+        finally:
+            stop.set()
+    if any(jpegs[i] is None for i in pages):
+        return None
+    doc = _open(data)
+    return _pdf_of([(jpegs.pop(i), doc.pageAtIndex_(i).boundsForBox_(Quartz.kPDFDisplayBoxMediaBox).size) for i in pages])
+
+
+def _pdf_of(pictures: list) -> bytes:
+    """A PDF with one JPEG picture per page. Written by hand: Apple's writer opens every
+    picture again first, which took longer than painting the pages."""
+    out, at = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"), []
+
+    def add(*parts) -> None:
+        at.append(len(out))
+        for part in (b"%d 0 obj\n" % len(at), *parts, b"\nendobj\n"):
+            out.extend(part)
+
+    add(b"<</Type/Catalog/Pages 2 0 R>>")
+    add(b"<</Type/Pages/Count %d/Kids[%s]>>" % (len(pictures), b" ".join(b"%d 0 R" % (3 + 3 * k) for k in range(len(pictures)))))
+    while pictures:
+        jpeg, size = pictures.pop(0)
+        n = len(at) + 1
+        sheet = b"%.4f 0 0 %.4f" % (size.width, size.height)
+        draw = b"q %s 0 0 cm /P Do Q" % sheet
+        add(b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 %.4f %.4f]/Resources<</XObject<</P %d 0 R>>>>/Contents %d 0 R>>"
+            % (size.width, size.height, n + 2, n + 1))
+        add(b"<</Length %d>>stream\n" % len(draw), draw, b"\nendstream")
+        add(b"<</Type/XObject/Subtype/Image/Width %d/Height %d/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length %d>>stream\n"
+            % (int(size.width * SCALE), int(size.height * SCALE), jpeg.length()), memoryview(jpeg), b"\nendstream")
+    start = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(at) + 1) + b"".join(b"%010d 00000 n \n" % a for a in at)
+    out += b"trailer<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n" % (len(at) + 1, start)
+    return bytes(out)
 
 
 def redact(data: bytes, detect: Callable[[str], list[dict]], keep: frozenset[str] = frozenset(),
@@ -131,10 +209,12 @@ def redact(data: bytes, detect: Callable[[str], list[dict]], keep: frozenset[str
         return None
     try:
         doc = _open(data)
-        if doc is None or doc.pageCount() > MAX_PAGES:
+        if doc is None:
             return None
-        out = PDFDocument.alloc().init()
+        if doc.pageCount() > MAX_PAGES or _has_big_page(doc):
+            raise filecheck.TooBig
         found: list[dict] = []
+        rects: dict[int, list] = {}
         for i in range(doc.pageCount()):
             page = doc.pageAtIndex_(i)
             text = page.string() or ""
@@ -146,20 +226,27 @@ def redact(data: bytes, detect: Callable[[str], list[dict]], keep: frozenset[str
                     values.extend(pairs)
                 spans = [s for s, value in pairs if value not in keep]
             if not spans:
-                out.insertPage_atIndex_(page.copy(), out.pageCount())
                 continue
-            rects = _value_rects(page, text, spans)
-            if len(rects) < len(spans):
+            rects[i] = _value_rects(page, text, spans)
+            if len(rects[i]) < len(spans):
                 return None  # a value we can't locate can't be hidden — don't pretend
-            painted = _painted_page(page, rects)
-            if painted is None:
-                return None
-            out.insertPage_atIndex_(painted, out.pageCount())
             found.extend(spans)
         if not found:
             return data, []
+        pictures = _painted_pages(data, rects)
+        painted = _open(pictures) if pictures else None
+        if painted is None or painted.pageCount() != len(rects):
+            return None
+        if len(rects) == doc.pageCount():
+            return pictures, found
+        out = PDFDocument.alloc().init()
+        nth = {i: k for k, i in enumerate(rects)}
+        for i in range(doc.pageCount()):
+            out.insertPage_atIndex_(painted.pageAtIndex_(nth[i]) if i in nth else doc.pageAtIndex_(i).copy(), i)
         result = out.dataRepresentation()
         return (bytes(result), found) if result is not None else None
+    except (filecheck.TooBig, filecheck.TooSlow):
+        raise
     except Exception:  # noqa: BLE001 - any PDFKit failure: honest "not masked"
         return None
 
@@ -248,11 +335,7 @@ def not_read(original: bytes, sent: bytes, detect: Callable[[str], list[dict]]) 
 
 def render_page_png(data: bytes, index: int) -> bytes:
     """One page as a PNG (tests use it to look at what the AI would see)."""
-    from Foundation import NSMutableData  # type: ignore[import-not-found]
-
-    doc = _open(data)
-    page = doc.pageAtIndex_(index)
-    painted = _painted_page(page, [])
+    painted = _open(_painted_pages(data, {index: []})).pageAtIndex_(0)
     img = painted.thumbnailOfSize_forBox_((1240, 1754), Quartz.kPDFDisplayBoxMediaBox)
     cg = img.CGImageForProposedRect_context_hints_(None, None, None)[0]
     buf = NSMutableData.data()
@@ -260,3 +343,6 @@ def render_page_png(data: bytes, index: int) -> bytes:
     Quartz.CGImageDestinationAddImage(dest, cg, None)
     Quartz.CGImageDestinationFinalize(dest)
     return bytes(buf)
+
+
+filecheck.load_names(sys.modules[__name__])

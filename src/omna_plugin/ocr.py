@@ -19,6 +19,8 @@ from __future__ import annotations
 import re
 import sys
 
+from . import filecheck
+
 try:  # pyobjc: installed on macOS only (pyproject marker)
     import Quartz  # type: ignore[import-not-found]
     import Vision  # type: ignore[import-not-found]
@@ -224,6 +226,8 @@ def recognize(data: bytes) -> dict:
     if opened is None:
         raise ValueError("not a picture this Mac can open")
     img, width, height, orientation = opened
+    if width * height > filecheck.MAX_PIXELS:       # a tiny file can open into gigabytes
+        raise filecheck.TooBig
     # Slices are cut from the stored pixels, so only an untagged picture is
     # sliced (screenshots carry no "rotate me" tag; phone photos are not tall).
     if orientation == 1 and height > TALL * width + OVERLAP:
@@ -232,3 +236,6 @@ def recognize(data: bytes) -> dict:
         NSData.dataWithBytes_length_(data, len(data)), None,
     )
     return {"width": width, "height": height, "lines": _read(handler, width, height)}
+
+
+filecheck.load_names(sys.modules[__name__])
