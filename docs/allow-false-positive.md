@@ -77,7 +77,7 @@ Other email addresses are still masked. Only this one is spared.
 
 ## Undo it
 
-On a Mac, the easy way: click the Omna icon in the menu bar, open Settings, then Never hide, and press Remove next to the value. There is no command for it. By hand: open `~/.omna/ruleset.json`, delete the `"support@ourshop\\.example"` line from `allowlist` (and the comma before it), save. The value is masked again from the next message.
+On a Mac, the easy way: click the Omna icon in the menu bar, open Settings, then Never hide, and press Remove next to the value. On any platform (macOS or Linux), you can also open `omna mappings` and click **Hide again** next to the word under **Never hide**. There is no CLI command for it. By hand: open `~/.omna/ruleset.json`, delete the `"support@ourshop\\.example"` line from `allowlist` (and the comma before it), save. The value is masked again from the next message.
 
 ## Exact value or pattern
 
