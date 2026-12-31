@@ -42,6 +42,15 @@ def settings_file() -> Path:
     return Path.home() / ".codex" / "config.toml"
 
 
+# The ChatGPT desktop app carries its own Codex and puts no `codex` command on the Mac.
+APP = Path("/Applications/ChatGPT.app/Contents/Resources/codex-cli")
+
+
+def detected() -> bool:
+    """Codex is here without a command: inside the ChatGPT app, or it has a settings folder."""
+    return APP.exists() or settings_file().parent.is_dir()
+
+
 def _our_line(port: int) -> str:
     return f'openai_base_url = "{config.base_url(port)}/v1"  {MARK}'
 

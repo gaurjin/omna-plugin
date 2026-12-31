@@ -928,7 +928,7 @@ def _status_details(a) -> int:
     if shutil.which("aider"):
         why = aider.problem(a.port)
         tools.append(("aider", not why, "" if why in (None, "Not set up.") else why.rstrip("."), "omna enable aider"))
-    if shutil.which("codex"):
+    if shutil.which("codex") or codex.detected():
         # Read the way Codex reads it (finding 8): our address at the top
         # level AND Codex on the built-in openai provider.
         xst = codex.status(codex.settings_file())
@@ -1429,7 +1429,7 @@ def cmd_status(a) -> int:
     if shutil.which("aider"):
         why = aider.problem(a.port)
         good.append("aider") if not why else (wrong.append(("aider", why)), fixes.append("`omna enable aider`"))
-    if shutil.which("codex"):
+    if shutil.which("codex") or codex.detected():
         xst = codex.status(codex.settings_file())
         xw = xst["routed"] and xst["base_url"] == f"{config.base_url(a.port)}/v1"
         good.append("Codex") if xw else (wrong.append(("Codex", "Not set up.")), fixes.append("`omna enable codex`"))
@@ -1809,11 +1809,12 @@ def _auto_wire_other_tools(port: int) -> None:
                 _one_line("note", f"WARNING: aider is NOT protected. {why}")
         except OSError as e:
             _one_line("note", f"WARNING: aider could not be connected ({e}). Everything else continues.")
-    if shutil.which("codex"):
+    if shutil.which("codex") or codex.detected():
         try:
             ch = codex.init(codex.settings_file(), port)
             if ch["base_url"]:
-                _one_line("ok", "Codex is connected", f"Its settings: {codex.settings_file()}")
+                _one_line("ok", "Codex is connected", f"Its settings: {codex.settings_file()}"
+                          + ("  Quit the ChatGPT app and reopen it." if codex.APP.exists() else ""))
             elif ch.get("problem"):
                 _one_line("note", f"WARNING: Codex was NOT connected. {ch['problem']}")
             xst = codex.status(codex.settings_file())
@@ -2219,7 +2220,7 @@ def _set_tool(a, state: str) -> int:
     elif a.tool in ("aider", "codex"):
         if state == "off":
             aider.uninstall() if a.tool == "aider" else codex.uninstall(codex.settings_file())
-        elif not shutil.which(a.tool):
+        elif not (shutil.which(a.tool) or a.tool == "codex" and codex.detected()):
             _say("bad", f"{a.tool} was not found on {config.this_computer()}", "Install it first, then:", f"    `omna enable {a.tool}`")
             return 1
         elif a.tool == "aider":
