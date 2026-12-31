@@ -1871,14 +1871,12 @@ def _init(a) -> int:
     with _quiet_unless(details):
         _auto_wire_other_tools(a.port)
         _pair_chrome()
-    todo: list[str] = []
+    restart = False
     s = Screen(wrap=sys.stdout.isatty())
     if on_mac:
         from .mac import setup as mac_setup
 
         _system_door_on()
-        cert = config.ca_dir() / "mitmproxy-ca-cert.pem"
-        cert_before = cert.read_bytes() if cert.exists() else None
         if not details:
             _one_line("topic", "Omna needs your Mac password once, so it can check the messages going to AI.",
                       "See exactly what it runs:  `omna init --details`")
@@ -1904,11 +1902,9 @@ def _init(a) -> int:
         from .mac import browsers
 
         browsers.bring_back()       # item 77; a service that starts after this does it once more
-        todo += [f"Quit {app} and reopen it." for app in ("Chrome", *browsers.around())]
-        if cert.exists() and cert.read_bytes() != cert_before and _open_claude_code():
-            # Owner 2026-12-12: a Claude Code window open since before this
-            # certificate trusts only the old one, and refuses Omna until restarted.
-            todo.append("Restart your open Claude Code windows. (`claude --resume` keeps the chat)")
+        # An app or browser open since before this setup keeps its old connection (and
+        # an open Claude Code window trusts only the old certificate) until it restarts.
+        restart = True
         vs = res.get("vscode")
         if vs is not None:
             skip = vs.get("skipped")
@@ -1920,8 +1916,8 @@ def _init(a) -> int:
         # No system-wide setup (Linux, or --no-system): only the wired coding tools are covered (B26).
         s.ok("Omna is active for Claude Code and the other coding tools it found.",
              *(["The Mac-wide part was skipped, because you asked for that (--no-system)."] if a.no_system else []))
-    if todo:
-        s.topic(f"{'One thing' if len(todo) == 1 else 'A few things' if len(todo) > 2 else 'Two things'} to do once", *(f"{i}. {t}" for i, t in enumerate(todo, 1)))
+    if restart:
+        s.topic("To use Omna, restart your AI apps and browsers.")
     s.gap()
     s.commands([("omna status", "Is Omna on, and what is protected?"), ("omna uninstall", "Remove Omna. Dragging it to the Trash is not enough.")],
                indent=2)
@@ -2656,7 +2652,7 @@ def cmd_welcome(a) -> int:
     from . import smart as smart_models
     from . import welcome
 
-    welcome.show(MAIN_COMMANDS, mac=sys.platform == "darwin", chrome=a.chrome, claude_code=a.claude_code,
+    welcome.show(MAIN_COMMANDS, mac=sys.platform == "darwin", restart=a.restart,
                  new_window=a.new_window, smart=Policy.load().smart == "on",
                  privacy_filter=smart_models.PRIVACY_FILTER in smart_models.models_here())
     return 0
@@ -2856,8 +2852,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_port(s); s.set_defaults(fn=cmd_tls)
     s = sub.add_parser("version", help="Which version you have"); s.set_defaults(fn=cmd_version)
     s = sub.add_parser("welcome", help="The welcome screen from the install")
-    s.add_argument("--chrome", action="store_true", help="also say: quit Chrome and open it again")
-    s.add_argument("--claude-code", action="store_true", help="also say: restart your open Claude Code windows")
+    s.add_argument("--restart", action="store_true", help="also say: restart your AI apps and browsers")
     s.add_argument("--new-window", action="store_true", help="also say: open a new Terminal window first")
     s.set_defaults(fn=cmd_welcome)
     return p

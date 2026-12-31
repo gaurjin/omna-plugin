@@ -91,9 +91,9 @@ main() {
     if omna init >"$INIT_OUT" 2>&1; then INIT_RC=0; else INIT_RC=1; fi
     cat "$INIT_OUT" >>"$LOG"
     # Row 37: what `omna init` asks the person to do and its warnings stay on
-    # the screen. "Reopen Chrome" and "restart Claude Code" are said by the
-    # welcome screen below, under "to do once", only when init asked for them.
-    SAY=$(grep -E 'WARNING|NOT |Restart your|reopen|Terminal' "$INIT_OUT" || true)
+    # the screen. "Restart your AI apps and browsers" is said by the welcome
+    # screen below, only when init asked for it.
+    SAY=$(grep -E 'WARNING|NOT |To use Omna|Terminal' "$INIT_OUT" || true)
     rm -f "$INIT_OUT"
     if [ "$INIT_RC" != 0 ]; then
       [ -n "$SAY" ] || fail "setup did not finish"
@@ -101,9 +101,8 @@ main() {
       echo "If that does not help, write to us at omna.dev/feedback." >&2
       exit 1
     fi
-    case "$SAY" in *reopen*) WELCOME="$WELCOME --chrome" ;; esac
-    case "$SAY" in *"Restart your"*) WELCOME="$WELCOME --claude-code" ;; esac
-    SAY=$(printf '%s\n' "$SAY" | grep -vE 'Restart your|reopen' || true)
+    case "$SAY" in *"To use Omna"*) WELCOME="$WELCOME --restart" ;; esac
+    SAY=$(printf '%s\n' "$SAY" | grep -vE 'To use Omna' || true)
     [ -z "$SAY" ] || echo "$SAY"
     omna ensure >>"$LOG" 2>&1 || true
   fi

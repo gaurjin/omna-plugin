@@ -11,7 +11,7 @@ from pathlib import Path
 from omna_plugin import cli, welcome
 
 APPROVED = (Path(__file__).parent / "fixtures" / "welcome_screen_approved.txt").read_text(encoding="utf-8")
-TODO = APPROVED[APPROVED.index("  Two things to do once"):APPROVED.index("  Next step")]
+RESTART = APPROVED[APPROVED.index("  To use Omna"):APPROVED.index("  Next step")]
 
 
 class Screen(io.StringIO):
@@ -26,7 +26,7 @@ def _show(out=None, **kw) -> str:
 
 
 def test_saved_to_a_file_it_is_the_approved_screen_line_for_line_with_no_colour_codes():
-    text = _show(chrome=True, claude_code=True)
+    text = _show(restart=True)
     assert text == APPROVED
     assert "\033" not in text and "\r" not in text
 
@@ -35,7 +35,7 @@ def test_on_a_screen_the_words_are_the_same_with_colours_and_moving_numbers(monk
     monkeypatch.delenv("PLAIN", raising=False)
     waits = []
     monkeypatch.setattr(welcome.time, "sleep", waits.append)
-    raw = _show(Screen(), chrome=True, claude_code=True)
+    raw = _show(Screen(), restart=True)
     assert "\033[1m" in raw and "\033[32m" in raw and "\033[36m" in raw and "\033[4m" in raw
     assert "\r      Hides \033[1m680\033[0m kinds of secrets" in raw       # the number runs up...
     seen = "\n".join(line.rsplit("\r", 1)[-1] for line in re.sub(r"\033\[\d+m", "", raw).split("\n"))
@@ -45,14 +45,12 @@ def test_on_a_screen_the_words_are_the_same_with_colours_and_moving_numbers(monk
 
 def test_plain_when_asked_even_on_a_screen(monkeypatch):
     monkeypatch.setenv("PLAIN", "1")
-    assert _show(Screen(), chrome=True, claude_code=True) == APPROVED
+    assert _show(Screen(), restart=True) == APPROVED
 
 
-def test_things_to_do_once_show_only_when_they_apply():
-    assert _show() == APPROVED.replace(TODO, "")
-    one = _show(chrome=True)
-    assert "  One thing to do once\n      1. Quit Chrome and open it again.\n\n" in one
-    assert "Claude Code windows" not in one and "Two things" not in one
+def test_the_restart_line_shows_only_when_asked():
+    assert RESTART == "  To use Omna, restart your AI apps and browsers.\n\n"
+    assert _show() == APPROVED.replace(RESTART, "")
 
 
 def test_the_commands_are_the_same_list_omna_help_prints(capsys):
@@ -75,7 +73,7 @@ def test_off_a_mac_it_says_only_what_is_true_there():
 
 
 def test_no_line_is_wider_than_80_characters():
-    for text in (_show(chrome=True, claude_code=True, new_window=True), _show(mac=False), _show(smart=True)):
+    for text in (_show(restart=True, new_window=True), _show(mac=False), _show(smart=True)):
         assert max(len(ln) for ln in text.splitlines()) <= 80
 
 

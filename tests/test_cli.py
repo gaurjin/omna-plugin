@@ -1811,36 +1811,27 @@ def test_status_waits_for_a_busy_copy_before_saying_not_running(monkeypatch):
     assert cli._health(7788) is None
 
 
-def test_init_with_a_new_certificate_says_to_restart_open_claude_code(monkeypatch, capsys, tmp_path):
-    """Owner 2026-12-12: `omna uninstall` then `omna init` made a NEW
-    certificate; the Claude Code windows already open trusted only the old one
-    and refused Omna (64 refusals) until restarted. init now says so."""
+def test_init_says_to_restart_ai_apps_and_browsers(monkeypatch, capsys, tmp_path):
+    """An app or browser open since before the setup keeps its old connection:
+    the ChatGPT app sends past Omna, an open Claude Code window refuses the new
+    certificate. One line says what to do, the same for every app."""
     monkeypatch.setattr("sys.platform", "darwin")
     monkeypatch.setenv("OMNA_HOME", str(tmp_path / ".omna"))
-    monkeypatch.setattr("omna_plugin.claude_code.init", lambda path, port=None, **k: {"backup": None})
-
-    def apply(api_port=None):
-        cert = tmp_path / ".omna" / "ca" / "mitmproxy-ca-cert.pem"
-        cert.parent.mkdir(parents=True, exist_ok=True)
-        cert.write_text("new")
-        return {"sudo_rc": 0}
-    monkeypatch.setattr("omna_plugin.mac.setup.apply", apply)
-    monkeypatch.setattr("omna_plugin.cli._open_claude_code", lambda: 2)
-    assert main(["init"]) == 0
-    assert "Restart your open Claude Code windows" in capsys.readouterr()[0]
-
-
-def test_init_keeping_the_same_certificate_says_nothing_extra(monkeypatch, capsys, tmp_path):
-    monkeypatch.setattr("sys.platform", "darwin")
-    monkeypatch.setenv("OMNA_HOME", str(tmp_path / ".omna"))
-    cert = tmp_path / ".omna" / "ca" / "mitmproxy-ca-cert.pem"
-    cert.parent.mkdir(parents=True)
-    cert.write_text("same")
     monkeypatch.setattr("omna_plugin.claude_code.init", lambda path, port=None, **k: {"backup": None})
     monkeypatch.setattr("omna_plugin.mac.setup.apply", lambda api_port=None: {"sudo_rc": 0})
-    monkeypatch.setattr("omna_plugin.cli._open_claude_code", lambda: 2, raising=False)
     assert main(["init"]) == 0
-    assert "Restart your open Claude Code" not in capsys.readouterr()[0]
+    out = capsys.readouterr()[0]
+    assert out.count("To use Omna, restart your AI apps and browsers.") == 1 and "to do once" not in out
+
+
+def test_init_whose_password_step_failed_does_not_ask_for_a_restart(monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr("sys.platform", "darwin")
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path / ".omna"))
+    monkeypatch.setattr("omna_plugin.claude_code.init", lambda path, port=None, **k: {"backup": None})
+    monkeypatch.setattr("omna_plugin.mac.setup.apply", lambda api_port=None: {"sudo_rc": 1})
+    monkeypatch.setattr("omna_plugin.cli._mac_apps_route", lambda: None)
+    assert main(["init"]) == 1
+    assert "restart your AI apps" not in capsys.readouterr()[0]
 
 
 # ---- reviewer F07/F08 (2026-12-12): never point at a command that does not exist ----
