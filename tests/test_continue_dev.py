@@ -1,3 +1,5 @@
+import pytest
+
 from omna_plugin import continue_dev
 
 
@@ -142,3 +144,44 @@ def test_malformed_yaml_is_skipped_not_corrupted(monkeypatch, tmp_path):
     assert ch["models_wired"] == []
     assert ch.get("skipped")
     assert p.read_text() == bad
+
+
+def _set_up_then_changed_to(monkeypatch, tmp_path, address):
+    p = tmp_path / "config.yaml"
+    p.write_text("models:\n  - name: Claude\n    provider: anthropic\n    model: claude-sonnet-5\n")
+    monkeypatch.setattr(continue_dev, "config_file", lambda: p)
+    continue_dev.init(port=7799)
+    assert continue_dev.status()["wired"]
+    p.write_text(p.read_text().replace("apiBase: http://127.0.0.1:7799", f"apiBase: {address}"))
+    return p
+
+
+# The second one: a gateway of their own on the same computer.
+@pytest.mark.parametrize("address", ["https://gateway.example.test", "http://127.0.0.1:4000"])
+def test_an_address_the_person_wrote_after_setup_is_theirs(monkeypatch, tmp_path, address):
+    p = _set_up_then_changed_to(monkeypatch, tmp_path, address)
+    assert not continue_dev.status()["wired"]      # its messages do not go through Omna
+
+    assert continue_dev.init(port=7799)["models_wired"] == []
+    assert f"apiBase: {address}\n" in p.read_text() and continue_dev.MARK_KEY not in p.read_text()
+
+
+def test_uninstall_keeps_an_address_the_person_wrote_after_setup(monkeypatch, tmp_path):
+    p = _set_up_then_changed_to(monkeypatch, tmp_path, "https://gateway.example.test")
+
+    assert continue_dev.uninstall()["models_unwired"] == []
+    assert "apiBase: https://gateway.example.test\n" in p.read_text() and continue_dev.MARK_KEY not in p.read_text()
+
+
+def test_set_up_by_an_older_omna_moves_to_the_new_port_and_comes_off(monkeypatch, tmp_path):
+    p = tmp_path / "config.yaml"
+    p.write_text("models:\n  - name: GPT\n    provider: openai\n    apiBase: http://127.0.0.1:7788/v1\n    _omnaManaged: true\n")
+    monkeypatch.setattr(continue_dev, "config_file", lambda: p)
+    assert continue_dev.status()["wired"]
+
+    assert continue_dev.init(port=7799)["models_wired"] == ["GPT"]
+    assert continue_dev.init(port=7800)["models_wired"] == ["GPT"]
+    assert "apiBase: http://127.0.0.1:7800/v1\n" in p.read_text()
+
+    assert continue_dev.uninstall()["models_unwired"] == ["GPT"]
+    assert "apiBase" not in p.read_text() and continue_dev.MARK_KEY not in p.read_text()

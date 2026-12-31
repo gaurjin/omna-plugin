@@ -24,6 +24,7 @@ integrations touch.
 
 from __future__ import annotations
 
+import re
 import shutil
 from pathlib import Path
 
@@ -56,8 +57,17 @@ def _api_base(provider: str, port: int) -> str:
     return config.base_url(port) + ("/v1" if provider == "openai" else "")
 
 
+def _ours(m) -> bool:
+    """Whether this model still points where Omna put it. The marker holds that address; an address
+    the person wrote later is theirs. Up to 1.24 the marker was only `true`."""
+    mark, base = m.get(MARK_KEY), m.get("apiBase")
+    if mark is True:
+        return bool(re.fullmatch(r"http://127\.0\.0\.1:\d+(/v1)?", str(base)))
+    return bool(mark) and base == mark
+
+
 def status() -> dict:
-    """Whether any model currently carries our marker — not a single on/off
+    """Whether any model currently goes through Omna — not a single on/off
     the way a top-level key would be, since this is a per-model setting."""
     path = config_file()
     if not path.exists():
@@ -67,7 +77,7 @@ def status() -> dict:
     except Exception:
         return {"file": str(path), "wired": False}
     models = (data or {}).get("models") if isinstance(data, dict) else None
-    wired = any(isinstance(m, dict) and m.get(MARK_KEY) for m in (models or []))
+    wired = any(isinstance(m, dict) and _ours(m) for m in (models or []))
     return {"file": str(path), "wired": wired}
 
 
@@ -95,13 +105,14 @@ def init(port: int = config.DEFAULT_PORT) -> dict:
         provider = m.get("provider")
         if provider not in _TOUCHED_PROVIDERS:
             continue
-        if "apiBase" in m and not m.get(MARK_KEY):
+        if "apiBase" in m and not _ours(m):
+            touched |= m.pop(MARK_KEY, None) is not None
             continue  # someone set this deliberately; don't fight it silently
         new_base = _api_base(provider, port)
-        if m.get("apiBase") == new_base and m.get(MARK_KEY):
+        if m.get("apiBase") == new_base == m.get(MARK_KEY):
             continue  # idempotent
         m["apiBase"] = new_base
-        m[MARK_KEY] = True
+        m[MARK_KEY] = new_base
         changes["models_wired"].append(m.get("name", provider))
         touched = True
     if not touched:
@@ -136,9 +147,10 @@ def uninstall() -> dict:
     touched = False
     for m in models:
         if isinstance(m, dict) and m.get(MARK_KEY):
-            m.pop("apiBase", None)
-            m.pop(MARK_KEY, None)
-            changes["models_unwired"].append(m.get("name", m.get("provider")))
+            if _ours(m):
+                m.pop("apiBase")
+                changes["models_unwired"].append(m.get("name", m.get("provider")))
+            m.pop(MARK_KEY)
             touched = True
     if touched:
         yaml.dump(data, path)
