@@ -317,6 +317,7 @@ def test_rebuilding_a_pdf_as_text_works_off_the_main_thread():
     assert len(pdf.page_texts(result["pdf"])) == 2
 
 
+@pytest.mark.skipif(not __import__("omna_plugin.pdf").pdf.available(), reason="needs macOS PDFKit")
 async def test_a_pdf_with_a_secret_that_could_not_be_finished_is_not_let_go(home, monkeypatch):
     import base64
 
