@@ -83,6 +83,9 @@ def init(path: Path, port: int = config.DEFAULT_PORT) -> dict:
     """Put our ``openai_base_url`` line at the top level. Returns what changed;
     ``problem`` says why nothing was written when the file can't be wired."""
     changes = {"base_url": False, "backup": None, "problem": None}
+    backup = path.with_name(path.name + ".omna-backup")
+    if backup.exists() and path.exists():
+        shutil.copymode(path, backup)  # Omna up to 1.24 left its copy readable by every account
     text = path.read_text() if path.exists() else ""
     if _parse(text) is None:
         changes["problem"] = f"{path} is not valid TOML (Codex cannot read it either); left as it is"
@@ -98,11 +101,9 @@ def init(path: Path, port: int = config.DEFAULT_PORT) -> dict:
     if doc is None or doc.get("openai_base_url") != f"{config.base_url(port)}/v1":
         changes["problem"] = f"could not place openai_base_url at the top level of {path}; left as it is"
         return changes
-    if path.exists():
-        backup = path.with_name(path.name + ".omna-backup")
-        if not backup.exists():
-            shutil.copyfile(path, backup)
-            changes["backup"] = str(backup)
+    if path.exists() and not backup.exists():
+        shutil.copy(path, backup)  # with the file's own rights: it can hold keys
+        changes["backup"] = str(backup)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(new_text)
     changes["base_url"] = True

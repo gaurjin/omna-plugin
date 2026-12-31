@@ -1800,7 +1800,10 @@ REOPEN_CHATGPT = "Quit the ChatGPT app and reopen it."
 
 def _codex_in_chatgpt_app() -> bool:
     """Omna's line is in Codex's settings and the ChatGPT app (which is Codex) is on this Mac."""
-    return codex.APP.exists() and codex.status(codex.settings_file())["ours"]
+    try:
+        return codex.APP.exists() and codex.status(codex.settings_file())["ours"]
+    except (OSError, ValueError):  # a settings file Omna cannot read never stops a screen
+        return False
 
 
 def _auto_wire_other_tools(port: int) -> None:
@@ -1829,7 +1832,7 @@ def _auto_wire_other_tools(port: int) -> None:
             xst = codex.status(codex.settings_file())
             if xst["base_url"] == f"{config.base_url(port)}/v1" and not xst["routed"]:
                 _one_line("note", f"WARNING: Codex is NOT protected. {xst['problem']}")
-        except OSError as e:
+        except (OSError, ValueError) as e:  # ValueError: the file is not UTF-8 text
             _one_line("note", f"WARNING: Codex could not be connected ({e}). Everything else continues.")
     if continue_dev.detected():
         try:

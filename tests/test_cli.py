@@ -197,6 +197,27 @@ def test_every_screen_that_changes_codex_says_to_reopen_the_chatgpt_app(monkeypa
     assert "Codex settings put back" in out and reopen in out
 
 
+def test_codex_settings_omna_cannot_read_never_stop_a_screen(monkeypatch, tmp_path_factory, home, capsys):
+    """Codex's settings file is not text Omna can read: `omna stop` still says that
+    Omna is OFF, and the setup still finishes."""
+    from omna_plugin import codex, config
+    app = tmp_path_factory.mktemp("apps") / "ChatGPT.app" / "codex-cli"
+    app.mkdir(parents=True)
+    monkeypatch.setattr("omna_plugin.cli.shutil.which", lambda name: None)
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: None)
+    monkeypatch.setattr("omna_plugin.codex.APP", app)
+    monkeypatch.setattr("sys.platform", "linux")
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    monkeypatch.setattr("os.kill", lambda pid, sig: (_ for _ in ()).throw(ProcessLookupError()))
+    codex.settings_file().parent.mkdir(parents=True, exist_ok=True)
+    codex.settings_file().write_bytes(b'model = "\xff\xfe"\n')
+    assert main(["init", "--no-system"]) == 0
+    assert "Codex could not be connected" in capsys.readouterr().out
+    config.pid_path().write_text("4242")
+    assert main(["stop"]) == 0
+    assert "Omna is OFF. Nothing is masked." in " ".join(capsys.readouterr().out.split())
+
+
 def test_no_word_about_the_chatgpt_app_on_a_computer_without_it(monkeypatch, home, capsys):
     from omna_plugin import config
     monkeypatch.setattr("omna_plugin.cli.shutil.which", lambda name: "/usr/bin/codex" if name == "codex" else None)
