@@ -208,3 +208,42 @@ def test_a_network_failure_is_not_treated_as_an_attack(home, monkeypatch):
     pol = Policy(); pol.tls_pins = {"h.test": ["EXPECTED"]}
     upstream_tls.ensure_pinned("h.test", pol)     # must not raise
     assert "h.test" not in upstream_tls._CACHE
+
+
+def test_tls_verification_error_fails_closed_for_pinned_host(home, monkeypatch):
+    """ssl.SSLError is a subclass of OSError; a certificate/TLS failure must
+    fail closed with PinnedVerificationError rather than being swallowed."""
+    monkeypatch.setattr(
+        upstream_tls,
+        "fetch_pins",
+        lambda h, **k: (_ for _ in ()).throw(ssl.SSLCertVerificationError("self-signed certificate")),
+    )
+    upstream_tls.forget_cached_verdicts()
+    pol = Policy(); pol.tls_pins = {"h.test": ["EXPECTED"]}
+    with pytest.raises(upstream_tls.PinnedVerificationError) as e:
+        upstream_tls.ensure_pinned("h.test", pol, now=0.0)
+    assert "was NOT sent" in str(e.value)
+
+
+def test_updating_configured_pins_invalidates_cached_verdict(home, monkeypatch):
+    """Changing tls_pins in policy (e.g. `omna tls pin <host> --save`) must take
+    effect immediately instead of reusing a stale cached allow/deny verdict."""
+    live_chain = ["PIN_B"]
+    calls = []
+    monkeypatch.setattr(upstream_tls, "fetch_pins", lambda h, **k: calls.append(h) or list(live_chain))
+    upstream_tls.forget_cached_verdicts()
+
+    # Cached failure for PIN_A clears immediately once the user updates the pin to PIN_B.
+    pol_old = Policy(); pol_old.tls_pins = {"h.test": ["PIN_A"]}
+    with pytest.raises(upstream_tls.PinnedVerificationError):
+        upstream_tls.ensure_pinned("h.test", pol_old, now=0.0)
+
+    pol_new = Policy(); pol_new.tls_pins = {"h.test": ["PIN_B"]}
+    upstream_tls.ensure_pinned("h.test", pol_new, now=1.0)
+    assert len(calls) == 2
+
+    # Cached pass for PIN_B also re-verifies immediately if policy rotates to PIN_C.
+    pol_rotated = Policy(); pol_rotated.tls_pins = {"h.test": ["PIN_C"]}
+    with pytest.raises(upstream_tls.PinnedVerificationError):
+        upstream_tls.ensure_pinned("h.test", pol_rotated, now=2.0)
+    assert len(calls) == 3
