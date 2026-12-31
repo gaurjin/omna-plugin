@@ -96,7 +96,7 @@ In a survey of 433 IT and security professionals, only 29% said they could routi
 ## 3. Your first test, in ten minutes
 
 1. Ask ChatGPT or Claude: *"Create a fake deploy script and a fake customer record for a test. Fill them with made-up secrets of different kinds: an API key, a database login, a password, a card number, and a customer's name, phone number and email. Make every value look real. Nothing in it should be real."*
-2. Copy the answer. With the Chrome extension, paste it into a new chat and press send. With the plugin, paste it into a [supported tool](https://omna.dev/guide/supported-tools) in a new terminal.
+2. Copy the answer. With the Chrome extension, paste it into a new chat and press send. With the plugin, paste it into a [supported tool](https://omna.dev/docs/supported-tools) in a new terminal.
 3. Watch what Omna hides. With the plugin, run `omna report` to see the proof report.
 
 **Keep real data out of every test.** A miss you can show with a made-up value can go in your Guardian log. If real private information slips through, or you suspect a security problem, stop and follow [our private reporting instructions](https://github.com/gaurjin/omna-plugin/blob/main/SECURITY.md). Tell only us, and give us 30 days to fix it before you tell anyone else.
