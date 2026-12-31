@@ -165,6 +165,18 @@ def test_enable_aider_and_codex_wire_when_on_path(monkeypatch):
     assert Policy.load().tools["codex"] == "on"
 
 
+def test_enable_continue_says_when_it_is_not_protected(monkeypatch, capsys, tmp_path):
+    from omna_plugin import continue_dev
+
+    conf = tmp_path / "config.yaml"
+    conf.write_text("models:\n  - name: Claude\n    provider: anthropic\n    apiBase: https://gateway.example.test\n")
+    monkeypatch.setattr(continue_dev, "config_file", lambda: conf)
+    monkeypatch.setattr("omna_plugin.cli.continue_dev.detected", lambda: True)
+    assert main(["enable", "continue"]) == 0
+    out = capsys.readouterr().out
+    assert "continue is NOT protected" in out and "is ON" not in out
+
+
 def test_enable_aider_says_when_it_is_not_protected(monkeypatch, capsys):
     monkeypatch.setattr("omna_plugin.cli.shutil.which", lambda name: f"/usr/local/bin/{name}")
     monkeypatch.setattr("omna_plugin.aider.init", lambda port: {"problem": "Omna cannot read your own address."})
@@ -199,7 +211,8 @@ def test_enable_continue_refuses_when_not_detected(monkeypatch, capsys):
 def test_enable_continue_wires_when_detected(monkeypatch):
     monkeypatch.setattr("omna_plugin.cli.continue_dev.detected", lambda: True)
     calls = []
-    monkeypatch.setattr("omna_plugin.continue_dev.init", lambda port: calls.append(("continue", port)))
+    monkeypatch.setattr("omna_plugin.continue_dev.init", lambda port: calls.append(("continue", port)) or {})
+    monkeypatch.setattr("omna_plugin.continue_dev.status", lambda: {"wired": True})
 
     assert main(["enable", "continue"]) == 0
 

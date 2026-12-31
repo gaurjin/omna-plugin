@@ -2234,7 +2234,10 @@ def _set_tool(a, state: str) -> int:
         if state == "off":
             continue_dev.uninstall()
         elif continue_dev.detected():
-            continue_dev.init(a.port)
+            ch = continue_dev.init(a.port)
+            if not continue_dev.status()["wired"]:
+                problem = ch.get("skipped") or (f"No model in {_tilde(Path(continue_dev.config_file()))} goes through Omna. "
+                                                "Omna covers anthropic and openai models without an address (apiBase) of their own.")
         else:
             _say("bad", "Continue was not set up on this computer yet",
                  f"Its settings file is missing: {_tilde(Path(continue_dev.config_file()))}",
