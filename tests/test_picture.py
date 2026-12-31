@@ -94,6 +94,32 @@ def test_webp_picture_is_blacked_out_and_stays_webp(tmp_path, monkeypatch, call)
     assert "Customer support ticket" in after, "lines without values must stay"
 
 
+@pytest.mark.skipif(not ocr.available(), reason="needs macOS + Apple Vision")
+def test_lossless_webp_screenshot_fits_the_announced_size(tmp_path, monkeypatch):
+    """A text screenshot saved as lossless WebP is smaller than any lossy copy of it."""
+    import io
+
+    from PIL import Image, ImageDraw, ImageFont
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    img = Image.new("RGB", (1600, 1200), "white")
+    draw, font = ImageDraw.Draw(img), ImageFont.load_default(28)
+    for i in range(28):
+        text = f"Meeting notes line {i}: the review moved to Tuesday afternoon."
+        if i == 5:
+            text = "Write to " + "maria.gonzalez" + "@" + "example.org" + " about the invoice."
+        draw.text((60, 40 + i * 40), text, fill="black", font=font)
+    buf = io.BytesIO()
+    img.save(buf, "WEBP", lossless=True)
+    webp = buf.getvalue()
+    out, st = Pipeline(MaskingSession()).mask_file_same_size(webp, "image/webp")
+    assert st.counts and not st.not_masked
+    assert out is not None and len(out) == len(webp), "must fit the announced size"
+    assert out[:4] == b"RIFF" and out[8:12] == b"WEBP", "must stay a WebP"
+    after = " ".join(l["text"] for l in ocr.recognize(out)["lines"])
+    assert "maria.gonzalez" not in after, "the email is still readable"
+    assert "Tuesday afternoon" in after, "lines without values must stay"
+
+
 def test_picture_limit_is_100_mb_and_bigger_is_refused_not_misread():
     # Was 25 MB (copied from the Mac app's chunked path); measured 2026-11-01:
     # an 8000x8000 / 161 MB picture is blacked out in 4.4 s on an M5 Air.

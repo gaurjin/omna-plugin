@@ -129,7 +129,7 @@ def paint_boxes(data: bytes, boxes: list[tuple[float, float, float, float]]) -> 
 
 
 def _webp(png: bytes, limit: int) -> bytes | None:
-    """The painted picture as WebP, no bigger than the one that came in
+    """The painted picture as WebP, no bigger than the one that came in when that can be done
     (chatgpt.com turns a picture into WebP before it uploads it, and takes no other size)."""
     import io
 
@@ -144,6 +144,10 @@ def _webp(png: bytes, limit: int) -> bytes | None:
         out = buf.getvalue()
         if len(out) <= limit:
             break
+    else:   # a text screenshot that came in lossless: every lossy copy of it is bigger
+        buf = io.BytesIO()
+        img.save(buf, "WEBP", lossless=True)
+        out = min(out, buf.getvalue(), key=len)
     return out
 
 
