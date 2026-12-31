@@ -2074,7 +2074,10 @@ def cmd_uninstall(a) -> int:
     ach = aider.uninstall()
     if ach["openai_base"] or ach["anthropic_base"]:
         done("aider settings put back", "")
-    codex_back = codex.uninstall(codex.settings_file())["base_url"]
+    try:
+        codex_back = codex.uninstall(codex.settings_file())["base_url"]
+    except (OSError, ValueError):  # a settings file Omna cannot read never stops the uninstall
+        codex_back = False
     if codex_back:
         done("Codex settings put back", "")
     if extension_auth.unregister():

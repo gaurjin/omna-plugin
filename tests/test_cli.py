@@ -199,7 +199,7 @@ def test_every_screen_that_changes_codex_says_to_reopen_the_chatgpt_app(monkeypa
 
 def test_codex_settings_omna_cannot_read_never_stop_a_screen(monkeypatch, tmp_path_factory, home, capsys):
     """Codex's settings file is not text Omna can read: `omna stop` still says that
-    Omna is OFF, and the setup still finishes."""
+    Omna is OFF, and the setup and the uninstall still finish."""
     from omna_plugin import codex, config
     app = tmp_path_factory.mktemp("apps") / "ChatGPT.app" / "codex-cli"
     app.mkdir(parents=True)
@@ -216,6 +216,7 @@ def test_codex_settings_omna_cannot_read_never_stop_a_screen(monkeypatch, tmp_pa
     config.pid_path().write_text("4242")
     assert main(["stop"]) == 0
     assert "Omna is OFF. Nothing is masked." in " ".join(capsys.readouterr().out.split())
+    assert main(["uninstall"]) == 0
 
 
 def test_no_word_about_the_chatgpt_app_on_a_computer_without_it(monkeypatch, home, capsys):

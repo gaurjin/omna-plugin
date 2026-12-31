@@ -29,6 +29,9 @@ def test_the_copy_of_codex_settings_is_as_private_as_the_file(tmp_path):
     backup.chmod(0o644)  # as Omna 1.24 left it
     codex.init(p, port=7799)
     assert backup.stat().st_mode & 0o777 == 0o600
+    p.chmod(0o644)  # the file opened up later: the copy with the old keys stays closed
+    codex.init(p, port=7799)
+    assert backup.stat().st_mode & 0o777 == 0o600
 
 
 def test_init_preserves_other_toml_content_and_backs_up(tmp_path):
