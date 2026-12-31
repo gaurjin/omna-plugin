@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import re
 import shutil
+from contextlib import suppress
 from pathlib import Path
 
 from ruamel.yaml import YAML
@@ -64,6 +65,12 @@ def _ours(m) -> bool:
     if mark is True:
         return bool(re.fullmatch(r"http://127\.0\.0\.1:\d+(/v1)?", str(base)))
     return bool(mark) and base == mark
+
+
+def _drop(m, key: str) -> None:
+    """ruamel removes the key, then raises when another model takes this one over (`<<: *name`)."""
+    with suppress(KeyError):
+        del m[key]
 
 
 def status() -> dict:
@@ -106,7 +113,6 @@ def init(port: int = config.DEFAULT_PORT) -> dict:
         if provider not in _TOUCHED_PROVIDERS:
             continue
         if "apiBase" in m and not _ours(m):
-            touched |= m.pop(MARK_KEY, None) is not None
             continue  # someone set this deliberately; don't fight it silently
         new_base = _api_base(provider, port)
         if m.get("apiBase") == new_base == m.get(MARK_KEY):
@@ -148,9 +154,9 @@ def uninstall() -> dict:
     for m in models:
         if isinstance(m, dict) and m.get(MARK_KEY):
             if _ours(m):
-                m.pop("apiBase")
+                _drop(m, "apiBase")
                 changes["models_unwired"].append(m.get("name", m.get("provider")))
-            m.pop(MARK_KEY)
+            _drop(m, MARK_KEY)
             touched = True
     if touched:
         yaml.dump(data, path)

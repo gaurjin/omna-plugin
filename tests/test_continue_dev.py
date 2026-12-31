@@ -163,7 +163,7 @@ def test_an_address_the_person_wrote_after_setup_is_theirs(monkeypatch, tmp_path
     assert not continue_dev.status()["wired"]      # its messages do not go through Omna
 
     assert continue_dev.init(port=7799)["models_wired"] == []
-    assert f"apiBase: {address}\n" in p.read_text() and continue_dev.MARK_KEY not in p.read_text()
+    assert f"apiBase: {address}\n" in p.read_text()
 
 
 def test_uninstall_keeps_an_address_the_person_wrote_after_setup(monkeypatch, tmp_path):
@@ -185,3 +185,22 @@ def test_set_up_by_an_older_omna_moves_to_the_new_port_and_comes_off(monkeypatch
 
     assert continue_dev.uninstall()["models_unwired"] == ["GPT"]
     assert "apiBase" not in p.read_text() and continue_dev.MARK_KEY not in p.read_text()
+
+
+def test_a_model_that_takes_over_the_settings_of_another(monkeypatch, tmp_path):
+    p = tmp_path / "config.yaml"
+    text = ("models:\n  - &a\n    name: Claude\n    provider: anthropic\n    model: claude-sonnet-5\n"
+            "  - <<: *a\n    name: Second\n")
+    p.write_text(text)
+    monkeypatch.setattr(continue_dev, "config_file", lambda: p)
+    continue_dev.init(port=7799)
+    wired = p.read_text()
+
+    continue_dev.uninstall()
+    assert "apiBase" not in p.read_text() and continue_dev.MARK_KEY not in p.read_text()
+
+    p.write_text(wired.replace("apiBase: http://127.0.0.1:7799", "apiBase: https://gateway.example.test"))
+    continue_dev.init(port=7799)
+    assert not continue_dev.status()["wired"]
+    continue_dev.uninstall()
+    assert p.read_text().count("apiBase: https://gateway.example.test\n") == 1 and "Second" in p.read_text()
