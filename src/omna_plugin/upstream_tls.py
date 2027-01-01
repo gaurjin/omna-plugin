@@ -150,7 +150,7 @@ def pins_for(host: str, policy: Policy | None = None) -> list[str]:
 # post-handshake hook httpx does not expose. What this DOES stop is the real
 # threat: a persistent impostor — a hijacked DNS entry, a corporate MITM box, a
 # rogue CA — because those answer every connection, including ours.
-_CACHE: dict[str, tuple[float, str | None]] = {}
+_CACHE: dict[str, tuple[float, tuple[str, ...], str | None]] = {}
 _TTL_SECONDS = 600.0
 
 
@@ -166,11 +166,12 @@ def ensure_pinned(host: str, policy: Policy | None = None, *, now: float | None 
     if not pins:
         return
     host = host.lower()
+    pin_key = tuple(pins)
     now = now if now is not None else time.monotonic()
     hit = _CACHE.get(host)
-    if hit and now - hit[0] < _TTL_SECONDS:
-        if hit[1]:
-            raise PinnedVerificationError(hit[1])
+    if hit and hit[1] == pin_key and now - hit[0] < _TTL_SECONDS:
+        if hit[2]:
+            raise PinnedVerificationError(hit[2])
         return
     try:
         seen = fetch_pins(host)
@@ -181,7 +182,7 @@ def ensure_pinned(host: str, policy: Policy | None = None, *, now: float | None 
         del e
         return
     if any(p in pins for p in seen):
-        _CACHE[host] = (now, None)
+        _CACHE[host] = (now, pin_key, None)
         return
     msg = (
         f"omna: {host} presented a certificate that matches none of the pins you "
@@ -189,7 +190,7 @@ def ensure_pinned(host: str, policy: Policy | None = None, *, now: float | None 
         f"(run `omna tls pin {host} --save` to update it) or something is "
         f"impersonating it.\n  expected one of: {pins}\n  saw: {seen}"
     )
-    _CACHE[host] = (now, msg)
+    _CACHE[host] = (now, pin_key, msg)
     raise PinnedVerificationError(msg)
 
 
