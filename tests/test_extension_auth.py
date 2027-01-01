@@ -197,3 +197,12 @@ def test_a_fresh_machine_without_a_secret_still_refuses_a_stranger(home, monkeyp
         assert cli.cmd_ensure(a) == 1 and spawned == []
     finally:
         srv.shutdown()
+
+
+def test_non_ascii_timestamp_is_rejected_without_raising(home):
+    """Unicode digits like '²' pass str.isdigit() but fail int(), which used
+    to raise ValueError instead of returning False."""
+    token = extension_auth.ensure_token()
+    for bad_ts in ("²", "١٢٣"):
+        sig = extension_auth.signature(token, bad_ts, "POST", "/omna/extension-checkin", b"{}")
+        assert extension_auth.request_ok(bad_ts, sig, "POST", "/omna/extension-checkin", b"{}", now=1000.0) is False
