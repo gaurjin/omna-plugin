@@ -544,3 +544,119 @@ def test_renderers_and_exports_reflect_midnight_window(monkeypatch):
     assert exp_json["summary"]["messages_checked"] == 2
     assert expected_range in csv_out and "AI messages checked,2" in csv_out
     assert shared_out["since"] == "2026-12-11" and shared_out["requests"] == 2
+
+
+# ------------------------------------------------ one layout for one person and a team (open item 84)
+def test_the_words_file_the_team_report_uses_matches_this_report():
+    """omna-website's team report reads these words from a copy of this file."""
+    from pathlib import Path
+    doc = json.loads((Path(report.__file__).parent / "assets" / "report-words.json").read_text())
+    assert doc["kinds"] == report.KIND_WORDS
+    assert doc["upper"] == sorted(report._UPPER)
+    assert doc["secret_hints"] == list(report.SECRET_KINDS_HINT)
+
+
+def test_the_layout_the_words_and_the_laws_are_the_files_the_team_report_uses():
+    """The same three codes are in omna-website src/lib/company/report-layout.test.ts. A change
+    to one of these files goes into both repos, then the code is updated in both tests."""
+    import hashlib
+    from pathlib import Path
+    assets = Path(report.__file__).parent / "assets"
+    assert hashlib.sha256((assets / "report.html").read_bytes()).hexdigest() == "b3edcc24b1a40d54e50dce8f3bd98e780e10b8572fe79c6d61a190fd10ebe7f2"
+    assert hashlib.sha256((assets / "report-words.json").read_bytes()).hexdigest() == "7cb065067183f76df8002be608a8b9428e3cce9d00d8bfb0286efaaf68ea3667"
+    assert hashlib.sha256((assets / "report-laws.json").read_bytes()).hexdigest() == "246978755781e7cd718c6bc7c716f30b3e181d5654261ab8eea48a3decd09d51"
+
+
+def test_fill_follows_the_few_rules_the_layout_needs():
+    tpl = "{{a}}|{{{raw}}}|{{#rows}}<{{x}}{{a}}>{{/rows}}{{^rows}}none{{/rows}}|{{#on}}yes{{/on}}{{^on}}no{{/on}}|{{missing}}"
+    assert report.fill(tpl, {"a": "<&\"'>", "raw": "<b>", "rows": [{"x": 1}, {"x": 2, "a": "in"}], "on": True}) == \
+        "&lt;&amp;&quot;&#x27;&gt;|<b>|<1&lt;&amp;&quot;&#x27;&gt;><2in>|yes|"
+    assert report.fill(tpl, {"a": 0, "raw": "", "rows": [], "on": False}) == "0||none|no|"
+
+
+# ------------------------------------------------ open item 90: the report names the AI app
+def test_the_sites_the_owner_saw_as_an_ai_service_are_named():
+    """Tested 2026-12-29 on the installed 1.24: Lovable (through the Mac-wide
+    door) and Grok on x.com (the Omna Chrome extension) were both "an AI service"."""
+    receipts.append({"door": "system", "app": "Google Chrome", "host": "api.lovable.dev", "upstream": "api.lovable.dev",
+                     "route": "/projects/abc/chat", "status": 200, "masked": {"EMAIL": 1}})
+    receipts.append({"door": "chrome", "product": "chrome", "kind": "sent", "host": "x.com", "upstream": "x.com", "status": 200})
+    receipts.append({"door": "system", "app": "Google Chrome", "host": "llm.made-up.example", "route": "/chat", "status": 200,
+                     "masked": {"EMAIL": 1}})
+    d = report.build(days=7)
+    tools = {t["tool"] for t in d["plain"]["tools"]}
+    assert tools == {"Lovable in Chrome", "Grok on X in Chrome", "an AI service in Chrome"}
+    page = report.render_html(d)
+    assert "Lovable in Chrome" in page and "Grok on X in Chrome" in page
+
+
+def test_every_listed_ai_site_has_a_name_and_an_unknown_one_keeps_the_plain_words():
+    from omna_plugin import sites
+    for host in sites.all_hosts():
+        assert report._site_words(host) != "an AI service", host
+        assert report._site_words("app." + host) != "an AI service", host
+    assert report._site_words("x.com") == "Grok on X"
+    assert report._site_words("llm.made-up.example") == "an AI service"
+    assert report._site_words("unknown") == "an AI service"
+    assert report._site_words("") == "an AI service"
+    assert report._site_words("notlovable.dev") == "an AI service"       # a name is never given by a look-alike address
+
+
+# ------------------------------------------------ open item 86: the laws page
+def _boxes(page):
+    import re
+    return dict(re.findall(r"<div class=k-label>([^<]+)</div><div class=\"?k-big[^>]*>([^<]+)<", page))
+
+
+def test_the_laws_page_has_one_switch(monkeypatch):
+    receipts.append({"route": "/v1/messages", "upstream": "api.anthropic.com", "status": 200, "door": "api", "masked": {"EMAIL": 2}, "pii": 2})
+    assert report.LAWS_ON is True                   # on since the owner's yes of 2026-12-30
+    monkeypatch.setattr(report, "LAWS_ON", False)
+    assert "Laws and standards" not in report.render_html(report.build(days=7))
+    monkeypatch.setattr(report, "LAWS_ON", True)
+    assert "Laws and standards" in report.render_html(report.build(days=7))
+
+
+def test_every_line_of_the_laws_page_points_to_a_number_in_the_same_report(monkeypatch):
+    import re
+    monkeypatch.setattr(report, "LAWS_ON", True)
+    receipts.append({"route": "/v1/messages", "upstream": "api.anthropic.com", "status": 200, "door": "api", "masked": {"EMAIL": 2}, "pii": 2})
+    receipts.append({"route": "/backend-api/files/process_upload_stream", "host": "chatgpt.com", "status": 200, "door": "system",
+                     "app": "Google Chrome", "note": "file-not-masked:pdf", "files_unread": 1})
+    page = report.render_html(report.build(days=7))
+    boxes = _boxes(page)
+    assert boxes["Fields masked"] == "2" and boxes["Sent as-is"] == "1"
+    laws = page.split("Laws and standards")[1]
+    rows = re.findall(r"<tr><td class=toolname>(.*?)</td></tr>", laws)
+    assert len(rows) == 10
+    assert rows[0].startswith("SEC Regulation S-P")                      # first, as the owner asked
+    for row in rows:
+        cited = re.findall(r"([A-Z][A-Za-z -]+): ([^·<]+?)(?: ·|$)", row.rsplit("<td>", 1)[1])
+        assert cited, row
+        for label, value in cited:
+            if label == "Times protection was off":
+                assert value == "0"
+            else:
+                assert boxes[label] == value, (label, value)
+    for rule in ("HIPAA", "GDPR", "SOC 2", "ISO/IEC 27001"):
+        assert rule in laws
+    assert "supports" in laws and "compliant" not in page.lower() and "complian" not in laws.lower()
+
+
+# ------------------------------------------------ open item 89: the outside stamp in the report
+def test_the_report_shows_the_stamps_and_the_days_without_one_only_when_the_stamp_is_on(monkeypatch):
+    from omna_plugin import stamp
+    receipts.append({"route": "/v1/messages", "upstream": "api.anthropic.com", "status": 200, "door": "api", "masked": {"EMAIL": 2}, "pii": 2})
+    assert "Outside stamp" not in report.render_html(report.build(days=7))          # off: nothing in the report
+    monkeypatch.setattr(stamp, "STAMPS_ON", True)
+    monkeypatch.delenv("OMNA_NO_TELEMETRY", raising=False)      # the tests' own "send nothing" setting also keeps the stamp off
+    monkeypatch.delenv("DO_NOT_TRACK", raising=False)
+    monkeypatch.setattr(stamp, "summary", lambda since, until: {"on": True, "days_without": ["2026-12-26", "2026-12-27"], "stamps": [
+        {"day": "2026-12-25", "n": 40, "at": "2026-12-25T14:03:11Z", "ok": True},
+        {"day": "2026-12-28", "n": 52, "at": "2026-12-28T09:00:02Z", "ok": False}]})
+    page = report.render_html(report.build(days=7))
+    assert "Outside stamp" in page
+    assert "Sent to DigiCert" in page and "one 32-byte code" in page           # what leaves the Mac is listed
+    assert "<td class=num>2026-12-25</td><td class=num>40</td><td class=num>2026-12-25 14:03:11 UTC</td><td><span class='pill fixed'>AS STAMPED</span>" in page
+    assert "DOES NOT CHECK OUT" in page
+    assert "No stamp on 2 days: 2026-12-26, 2026-12-27." in page

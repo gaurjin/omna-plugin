@@ -42,6 +42,15 @@ def settings_file() -> Path:
     return Path.home() / ".codex" / "config.toml"
 
 
+# The ChatGPT desktop app carries its own Codex and puts no `codex` command on the Mac.
+APP = Path("/Applications/ChatGPT.app/Contents/Resources/codex-cli")
+
+
+def detected() -> bool:
+    """Codex is here without a command: inside the ChatGPT app, or it has a settings folder."""
+    return APP.exists() or settings_file().parent.is_dir()
+
+
 def _our_line(port: int) -> str:
     return f'openai_base_url = "{config.base_url(port)}/v1"  {MARK}'
 
@@ -70,10 +79,22 @@ def _provider(doc: dict) -> str:
     return mp if isinstance(mp, str) else BUILTIN_PROVIDER
 
 
+def _owner_only(backup: Path) -> None:
+    """Omna's copy of Codex's settings can hold keys: only the owner may read it.
+    A copy Omna may not change (or a link) is left as it is; setup goes on."""
+    try:
+        if backup.is_file() and not backup.is_symlink():
+            backup.chmod(0o600)
+    except OSError:
+        pass
+
+
 def init(path: Path, port: int = config.DEFAULT_PORT) -> dict:
     """Put our ``openai_base_url`` line at the top level. Returns what changed;
     ``problem`` says why nothing was written when the file can't be wired."""
     changes = {"base_url": False, "backup": None, "problem": None}
+    backup = path.with_name(path.name + ".omna-backup")
+    _owner_only(backup)  # Omna up to 1.24 left its copy readable by every account
     text = path.read_text() if path.exists() else ""
     if _parse(text) is None:
         changes["problem"] = f"{path} is not valid TOML (Codex cannot read it either); left as it is"
@@ -89,11 +110,10 @@ def init(path: Path, port: int = config.DEFAULT_PORT) -> dict:
     if doc is None or doc.get("openai_base_url") != f"{config.base_url(port)}/v1":
         changes["problem"] = f"could not place openai_base_url at the top level of {path}; left as it is"
         return changes
-    if path.exists():
-        backup = path.with_name(path.name + ".omna-backup")
-        if not backup.exists():
-            shutil.copyfile(path, backup)
-            changes["backup"] = str(backup)
+    if path.exists() and not backup.exists():
+        shutil.copyfile(path, backup)
+        _owner_only(backup)
+        changes["backup"] = str(backup)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(new_text)
     changes["base_url"] = True

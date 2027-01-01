@@ -6,8 +6,8 @@ already announced an image). Now, on a Mac, it reads the picture (ocr.py,
 Apple Vision), finds sensitive values in the text with the same engine call
 and settings as everything else (fast or --smart, same ruleset), and paints a
 solid black box over every line that holds one. The result is encoded in the
-SAME format (PNG stays PNG, JPEG stays JPEG), so the announced type still
-matches; the caller pads it to the announced size where a site requires it.
+SAME format (PNG stays PNG, JPEG stays JPEG, WebP stays WebP), so the announced
+type still matches; the caller pads it to the announced size where a site requires it.
 
 Re-encoding also drops the original's metadata (EXIF, GPS) — a side benefit.
 
@@ -20,9 +20,10 @@ looks masked and isn't; a "not masked" label is honest.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 
-from . import ocr, receipts
+from . import filecheck, ocr, receipts
 
 PAD = 3  # pixels of margin around each box, so letter edges don't show
 
@@ -116,13 +117,38 @@ def paint_boxes(data: bytes, boxes: list[tuple[float, float, float, float]]) -> 
         Quartz.CGContextFillRect(ctx, Quartz.CGRectMake(x - PAD, h - y - bh - PAD, bw + 2 * PAD, bh + 2 * PAD))
     out_img = Quartz.CGBitmapContextCreateImage(ctx)
     buf = NSMutableData.data()
-    dest = Quartz.CGImageDestinationCreateWithData(buf, uti, 1, None)
+    webp = str(uti) == "org.webmproject.webp"
+    # A Mac reads WebP but cannot write it: write a PNG here, and _webp turns it into WebP.
+    dest = Quartz.CGImageDestinationCreateWithData(buf, "public.png" if webp else uti, 1, None)
     if dest is None or out_img is None:
         return None
     Quartz.CGImageDestinationAddImage(dest, out_img, {Quartz.kCGImageDestinationLossyCompressionQuality: 0.85})
     if not Quartz.CGImageDestinationFinalize(dest):
         return None
-    return bytes(buf)
+    return _webp(bytes(buf), len(data)) if webp else bytes(buf)
+
+
+def _webp(png: bytes, limit: int) -> bytes | None:
+    """The painted picture as WebP, no bigger than the one that came in when that can be done
+    (chatgpt.com turns a picture into WebP before it uploads it, and takes no other size)."""
+    import io
+
+    from PIL import Image, features
+
+    if not features.check("webp"):
+        return None
+    img, out = Image.open(io.BytesIO(png)), b""
+    for quality in (85, 70, 50, 30):
+        buf = io.BytesIO()
+        img.save(buf, "WEBP", quality=quality)
+        out = buf.getvalue()
+        if len(out) <= limit:
+            break
+    else:   # a text screenshot that came in lossless: every lossy copy of it is bigger
+        buf = io.BytesIO()
+        img.save(buf, "WEBP", lossless=True)
+        out = min(out, buf.getvalue(), key=len)
+    return out
 
 
 def find(lines: list[dict], detect: Callable[[str], list[dict]]) -> tuple[list[tuple[float, float, float, float]], dict]:
@@ -159,3 +185,6 @@ def redact(data: bytes, detect: Callable[[str], list[dict]]) -> tuple[bytes, dic
     if out is None:
         return None
     return out, stats
+
+
+filecheck.load_names(sys.modules[__name__])

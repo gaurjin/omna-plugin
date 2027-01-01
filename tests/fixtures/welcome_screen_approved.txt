@@ -4,7 +4,7 @@
 
   ✓ Your whole Mac is protected now
       In the Terminal    Claude Code, Codex, aider and other coding tools
-      Desktop AI apps    Claude, ChatGPT
+      Desktop AI apps    Claude, ChatGPT and others
       Browsers           Chrome, Safari, Edge and others
 
   ✓ Fast masking is ON
@@ -27,10 +27,7 @@
          Needs a Mac with 16 GB of memory.
          Turn on 1 first, then:  omna privacy-filter on
 
-  Two things to do once
-      1. Quit Chrome and open it again.
-      2. Restart your open Claude Code windows.
-         (claude --resume keeps the chat)
+  To use Omna, restart your AI apps and browsers.
 
   Next step: add the Omna Chrome extension
       It masks inside the chat box, before you press Send.

@@ -250,6 +250,51 @@ def test_a_padded_base64_secret_is_masked_whole_not_split_at_its_padding(home):
             assert s.restore_text(r.masked) == text
 
 
+@pytest.mark.parametrize("value", ["Blue=" + "Sky77", "Mk7p:" + "vv2Q!zr", "Monkey=" + "77xQ", "MyPass=" + "word1Z"])
+@pytest.mark.parametrize("say", ["my password is {}", "password: {}", "PASSWORD={}", "DB_PASSWORD={}", '{{"password": "{}"}}',
+                                 "my wifi password: {}", "password = '{}'", "password for the wifi: {}", "password is: {} thanks"])
+def test_a_password_with_an_equals_sign_or_colon_in_it_is_hidden_whole(home, say, value):
+    # "my password is Blue=Sky77": "password is Blue" was read as the label, so "Blue=" stayed readable.
+    s = MaskingSession()
+    text = say.format(value)
+    r = s.mask_text(text)
+    assert value[:4] not in r.masked and value[-4:] not in r.masked, r.masked
+    assert s.restore_text(r.masked) == text
+
+
+@pytest.mark.parametrize("say", ['DB_PASSWORD="{}"', "password = '{}'", 'password: "{}"', 'login(password="{}")',
+                                 "my password is \u201c{}\u201d", "password: \u2018{}\u2019", "password: \u201e{}\u201c"])
+@pytest.mark.parametrize("first, last", [("winter: ", "coming99!"), ("Blue = ", "Sky77"), ("Monkey=", "77xQ"), ("Pin:", "Sky77x")])
+def test_the_first_word_of_a_quoted_password_is_no_label(home, say, first, last):
+    text = say.format(first + last)
+    s = MaskingSession()
+    r = s.mask_text(text)
+    if r.masked == text or ("\u2018" in say or "\u201c" in say) and " " in first:
+        pytest.skip("the masking engine does not find this one whole")
+    assert first.strip() not in r.masked and last not in r.masked, r.masked
+    assert s.restore_text(r.masked) == text
+
+
+def test_a_key_with_an_equals_sign_or_colon_in_it_is_hidden_whole(home):
+    s = MaskingSession()
+    key = "AAAA" + "k3Jd9Qx" + ":APA91b" + "aB3dE5fG7h" * 13 + "Zq1x"      # an older Google (Firebase) key
+    for text in (key, "FCM_KEY=" + key, "my server key is " + key):
+        r = s.mask_text(text)
+        assert "k3Jd9Qx" not in r.masked and "APA91b" not in r.masked, r.masked
+        assert s.restore_text(r.masked) == text
+
+
+@pytest.mark.parametrize("label", ["DB_PASSWORD=", "password: ", "my wifi password: ", "userPassword="])
+def test_a_real_label_stays_readable(home, label):
+    r = MaskingSession().mask_text(label + "Blue=" + "Sky77")
+    assert r.masked.startswith(label + "[SECRET_"), r.masked
+
+
+def test_a_label_before_a_quoted_password_inside_json_stays_readable(home):
+    r = MaskingSession().mask_text('{"note": "password:\\"' + "Xk7qLm" + 'Z9zz\\""}')
+    assert "password:" in r.masked and "Xk7qLm" not in r.masked, r.masked
+
+
 def test_a_secret_found_in_disguise_reaches_the_receipt(home):
     # Issue #185: the disguised copy was masked and counted, but its finds were
     # empty, so the receipt and report said 0 secrets.

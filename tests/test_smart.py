@@ -58,6 +58,29 @@ def test_the_curl_commands_own_doors_use_both_models_at_every_size(calls):
     assert calls == [("mask", True, smart.BOTH), ("mask", True, smart.BOTH), ("detect", True, smart.BOTH)]
 
 
+def test_a_long_file_never_runs_out_of_time_because_of_the_models(calls, tmp_path, monkeypatch):
+    """A very long file steps down to the compact model, then to fast masking (owner
+    2026-12-30). A message or an agent's request never does."""
+    from omna_plugin import filecheck
+    from omna_plugin.engine import MaskingSession
+    from omna_plugin.pipeline import Pipeline
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    _arrive(smart.COMPACT, smart.PRIVACY_FILTER)
+    pipe = Pipeline(MaskingSession(smart=True))
+
+    def used(chars, file=True):
+        calls.clear()
+        text = "ab " * (chars // 3)
+        pipe.mask_file(text.encode(), "text/plain") if file else pipe.mask_text(text)
+        return {c[2] for c in calls}
+    assert used(60_000) == {smart.BOTH}
+    assert used(300_000) == {smart.COMPACT}
+    assert used(1_200_000) == {None}
+    assert used(1_500_000, file=False) == {smart.BOTH}
+    monkeypatch.setattr(filecheck, "late", lambda: True)
+    assert used(30_000) == {None}
+
+
 def test_chrome_gets_both_for_short_text_and_the_compact_model_for_long(calls):
     _arrive(smart.COMPACT, smart.PRIVACY_FILTER)
     assert smart.model_for_chrome("Priya Raman, 42 Elm Road") == smart.BOTH

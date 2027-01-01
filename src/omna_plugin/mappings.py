@@ -179,7 +179,9 @@ def snapshot(session: MaskingSession, *, q: str = "", kind: str = "", sort: str 
     if kind:
         rows = [r for r in rows if r["kind"] == kind]
     reverse = dir != "asc"
-    rows = sorted(rows, key=_sort_key(sort), reverse=reverse)
+    # Never leak the alphabetical order of undisclosed values via row ordering.
+    sort_field = "created" if sort == "value" and reveal != "all" else sort
+    rows = sorted(rows, key=_sort_key(sort_field), reverse=reverse)
     total = len(rows)
     per_page = max(1, min(per_page, 200))
     page = max(1, page)

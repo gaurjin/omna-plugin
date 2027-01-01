@@ -10,7 +10,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from omna_plugin import ext_l3
+from omna_plugin import ext_l3, smart
 from omna_plugin.engine import MaskingSession
 from omna_plugin.proxy import create_app
 
@@ -130,3 +130,23 @@ async def test_bad_bodies_are_refused_not_crashed(client, body):
     _, c = client
     r = await c.post("/omna/detect-l3", content=body, auth=EXT, headers={"content-type": "application/json"})
     assert r.status_code == 400
+
+
+# ---- a big file's text for Omna for Chrome (/omna/text)
+@pytest.mark.skipif(not smart.CAN_DETECT_FOR_CHROME, reason="needs the 1.25 masking engine")
+async def test_a_big_files_text_is_masked_for_the_extension(tmp_path, monkeypatch):
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    app = create_app(MaskingSession(), client=httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200))))
+    mail, keep = "nora.quill" + "@" + "example.com", "press" + "@" + "example.com"
+    text = f"😀 é write to {mail} or {keep}"
+    rules = '{"allowlist": ["%s"]}' % keep
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:7788") as c:
+        assert (await c.post("/omna/text", json={"text": text})).status_code == 403
+        assert (await c.post("/omna/text", json={"text": 7}, auth=EXT)).status_code == 400
+        assert (await c.get("/omna/health")).json()["big_text"] is True
+        got = (await c.post("/omna/text", json={"text": text, "ruleset": rules}, auth=EXT)).json()
+    (span,), (event,) = got["spans"], got["audit"]
+    js = text.encode("utf-16-le")                       # JavaScript counts the emoji as 2
+    assert js[span["start"] * 2:span["end"] * 2].decode("utf-16-le") == mail
+    assert span["group"] == "EMAIL" and span["token"].startswith("[EMAIL_")
+    assert event["span_hash"] and keep in got["masked"] and mail not in got["masked"]

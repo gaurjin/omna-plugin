@@ -19,11 +19,11 @@ from . import screen
 CHROME_LINK = "https://chromewebstore.google.com/detail/omna/nnkjconloimokalfdghmhifcangdbmnc"
 
 
-def show(commands, *, mac: bool = True, chrome: bool = False, claude_code: bool = False,
+def show(commands, *, mac: bool = True, restart: bool = False,
          new_window: bool = False, smart: bool = False, privacy_filter: bool = False, out=None) -> None:
     """``commands``: the 9 main commands, the same list `omna help` prints.
-    ``chrome`` / ``claude_code``: the things to do once, shown only when they
-    apply. ``new_window``: this Terminal window cannot find `omna` yet.
+    ``restart``: say that open AI apps and browsers need a restart.
+    ``new_window``: this Terminal window cannot find `omna` yet.
     ``smart`` / ``privacy_filter``: already on (an update): never call them off."""
     out = out or sys.stdout
     computer = "Mac" if mac else "computer"
@@ -53,7 +53,7 @@ def show(commands, *, mac: bool = True, chrome: bool = False, claude_code: bool 
     if mac:
         say(f"  {G}✓{R} {B}Your whole Mac is protected now{R}", 0.2)
         say("      In the Terminal    Claude Code, Codex, aider and other coding tools", 0.2)
-        say("      Desktop AI apps    Claude, ChatGPT", 0.2)
+        say("      Desktop AI apps    Claude, ChatGPT and others", 0.2)
         say("      Browsers           Chrome, Safari, Edge and others")
     else:
         # No system-wide setup off a Mac: only what is true there.
@@ -100,14 +100,8 @@ def show(commands, *, mac: bool = True, chrome: bool = False, claude_code: bool 
         say(f"         Turn on 1 first, then:  {C}omna privacy-filter on{R}")
     say(wait=0.4)
 
-    todo = ([("Quit Chrome and open it again.", None)] if chrome else []) + (
-        [("Restart your open Claude Code windows.", "(claude --resume keeps the chat)")] if claude_code else [])
-    if todo:
-        say(f"  {B}{'Two things' if len(todo) == 2 else 'One thing'} to do once{R}")
-        for i, (what, note) in enumerate(todo, 1):
-            say(f"      {i}. {what}")
-            if note:
-                say(f"         {note}")
+    if restart:     # an app or browser that was open before Omna keeps its old connection
+        say(f"  {B}To use Omna, restart your AI apps and browsers.{R}")
         say(wait=0.4)
 
     say(f"  {B}Next step: add the Omna Chrome extension{R}")

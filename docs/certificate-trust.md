@@ -97,8 +97,7 @@ against its own bundle: `curl --cacert ~/.omna/ca/mitmproxy-ca-cert.pem ...`, or
 
 ## Linux distributions
 
-Omna's proxy is macOS-only today (see the "Honest limits" section of the README), but if you are
-running the certificate against a Linux box, the system store is updated like this:
+Omna runs on macOS (Apple Silicon, 13 or newer) and Linux (`x86_64`/`aarch64`, Ubuntu 24.04 or newer / glibc 2.38+), plus Windows inside WSL (see [Install](../README.md#install-macos-apple-silicon-linux-x86_64aarch64)). `omna init` adds the local CA to the system trust store and sets the system proxy automatically on macOS only; on Linux, update the system store yourself like this:
 
 **Debian / Ubuntu**
 
@@ -154,5 +153,5 @@ A bypassed app gets no record, because nothing was checked; `omna apps` lists wh
 omna uninstall
 ```
 
-That untrusts the certificate, removes the system proxy, and deletes `~/.omna`. Environment
+On macOS, that untrusts the certificate and removes the system proxy; on every platform, it un-wires coding tools and deletes `~/.omna`. Environment
 variables you set by hand in `~/.zshrc` are yours to remove — Omna never edits that file.

@@ -30,6 +30,11 @@ engine's (omna-pii-mask) L6 events — never from counters of their own:
 * the totals a report shows (``masked`` per kind, ``secrets``, ``pii``,
   ``by_layer``) are WORKED OUT from ``finds`` (``totals_of``), so they cannot
   drift from what was found;
+* ``keyed`` 1 (open item 88): this record's ``hash`` is HMAC-SHA256 with a key
+  from the Keychain (``_chain_key``) over the same bytes, so someone without
+  that key cannot give a changed record a matching code. Records written
+  before Omna 1.25, and on a computer with no Keychain, have no ``keyed`` and
+  keep the plain code below;
 * ``prev`` / ``hash``: SHA-256 over ``prev`` + the canonical JSON (sorted
   keys, no spaces, non-ASCII escaped as backslash-u + 4 hex — Python's ``json.dumps``
   default) of the record without ``hash``. No floats anywhere in a record, so
@@ -42,6 +47,7 @@ command runs; they join this chain as ``product: "chrome"``, door "chrome".
 
 from __future__ import annotations
 
+import atexit
 import fcntl
 import hashlib
 import hmac
@@ -50,6 +56,7 @@ import os
 import re
 import threading
 import time
+from collections import deque
 from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
@@ -261,8 +268,17 @@ def _canonical(rec: dict) -> str:
     return json.dumps(body, sort_keys=True, separators=(",", ":"))
 
 
-def _hash(prev: str, rec: dict) -> str:
-    return hashlib.sha256((prev + _canonical(rec)).encode()).hexdigest()
+def _hash(prev: str, rec: dict, key: bytes | None = None) -> str:
+    """A record's code. With ``key`` (open item 88) only this computer can make it."""
+    data = (prev + _canonical(rec)).encode()
+    return hmac.new(key, data, hashlib.sha256).hexdigest() if key else hashlib.sha256(data).hexdigest()
+
+
+def _chain_key(key: bytes | None) -> bytes | None:
+    """The key behind every new record's code, derived from the receipts key
+    (Keychain) like the fingerprint key, so there is nothing new to store and
+    an uninstall keeps it. No Keychain: no key, plain codes as before."""
+    return hmac.new(key, b"omna-record-chain-v1", hashlib.sha256).digest() if key else None
 
 
 def _key(cached: bool = False) -> bytes | None:
@@ -446,6 +462,97 @@ def keep_anchor() -> None:
     h = last_hash()
     if h != GENESIS:
         vault.save_anchor(h)
+    # The records go with the uninstall, so the Keychain must not expect them
+    # after a reinstall (open item 87): none left, the chain goes on from here.
+    vault.save_head(0, h, _head_account())
+
+
+# ---------------------------------------------------------------------------
+# Open item 87: the Keychain remembers the newest record's code and how many
+# records there are. Saving it means starting the `security` program, far too
+# slow to do for every record (#178), so a record only notes itself here and a
+# timer saves a moment later, off the path of the message.
+# shortcut: records written in the last _SAVE_AFTER seconds before a crash are
+# not yet remembered, so deleting just those is not seen; upgrade if a client
+# needs every single record covered (the outside stamp, open item 89, is the
+# stronger answer).
+_RUNS: dict[str, dict] = {}        # receipts path -> the records this process wrote in a row
+_RUN_KEPT = 4096
+_SAVE_AFTER: float | None = 2.0    # seconds; None = no timer (tests save themselves)
+_SAVE_LOCK = threading.Lock()
+_save_pending = [False]
+_at_exit = [False]
+
+
+def _head_account() -> str:
+    """~/.omna uses the plain account; any other folder (a test copy) its own."""
+    home = config.home()
+    if home == Path.home() / ".omna":
+        return vault.HEAD_ACCOUNT
+    return f"{vault.HEAD_ACCOUNT}-{hashlib.sha256(str(home).encode()).hexdigest()[:12]}"
+
+
+def _note_written(rec: dict) -> None:
+    """Called with _LOCK held, after the line is on disk."""
+    path = str(config.receipts_path())
+    run = _RUNS.get(path)
+    if run is None or run["hashes"][-1] != rec["prev"]:        # another program wrote in between
+        run = _RUNS[path] = {"base": rec["prev"], "count": 0, "hashes": deque(maxlen=_RUN_KEPT)}
+    run["count"] += 1
+    run["hashes"].append(rec["hash"])
+    if _SAVE_AFTER is None:
+        return
+    if not _at_exit[0]:
+        _at_exit[0] = True
+        atexit.register(_save_now)
+    if not _save_pending[0]:
+        _save_pending[0] = True
+        timer = threading.Timer(_SAVE_AFTER, _save_now)
+        timer.daemon = True
+        timer.start()
+
+
+def _save_now() -> None:
+    _save_pending[0] = False
+    if str(config.receipts_path()) not in _RUNS:    # this process wrote no record here: nothing of its own to remember
+        return
+    try:
+        with beside_the_loop():
+            save_head()
+    except Exception:  # noqa: BLE001 - remembering the newest record must never stop anything (lesson 116)
+        pass
+
+
+def save_head() -> None:
+    """Write the newest record's code and the number of records to the Keychain."""
+    if not vault.keychain_supported():
+        return
+    with _SAVE_LOCK:
+        with _LOCK:
+            run = _RUNS.get(str(config.receipts_path()))
+            base, count, mine = (run["base"], run["count"], list(run["hashes"])) if run else (None, 0, [])
+            tip = last_hash()
+        account = _head_account()
+        stored = vault.load_head(account)
+        if stored and stored[1] == tip:
+            return
+        ours = bool(stored and mine and tip == mine[-1])
+        if ours and stored[1] == base:
+            n = stored[0] + count
+        elif ours and stored[1] in mine:
+            n = stored[0] + len(mine) - 1 - mine.index(stored[1])
+        else:
+            # Nothing saved yet (first start of 1.25), or this process cannot
+            # tell how far the file is ahead: count once, in the background.
+            chain = _Chain(stored)
+            for rec in _iter_all():
+                chain.step(rec)
+            if chain.missing():
+                return      # records are gone: keep what the Keychain remembers, so every check keeps saying so
+            n = chain.n
+            if n and chain.prev != tip:
+                return      # the walk and the file's end disagree (unreadable for a moment, or written meanwhile): next time
+        vault.save_head(n, tip, account)
 
 
 def last_hash() -> str:
@@ -500,6 +607,7 @@ def _append(record: dict) -> dict:
     rec = dict(record)
     rec.setdefault("ts", time.strftime("%Y-%m-%dT%H:%M:%S%z"))
     key = _key(cached=True)   # before the lock: a Keychain prompt must never hold up other writers (checker D)
+    chain_key = _chain_key(key)
     with _LOCK:
         # #40: the thread lock only covers this process. Two processes (a
         # restart's old and new copy, the menu bar, a command) read the same
@@ -514,7 +622,9 @@ def _append(record: dict) -> dict:
             with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as f:
                 _HEAD.pop(str(path), None)        # another process may have written since
                 rec["prev"] = last_hash()
-                rec["hash"] = _hash(rec["prev"], rec)
+                if chain_key:
+                    rec["keyed"] = 1
+                rec["hash"] = _hash(rec["prev"], rec, chain_key)
                 line = (vault.seal(rec, key) if key
                         else json.dumps(rec, sort_keys=True, separators=(",", ":")))
                 # #171: a crash mid-write leaves a last line with no newline;
@@ -523,6 +633,11 @@ def _append(record: dict) -> dict:
             stamp = _stamp(path)                  # before the lock goes: after it, this may be another process's line
             if stamp is not None:
                 _HEAD[str(path)] = (stamp, rec["hash"])
+            if key:
+                try:
+                    _note_written(rec)
+                except Exception:  # noqa: BLE001 - never lose a record over this (lesson 116)
+                    pass
         finally:
             os.close(lock)                        # gives the lock back
     try:
@@ -608,9 +723,20 @@ class _Chain:
     every later receipt unprovable.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, head: tuple[int, str] | None = None) -> None:
         self.prev = GENESIS
         self.n = 0
+        # What the Keychain remembers (open item 87): (number of records, the
+        # newest record's code). Read it BEFORE the records: the file may be
+        # ahead of the Keychain, never behind it.
+        self.head = head
+        self.found = head is None or head[0] == 0
+        self._key: bytes | None | bool = False       # False = not asked yet
+
+    def _chain_key(self) -> bytes | None:
+        if self._key is False:
+            self._key = _chain_key(_key())           # asked fresh, so a deleted key shows
+        return self._key
 
     def step(self, rec: dict) -> str | None:
         self.n += 1
@@ -621,17 +747,34 @@ class _Chain:
             return f"line {n} is not valid JSON"
         if n == 1 and rec.get("prev") != GENESIS and rec.get("prev") == vault.load_anchor():
             self.prev = rec["prev"]  # continues the chain of an earlier install (decision 17)
+        keyed = rec.get("keyed") == 1
         if rec.get("prev") != self.prev:
             problem = f"line {n}: prev does not match the previous hash"
-        elif rec.get("hash") != _hash(self.prev, rec):
+        elif keyed and not self._chain_key():
+            problem = f"line {n}: cannot be checked, this computer's key is not in the Keychain"
+        elif rec.get("hash") != _hash(self.prev, rec, self._chain_key() if keyed else None):
             problem = f"line {n}: hash does not match its contents"
         else:
             problem = None
         self.prev = rec.get("hash", self.prev)
+        if self.head and self.prev == self.head[1]:
+            self.found = True
         return problem
 
+    def missing(self) -> str | None:
+        """After the last record: the sentence when the newest record the
+        Keychain remembers is not among them (open item 87), else None."""
+        if self.found:
+            return None
+        gone = self.head[0] - self.n
+        if gone == 1:
+            return "the newest record is missing"
+        if gone > 1:
+            return f"the newest {gone} records are missing"
+        return "a record was changed: the newest record the Keychain remembers is not in the file"
 
-def _walk() -> Iterator[tuple[int, dict, str | None]]:
+
+def _walk(chain: _Chain | None = None) -> Iterator[tuple[int, dict, str | None]]:
     """Every receipt, its position, and the verdict on its link.
 
     verify() and bad_receipts() each used to walk the file themselves, and
@@ -640,7 +783,7 @@ def _walk() -> Iterator[tuple[int, dict, str | None]]:
     verify() applies to line 1, so ``omna status`` called a healthy chain
     damaged while ``omna log --verify`` and the report called it intact.
     """
-    chain = _Chain()
+    chain = chain or _Chain()
     for rec in _iter_all():
         problem = chain.step(rec)
         yield chain.n, rec, problem
@@ -672,7 +815,7 @@ class Follower:
         self._at = 0
         self._file: tuple[int, int] | None = None
         self._edge = b""
-        self._chain = _Chain()
+        self._chain = _Chain(vault.load_head(_head_account()))
         self._first_problem: tuple[int, str] | None = None
 
     def _continues(self, f) -> bool:
@@ -738,16 +881,22 @@ class Follower:
         """What ``verify()`` says about the lines read so far."""
         if self._first_problem:
             return False, self._first_problem[0], self._first_problem[1]
+        gone = self._chain.missing()
+        if gone:
+            return False, self._chain.n, gone
         return True, self._chain.n, "chain intact"
 
 
 def verify() -> tuple[bool, int, str]:
     """Return (ok, records_checked, message)."""
-    n = 0
-    for n, _rec, problem in _walk():
+    chain = _Chain(vault.load_head(_head_account()))
+    for n, _rec, problem in _walk(chain):
         if problem:
             return False, n, problem
-    return True, n, "chain intact"
+    gone = chain.missing()
+    if gone:
+        return False, chain.n, gone
+    return True, chain.n, "chain intact"
 
 
 class DetailsOnce:
@@ -822,10 +971,13 @@ def bad_receipts() -> tuple[int, list[tuple[int, str]]]:
     unprovable — each later one still checks against the one before it."""
     total = 0
     bad: list[tuple[int, str]] = []
-    for n, rec, problem in _walk():
+    chain = _Chain(vault.load_head(_head_account()))
+    for n, rec, problem in _walk(chain):
         total = n
         if problem:
             bad.append((n, str(rec.get("ts", ""))))
+    if chain.missing():
+        bad.append((total + 1, ""))      # the place where the missing records would be (open item 87)
     return total, bad
 
 

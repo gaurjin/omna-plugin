@@ -13,7 +13,8 @@ import json
 import math
 import re
 from collections import Counter
-from datetime import datetime, time, timedelta, timezone
+from pathlib import Path
+from datetime import date, datetime, time, timedelta, timezone
 
 from . import config, pause, receipts, ruleset, shared
 from .engine import engine_version
@@ -482,46 +483,49 @@ def _tool_name(r: dict) -> str:
     return app or word or (_site_words(host) if host else "unknown")
 
 
-_REPORT_CSS = """
-:root{--ink:#16233B;--paper:#FBFBF8;--card:#FFFFFF;--teal:#0E9594;--teal-soft:#E3F2F1;--amber:#B96A08;--amber-soft:#FBF0DF;
---red:#B3402F;--red-soft:#F9E9E6;--gray:#67718A;--line:#E6E4DC;
---mono:ui-monospace,"SF Mono",Menlo,monospace;--disp:-apple-system,"SF Pro Display",Helvetica,Arial,sans-serif;--body:-apple-system,"SF Pro Text",Helvetica,Arial,sans-serif}
-*{margin:0;padding:0;box-sizing:border-box}
-body{background:var(--paper);color:var(--ink);font-family:var(--body);font-size:14px;line-height:1.55}
-.wrap{max-width:1080px;margin:0 auto;padding:0 28px 64px}
-.topbar{display:flex;align-items:baseline;justify-content:space-between;padding:26px 0 16px;border-bottom:2px solid var(--ink)}
-.brand{font-family:var(--disp);font-weight:700;font-size:22px;color:#0a0a0a}
-.brand .logo{height:21px;width:auto;display:block}
-.callout b{font-family:var(--disp);display:block;margin-bottom:4px;font-size:13px}
-.brand small{display:block;font-family:var(--mono);font-weight:400;font-size:9.5px;letter-spacing:.14em;color:var(--gray);margin-top:2px}
-.scope{text-align:right;font-family:var(--mono);font-size:12px;color:var(--gray)} .scope b{color:var(--ink);font-weight:500}
-.exec{display:grid;grid-template-columns:repeat(5,1fr);border-bottom:1px solid var(--line)}
-.exec>div{padding:18px 14px 16px;border-right:1px solid var(--line)} .exec>div:last-child{border-right:none}
-.k-label{font-family:var(--mono);font-size:9.5px;text-transform:uppercase;letter-spacing:.11em;color:var(--gray);margin-bottom:7px}
-.k-big{font-family:var(--disp);font-weight:700;font-size:27px;line-height:1} .k-sub{font-size:11px;color:var(--gray);margin-top:6px}
-.ok{color:var(--teal)} .warn{color:var(--amber)} .bad{color:var(--red)}
-.unlock{margin-top:18px;background:var(--teal-soft);border:1px solid #CFE7E5;border-left:4px solid var(--teal);padding:14px 20px;font-size:13px}
-.unlock .utag{font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;color:var(--teal);display:block;margin-bottom:4px}
-section{margin-top:44px}
-.sec-tag{display:inline-block;font-family:var(--mono);font-size:10px;letter-spacing:.16em;padding:4px 12px;border-radius:3px;color:#fff;margin-bottom:10px}
-.s1{background:var(--ink)} .s2{background:var(--teal)} .s3{background:var(--amber)} .s4{background:#4a45ff} .s5{background:var(--gray)}
-h2{font-family:var(--disp);font-weight:700;font-size:18px;margin-bottom:4px} h3{font-family:var(--disp);font-weight:700;font-size:14px;margin:22px 0 4px}
-.h-sub{font-size:12px;color:var(--gray);margin-bottom:14px;max-width:680px}
-table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line)}
-th{white-space:nowrap;font-family:var(--mono);font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--gray);text-align:left;padding:9px 13px;border-bottom:1px solid var(--line);font-weight:500}
-td{padding:10px 11px;border-bottom:1px solid var(--line);vertical-align:middle} tr:last-child td{border-bottom:none}
-.num{font-family:var(--mono);font-size:12px} .toolname{font-weight:600}
-table.tools th,table.tools td{padding-left:6px;padding-right:6px} table.tools th{letter-spacing:0;font-size:9px}
-table.tools .toolname{min-width:130px} table.tools .pill{font-size:9px;padding:3px 6px;letter-spacing:0}
-.pill{white-space:nowrap;display:inline-block;font-family:var(--mono);font-size:10px;padding:3px 9px;border-radius:20px;font-weight:500}
-.pill.fixed{background:var(--teal-soft);color:var(--teal)} .pill.open{background:var(--red-soft);color:var(--red)} .pill.corp{background:#EEF0F5;color:var(--ink)}
-.cat{display:inline-block;padding:2px 8px;border-radius:4px;font-size:10px;font-family:var(--mono)}
-.cat.secret{background:var(--amber-soft);color:var(--amber);font-weight:500} .cat.pii{background:var(--teal-soft);color:var(--teal)}
-.callout{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--teal);padding:15px 20px;margin-top:20px;font-size:12.5px;max-width:780px}
-.callout p{margin:4px 0}
-.code{font-family:var(--mono);font-size:11px;line-height:1.75;background:#F7F7F3;border:1px solid var(--line);border-radius:6px;padding:12px 14px;white-space:pre-wrap;word-break:break-all}
-.foot{margin-top:28px;padding-top:13px;border-top:1px solid var(--line);font-family:var(--mono);font-size:9.5px;color:var(--gray);display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
-"""
+# The page's layout, words and colours: ONE file for the one-person report made
+# here and the team report made on omna.dev (open item 84). omna-website keeps
+# a byte-for-byte copy (src/content/report-template.html); change both together.
+_TEMPLATE = (Path(__file__).parent / "assets" / "report.html").read_text(encoding="utf-8")
+_REPORT_CSS = _TEMPLATE.split("<style>", 1)[1].split("</style>", 1)[0]
+_TAG = re.compile(r"\{\{\{(\w+)\}\}\}|\{\{([#^]?)(\w+)\}\}")
+
+
+def fill(template: str, *views: dict) -> str:
+    """Fill the layout with a view: the few rules of Mustache the page needs,
+    the same in omna-website's report-layout.ts. ``{{name}}`` is escaped,
+    ``{{{name}}}`` is not; ``{{#name}}…{{/name}}`` repeats for each item of a
+    list, or shows once for anything else that is not empty; ``{{^name}}…``
+    shows when it is empty. A name is looked up in the item first, then outside
+    it. A block never sits inside a block of the same name."""
+    def get(name: str):
+        for view in reversed(views):
+            if name in view:
+                return view[name]
+        return ""
+
+    out, pos = [], 0
+    while (m := _TAG.search(template, pos)) is not None:
+        out.append(template[pos:m.start()])
+        raw, kind, name = m.groups()
+        if raw:
+            out.append(str(get(raw)))
+            pos = m.end()
+        elif kind:
+            close = "{{/" + name + "}}"
+            stop = template.index(close, m.end())
+            inner, value = template[m.end():stop], get(name)
+            if kind == "^":
+                out.append("" if value else fill(inner, *views))
+            else:
+                for item in value if isinstance(value, list) else [value] if value else []:
+                    out.append(fill(inner, *views, item) if isinstance(item, dict) else fill(inner, *views))
+            pos = stop + len(close)
+        else:
+            out.append(html.escape(str(get(name))))
+            pos = m.end()
+    out.append(template[pos:])
+    return "".join(out)
 
 
 def _is_secret_kind(kind: str) -> bool:
@@ -760,7 +764,7 @@ def to_json(d: dict) -> str:
 # The Omna wordmark: Space Grotesk Bold (SIL Open Font Licence) letter outlines,
 # the gradient O 1.3x as on omna.dev — drawn, so the report needs no font or
 # internet (issue 10a: the system font drew the O wrong).
-LOGO_SVG = '<svg class=logo xmlns="http://www.w3.org/2000/svg" viewBox="0 -930 2926.8 950" role="img" aria-label="Omna"><defs><linearGradient id="omna-o" gradientUnits="userSpaceOnUse" x1="189.52" y1="806.96" x2="486.48" y2="-106.96"><stop offset="0%" stop-color="#2F5BFF"/><stop offset="46%" stop-color="#4A45FF"/><stop offset="100%" stop-color="#8636EF"/></linearGradient></defs><path transform="scale(1.3,-1.3)" d="M338 -14Q206 -14 128 58.5Q50 131 50 266V434Q50 569 128 641.5Q206 714 338 714Q470 714 548 641.5Q626 569 626 434V266Q626 131 548 58.5Q470 -14 338 -14ZM338 104Q412 104 453 147Q494 190 494 262V438Q494 510 453 553Q412 596 338 596Q265 596 223.5 553Q182 510 182 438V262Q182 190 223.5 147Q265 104 338 104Z" fill="url(#omna-o)"/><path transform="translate(878.8,0) scale(1,-1)" d="M70 0V496H194V442H212Q225 467 255 485.5Q285 504 334 504Q387 504 419 483.5Q451 463 468 430H486Q503 462 534 483Q565 504 622 504Q668 504 705.5 484.5Q743 465 765.5 425.5Q788 386 788 326V0H662V317Q662 358 641 378.5Q620 399 582 399Q539 399 515.5 371.5Q492 344 492 293V0H366V317Q366 358 345 378.5Q324 399 286 399Q243 399 219.5 371.5Q196 344 196 293V0Z" fill="#0a0a0a"/><path transform="translate(1732.8,0) scale(1,-1)" d="M70 0V496H194V431H212Q224 457 257 480.5Q290 504 357 504Q415 504 458.5 477.5Q502 451 526 404.5Q550 358 550 296V0H424V286Q424 342 396.5 370Q369 398 318 398Q260 398 228 359.5Q196 321 196 252V0Z" fill="#0a0a0a"/><path transform="translate(2348.8,0) scale(1,-1)" d="M224 -14Q171 -14 129 4.5Q87 23 62.5 58.5Q38 94 38 145Q38 196 62.5 230.5Q87 265 130.5 282.5Q174 300 230 300H366V328Q366 363 344 385.5Q322 408 274 408Q227 408 204 386.5Q181 365 174 331L58 370Q70 408 96.5 439.5Q123 471 167.5 490.5Q212 510 276 510Q374 510 431 461Q488 412 488 319V134Q488 104 516 104H556V0H472Q435 0 411 18Q387 36 387 66V67H368Q364 55 350 35.5Q336 16 306 1Q276 -14 224 -14ZM246 88Q299 88 332.5 117.5Q366 147 366 196V206H239Q204 206 184 191Q164 176 164 149Q164 122 185 105Q206 88 246 88Z" fill="#0a0a0a"/></svg>'
+LOGO_SVG = re.search(r"<svg class=logo.*?</svg>", _TEMPLATE).group(0)
 
 
 # ============================================================================
@@ -788,7 +792,9 @@ _UPPER = {"AWS", "API", "ID", "URL", "SSN", "JWT", "IBAN", "IP", "SSH", "GCP", "
           "HMAC", "SMTP", "GST", "PAN", "UPI", "IFSC", "TFN", "NHS", "SIN", "EIN", "ITIN"}
 
 _SITE_WORDS = {h: name for name, hosts in shared.EXTENSION_SITES.items() for h in hosts} | {
-    "api.anthropic.com": "Anthropic", "api.openai.com": "OpenAI", "generativelanguage.googleapis.com": "Gemini API"}
+    "api.anthropic.com": "Anthropic", "api.openai.com": "OpenAI", "generativelanguage.googleapis.com": "Gemini API",
+    # Grok's box on x.com: the Omna Chrome extension masks there (shared.json keeps x.com apart: no file handling).
+    "x.com": "Grok on X"}
 _APP_WORDS = {"claude": "Claude Code", "node": "Claude Code", "Google Chrome": "Chrome", "Arc": "Arc",
               "Google Chrome for Testing": "Chrome", "Google Chrome Canary": "Chrome",
               # Safari's own network process (WebKit), item 55.
@@ -801,14 +807,16 @@ _APP_WORDS = {"claude": "Claude Code", "node": "Claude Code", "Google Chrome": "
 def _site_words(host: str) -> str:
     """The AI product a web address belongs to, by name — never the raw address
     (owner item 39, 2026-12-09: "sdmntprcentralus.oaiusercontent.com" is
-    ChatGPT's file storage). Unknown → a plain "an AI service"."""
+    ChatGPT's file storage). A site Omna really does not know (open item 90:
+    one a person added with `omna hosts add`) keeps the plain "an AI service"."""
     if host in _SITE_WORDS:
         return _SITE_WORDS[host]
     from . import sites
     s = sites._site(host)
     if s is not None:
         return s.name
-    return next((name for h, name in _SITE_WORDS.items() if sites.on(host, h)), "an AI service")
+    named = {**sites.OTHER_SITES, **_SITE_WORDS}
+    return next((name for h, name in named.items() if sites.on(host, h)), "an AI service")
 
 
 def kind_words(kind: str) -> str:
@@ -841,25 +849,27 @@ _LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
 _CODING_TOOLS = ("Claude Code", "Codex", "Cursor", "VS Code")
 
 
-def app_words(raw: str | None) -> str | None:
-    """An app's name in plain words; None when Omna could not tell which app."""
+def app_words(raw: str | None, known_only: bool = False) -> str | None:
+    """An app's name in plain words; None when Omna could not tell which app.
+    ``known_only``: a name Omna does not know itself is never passed on (what a
+    computer sends its company, open item 85: a program's name can be a project's)."""
     raw = clean(raw or "")
     if not raw or raw == "unknown app":
         return None
     if raw in _APP_WORDS:
         return _APP_WORDS[raw]
-    if _BUNDLE_ID.fullmatch(raw):
+    if known_only or _BUNDLE_ID.fullmatch(raw):
         return UNNAMED_APP
     return raw
 
 
-def tool_words(r: dict) -> tuple[str, str]:
+def tool_words(r: dict, known_only: bool = False) -> tuple[str, str]:
     """(the AI tool, what checked it) for one record, in plain words."""
     host = str(r.get("host") or r.get("upstream") or r.get("site") or "")
     site = _site_words(host)
     if r.get("door") == "chrome":
         return f"{site} in Chrome", "Omna Chrome extension"
-    app = app_words(r.get("app"))
+    app = app_words(r.get("app"), known_only)
     if r.get("door", "api") == "api" or host in ("api.anthropic.com", "api.openai.com") or host in _LOCAL_HOSTS:
         if app is None and r.get("door", "api") != "api":
             return f"{site} (app not identified)", "Omna on this Mac"
@@ -876,7 +886,7 @@ def tool_words(r: dict) -> tuple[str, str]:
     return f"{site} in {app}", "Omna on this Mac"
 
 
-def plain(recs: list[dict], chain: tuple) -> dict:
+def plain(recs: list[dict], chain: tuple, known_only: bool = False) -> dict:
     """Every number of the exported report, from one pass (records in time order).
     A message is counted by the SAME rule as `omna status` and the menu bar
     (cli._is_message: no background pings, no empty or refused requests; an
@@ -896,7 +906,7 @@ def plain(recs: list[dict], chain: tuple) -> dict:
     refused: Counter = Counter()
     blocked = 0
     for r in recs:
-        tool, how = tool_words(r)
+        tool, how = tool_words(r, known_only)
         note = str(r.get("note") or "")
         if note == "tls-refused":
             app = app_words(r.get("app"))
@@ -1105,80 +1115,116 @@ def _example_rows(ex: dict | None) -> list[tuple[str, str]]:
 PERIOD_TITLE = {1: "Today", 7: "Last 7 days", 30: "Last 30 days"}
 
 
+# The laws page (open item 86). On since the owner's yes of 2026-12-30.
+# The lines only say "supports", never "compliant".
+LAWS_ON = True
+
+
+def laws_view(v: dict) -> dict:
+    """The laws page for a report whose numbers are in ``v``: every line names
+    numbers of this same report. The same file and rule as omna-website's team report."""
+    doc = json.loads((Path(__file__).parent / "assets" / "report-laws.json").read_text(encoding="utf-8"))
+    shown = {**{k: (label, v[k]) for k, label in doc["labels"].items()}, "proof": (v["proof_label"], v["proof_big"])}
+    return {"has_laws": True, "laws_words": doc["words"], "laws_limit": doc["limit"],
+            "laws": [{**law, "number": " · ".join(f"{shown[k][0]}: {shown[k][1]}" for k in law["numbers"])} for law in doc["laws"]]}
+
+
+def view(d: dict) -> dict:
+    """What the layout shows for this Mac: every word and number, ready to print."""
+    v = _view(d)
+    from . import stamp
+    if stamp.on():                                  # the outside stamp (open item 89)
+        v.update(stamps_view(stamp.summary(date.fromisoformat(str(d["since"])[:10]), date.today())))
+        v["trust"].insert(1, {"a": "Sent to DigiCert", "b": "Once a day, and for each report you save from the menu bar: one 32-byte code made from the records "
+                                                         "or the report file, and a random number. Nothing about you or this Mac. "
+                                                         "The same setting turns it off."})
+    if LAWS_ON:
+        v.update(laws_view(v))
+    return v
+
+
+def stamps_view(s: dict) -> dict:
+    """The outside stamps of the period, and the days that have none."""
+    days = s["days_without"]
+    return {"has_stamps": True,
+            "stamps_words": ("Once a day an independent time-stamping service signs a code made from the records, with the date. "
+                             "Only the code is sent. A record changed after its stamp no longer matches it, "
+                             "also when someone with this Mac's password made every record code again."),
+            "stamps": [{"day": x["day"], "n": x["n"], "at": str(x["at"]).replace("T", " ").replace("Z", " UTC"),
+                        "status": "AS STAMPED" if x["ok"] else "DOES NOT CHECK OUT", "pill": "fixed" if x["ok"] else "open"}
+                       for x in s["stamps"]],
+            "stamps_missing": (f"No stamp on {_n(len(days), 'day')}: {', '.join(days)}. "
+                               "No stamp was made on those days; the next stamp covers those records too.") if days else ""}
+
+
+def _view(d: dict) -> dict:
+    p = d["plain"]
+    period = PERIOD_TITLE.get(d["period_days"], f"Last {d['period_days']} days")
+    chain_ok = p["record_chain_intact"]
+    notes = _notes(d)
+    ex_rows = _example_rows(d.get("example"))
+    return {
+        "team": False,
+        "title": f"Omna Proof Report · This Mac · {period}",
+        "scope": "AI Protection Report · This Mac",
+        "period": f"{period} · {period_range(d)}",
+        "messages_checked": p["messages_checked"],
+        "messages_sub": f"in this period · {p['blocked']} blocked",
+        "fields_masked": p["fields_masked"],
+        "fields_sub": f"{_n(p['secrets'], 'secret')} · {_n(p['personal_details'], 'personal detail')} · every copy you sent",
+        "uploads_protected": p["uploads_protected"],
+        "uploads_sub": "files and pictures checked",
+        "sent_as_is": p["sent_as_is"],
+        "as_is_cls": "warn" if p["sent_as_is"] else "",
+        "as_is_sub": "you chose to, or Omna could not read it",
+        "proof_label": "Record chain",
+        "proof_big": "intact" if chain_ok else "BROKEN",
+        "proof_cls": "ok" if chain_ok else "bad",
+        "proof_sub": (f"{'all ' if p['records_on_this_mac'] != 1 else ''}{_n(p['records_on_this_mac'], 'record')} on this Mac"
+                      f"{', none changed' if chain_ok else ''}"
+                      + (f" · ⚠ {_n(p['records_not_written'], 'record')} could not be written"
+                         if p.get("records_not_written") else "")),
+        "summary": (f"{_n(p['messages_checked'], 'message')} went from this Mac to AI in this period{_blocked_words(p['blocked'])}. "
+                    f"Omna hid {_n(p['fields_masked'], 'private detail')} on this Mac before they were sent, "
+                    "and every message has a record."),
+        "tools": [{**t, "status": t["status"].upper(), "pill": _STATUS_PILL[t["status"]]} for t in p["tools"]],
+        "tools_none": "No AI messages in this period.",
+        "tools_words": "Every AI tool this Mac sent a message to in this period, and what checked it. Fields masked counts every copy you sent; what an AI tool sends again by itself is hidden too, but not counted.",
+        "catches_words": "Every copy you sent is counted. None of them left this Mac, so there is nothing to report as a leak.",
+        "trust_words": "The exact list of what Omna sends to omna.dev, and what never leaves this Mac.",
+        "catches": [{"kind": k["kind"], "cat": "secret" if k["category"] == "secret" else "pii",
+                     "cat_word": "SECRET" if k["category"] == "secret" else "PERSONAL", "fields_masked": k["fields_masked"]}
+                    for k in p["kinds"]],
+        "unread": [{"what": u["what"][0].upper() + u["what"][1:], "count": u["count"]} for u in p["sent_as_is_detail"]],
+        "unread_none": ("Nothing whole. One part was not checked: see Good to know." if p["partly_checked"]
+                        else "Nothing. Every message and file was read."),
+        "off_times": d.get("protection_off_times", 0),
+        "has_pauses": bool(d.get("pauses")),
+        "pauses": [{"how": x["how"], "start": x["start"] + (" (began " + x["began"] + ")" if x.get("began") else ""),
+                    "end": x["end"] or "not back on in this period",
+                    "long": _duration(x["seconds"]) if x["end"] else _so_far(x) or "—"} for x in d.get("pauses", [])],
+        "has_notes": bool(notes),
+        "notes": [{"text": n} for n in notes],
+        "has_example": bool(ex_rows),
+        "example": [{"a": a, "b": b} for a, b in ex_rows],
+        "trust": [
+            {"a": "Sent to omna.dev", "b": "Once a day: how many of each kind of private detail were hidden, plus a random install ID. "
+                                           "Counts only. Turn it off with <code>OMNA_NO_TELEMETRY=1</code>."},
+            {"a": "Only read, never sent", "b": 'Once a day Omna reads the newest version number from GitHub, so it can say '
+                                                '"Update available". Nothing about you or this Mac is sent. The same setting turns it off.'},
+            {"a": "Never leaves this Mac", "b": "Your messages and files, the hidden values themselves, the masked text, the AI's replies, "
+                                               "and the list that maps a stand-in back to its value."}],
+        "foot": [{"text": f"Omna {_public_version()} · masking engine (omna-pii-mask) {str(d['engine']).split('+')[0]}"},
+                 {"text": "made on this Mac · your messages never reach Omna"}, {"text": f"made {d['generated']}"}],
+    }
+
+
 def render_html(d: dict) -> str:
     """The Proof Report in the design of omna.dev/sample-report (owner decision
     16, 2026-12-07; issue 10, 2026-12-08): same look, plain words, this Mac's
-    real numbers. Team-only parts (machines, roster, alerts) wait for a team
-    client. Nothing here loads from the internet."""
-    e = html.escape
-    p = d["plain"]
-    period = PERIOD_TITLE.get(d["period_days"], f"Last {d['period_days']} days")
-    status = lambda t: f"<span class='pill {_STATUS_PILL[t['status']]}'>{e(t['status'].upper())}</span>"  # noqa: E731
-    tools = "".join(
-        f"<tr><td class=toolname>{e(t['tool'])}</td><td>{e(t['checked_by'])}</td><td class=num>{t['messages']}</td>"
-        f"<td class=num>{t['fields_masked']}</td><td class=num>{t['uploads_protected']}</td>"
-        f"<td class=num>{t['sent_as_is']}</td><td>{status(t)}</td></tr>" for t in p["tools"]
-    ) or "<tr><td colspan=7>No AI messages in this period.</td></tr>"
-    catches = "".join(
-        f"<tr><td>{e(k['kind'])}</td><td><span class='cat {'secret' if k['category'] == 'secret' else 'pii'}'>"
-        f"{'SECRET' if k['category'] == 'secret' else 'PERSONAL'}</span></td><td class=num>{k['fields_masked']}</td>"
-        f"<td><span class='pill fixed'>HIDDEN BEFORE SENDING</span></td></tr>" for k in p["kinds"]
-    ) or "<tr><td colspan=4>Nothing to hide in this period.</td></tr>"
-    unread = "".join(
-        f"<tr><td>{e(u['what'][0].upper() + u['what'][1:])}</td><td class=num>{u['count']}</td>"
-        f"<td><span class='pill open'>SENT AS-IS</span></td></tr>" for u in p["sent_as_is_detail"]
-    ) or ("<tr><td colspan=3>Nothing whole. One part was not checked: see Good to know.</td></tr>" if p["partly_checked"]
-          else "<tr><td colspan=3>Nothing. Every message and file was read.</td></tr>")
-    ex_rows = _example_rows(d.get("example"))
-    example = ("<table>" + "".join(f"<tr><th style='width:34%'>{e(a)}</th><td>{e(b)}</td></tr>" for a, b in ex_rows)
-               + "</table>") if ex_rows else "<p class=h-sub>No record with something hidden in this period yet.</p>"
-    notes = _notes(d)
-    pause_rows = "".join(
-        f"<tr><td>{e(p['how'])}</td><td class=num>{e(p['start'] + (' (began ' + p['began'] + ')' if p.get('began') else ''))}</td>"
-        f"<td class=num>{e(p['end'] or 'not back on in this period')}</td>"
-        f"<td>{e(_duration(p['seconds']) if p['end'] else _so_far(p) or '—')}</td></tr>"
-        for p in d.get("pauses", []))
-    pause_table = (
-        "<h3>Protection was off</h3><p class=h-sub>You paused or stopped Omna. While it was off, messages went to the AI as they were "
-        "and nothing was hidden. Each time is listed with when it began, when it ended and how long it lasted.</p>"
-        "<table><tr><th>How</th><th>Off from</th><th>Back on</th><th>How long</th></tr>" + pause_rows + "</table>"
-    ) if d.get("pauses") else ""
-    callout = (f"<div class=callout><b>Good to know</b>{''.join(f'<p>{e(n)}</p>' for n in notes)}</div>"
-               if notes else "")
-    chain_ok = p["record_chain_intact"]
-    return f"""<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Omna Proof Report · This Mac · {e(period)}</title><style>{_REPORT_CSS}</style></head><body><div class=wrap>
-<div class=topbar><div class=brand>{LOGO_SVG}<small>MASK IT. PROVE IT.</small></div>
-<div class=scope><b>AI Protection Report · This Mac</b><br>{e(period)} · {e(period_range(d))}</div></div>
-<div class=exec>
-<div><div class=k-label>AI messages checked</div><div class=k-big>{p['messages_checked']}</div><div class=k-sub>in this period · {p['blocked']} blocked</div></div>
-<div><div class=k-label>Fields masked</div><div class=k-big>{p['fields_masked']}</div><div class=k-sub>{_n(p['secrets'], 'secret')} · {_n(p['personal_details'], 'personal detail')} · every copy you sent</div></div>
-<div><div class=k-label>Uploads protected</div><div class=k-big>{p['uploads_protected']}</div><div class=k-sub>files and pictures checked</div></div>
-<div><div class=k-label>Sent as-is</div><div class="k-big {'warn' if p['sent_as_is'] else ''}">{p['sent_as_is']}</div><div class=k-sub>you chose to, or Omna could not read it</div></div>
-<div><div class=k-label>Record chain</div><div class="k-big {'ok' if chain_ok else 'bad'}">{'intact' if chain_ok else 'BROKEN'}</div><div class=k-sub>{'all ' if p['records_on_this_mac'] != 1 else ''}{_n(p['records_on_this_mac'], 'record')} on this Mac{', none changed' if chain_ok else ''}{f" · ⚠ {_n(p['records_not_written'], 'record')} could not be written" if p.get('records_not_written') else ''}</div></div>
-</div>
-<div class=unlock>{_n(p['messages_checked'], 'message')} went from this Mac to AI in this period{_blocked_words(p['blocked'])}. Omna hid {_n(p['fields_masked'], 'private detail')} on this Mac before they were sent, and every message has a record.</div>
-<section><span class="sec-tag s1">1 · SCAN — WHAT WE SEE</span><h2>AI app inventory</h2>
-<p class=h-sub>Every AI tool this Mac sent a message to in this period, and what checked it. Fields masked counts every copy you sent; what an AI tool sends again by itself is hidden too, but not counted.</p>
-<table class=tools><tr><th>Tool</th><th>Checked by</th><th>Messages</th><th>Fields masked</th><th>Uploads protected</th><th>Sent as-is</th><th>Status</th></tr>{tools}</table></section>
-<section><span class="sec-tag s2">2 · PROTECT — SAVES, NOT CITATIONS</span><h2>Catches</h2>
-<p class=h-sub>Every copy you sent is counted. None of them left this Mac, so there is nothing to report as a leak.</p>
-<table><tr><th>Kind</th><th>Category</th><th>Fields masked</th><th>Result</th></tr>{catches}</table>
-<h3>Sent as-is</h3><p class=h-sub>When Omna cannot read something, it does not pretend it was checked. Each of these went to the AI as it was, and its record says so.</p>
-<table><tr><th>What</th><th>Times</th><th>Status</th></tr>{unread}</table>
-{pause_table}{callout}</section>
-<section><span class="sec-tag s3">3 · PROVE — THE AUDIT TRAIL</span><h2>The trace — one record, in plain words</h2>
-<p class=h-sub>Every message has a record like this. Records keep counts only, never what you wrote. Each record is linked to the one before it, so a changed or deleted record shows. Check it yourself in Terminal: <code>omna log --verify</code>.</p>
-{example}</section>
-<section><span class="sec-tag s4">4 · TRUST — WHAT LEAVES THE DEVICE</span><h2>Don't take our word for it — check</h2>
-<p class=h-sub>The exact list of what Omna sends to omna.dev, and what never leaves this Mac.</p>
-<table><tr><th style='width:34%'>Sent to omna.dev</th><td>Once a day: how many of each kind of private detail were hidden, plus a random install ID. Counts only. Turn it off with <code>OMNA_NO_TELEMETRY=1</code>.</td></tr>
-<tr><th>Only read, never sent</th><td>Once a day Omna reads the newest version number from GitHub, so it can say "Update available". Nothing about you or this Mac is sent. The same setting turns it off.</td></tr>
-<tr><th>Never leaves this Mac</th><td>Your messages and files, the hidden values themselves, the masked text, the AI's replies, and the list that maps a stand-in back to its value.</td></tr></table></section>
-<section><span class="sec-tag s5">5 · SAVE — COMING LATER</span><h2>Token savings</h2>
-<p class=h-sub>Not part of this version. When it arrives, this section will show the saving.</p></section>
-<div class=foot><span>Omna {e(_public_version())} · masking engine (omna-pii-mask) {e(str(d['engine']).split('+')[0])}</span><span>made on this Mac · your messages never reach Omna</span><span>made {e(d['generated'])}</span></div>
-</div></body></html>"""
+    real numbers. The layout is the one a team's report uses (open item 84).
+    Nothing here loads from the internet."""
+    return fill(_TEMPLATE, view(d))
 
 
 def _public_version() -> str:

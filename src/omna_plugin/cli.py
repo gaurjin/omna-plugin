@@ -599,7 +599,7 @@ def cmd_stop(a) -> int:
     s = Screen()
     s.alarm("Omna is OFF.", "Nothing is masked.")
     s.under(("Browsers, desktop apps and Claude Code" if sys.platform == "darwin" else "Claude Code") + " now reach AI unmasked.",
-            "Other coding tools cannot connect until Omna is back on.")
+            ("The ChatGPT app and other" if _codex_in_chatgpt_app() else "Other") + " coding tools cannot connect until Omna is back on.")
     s.say("Turn it back on:  `omna start -d`").show()
     return 0
 
@@ -926,10 +926,9 @@ def _status_details(a) -> int:
         tools.append(("Omna Chrome extension", on,
                       f"version {h.get('extension_version') or '?'}" if on else "Quit Chrome and open it again.", None))
     if shutil.which("aider"):
-        ast = aider.status()
-        aw = ast["openai_base"] == f"{config.base_url(a.port)}/v1" or ast["anthropic_base"] == config.base_url(a.port)
-        tools.append(("aider", aw, "", "omna enable aider"))
-    if shutil.which("codex"):
+        why = aider.problem(a.port)
+        tools.append(("aider", not why, "" if why in (None, "Not set up.") else why.rstrip("."), "omna enable aider"))
+    if shutil.which("codex") or codex.detected():
         # Read the way Codex reads it (finding 8): our address at the top
         # level AND Codex on the built-in openai provider.
         xst = codex.status(codex.settings_file())
@@ -972,6 +971,8 @@ def _status_details(a) -> int:
     p = report.plain([x for x in todays if x.get("door") != "control"], (ok, total))
     s.topic("Records")
     s.under(f"{_count(total, 'record')} on {config.this_computer()}, none changed ✓" if ok else
+            # only the stand-in for missing newest records (open item 87): say that, not "number 451 of 450"
+            f"{msg[:1].upper()}{msg[1:]}. {_count(total, 'record')} left on {config.this_computer()}." if bad[0][0] > total else
             f"{len(bad)} of {_count(total, 'record')} don't check out (first: number {bad[0][0]}, {msg})")
     if receipts.missed():
         s.under(f"{_count(int(receipts.missed().get('n', 0)), 'record')} could not be written")
@@ -1426,10 +1427,9 @@ def cmd_status(a) -> int:
             wrong.append((app, f"Omna cannot check this app yet ({clean(h['deep_error'])}). The rest is not affected."))
             fixes.append(f"`omna capture app {_quoted(app)} --off`")
     if shutil.which("aider"):
-        ast = aider.status()
-        aw = ast["openai_base"] == f"{config.base_url(a.port)}/v1" or ast["anthropic_base"] == config.base_url(a.port)
-        good.append("aider") if aw else (wrong.append(("aider", "Not set up.")), fixes.append("`omna enable aider`"))
-    if shutil.which("codex"):
+        why = aider.problem(a.port)
+        good.append("aider") if not why else (wrong.append(("aider", why)), fixes.append("`omna enable aider`"))
+    if shutil.which("codex") or codex.detected():
         xst = codex.status(codex.settings_file())
         xw = xst["routed"] and xst["base_url"] == f"{config.base_url(a.port)}/v1"
         good.append("Codex") if xw else (wrong.append(("Codex", "Not set up.")), fixes.append("`omna enable codex`"))
@@ -1474,7 +1474,7 @@ def cmd_status(a) -> int:
             f"{_count(details, 'private detail')} {'was' if details == 1 else 'were'} hidden")
     total, bad = receipts.bad_receipts()
     gap = receipts.missed()
-    if not total and not gap:
+    if not total and not gap and not bad:
         s.under("Proof: nothing yet. Omna writes a record for every message.")
     else:
         s.under(f"Proof: {_count(total, 'record')} on {config.this_computer()}"
@@ -1483,7 +1483,10 @@ def cmd_status(a) -> int:
         n = int(gap.get("n", 0))
         s.note(f"{_count(n, 'record')} could not be written", f"The last time: {_when(gap.get('last', ''))}. Masking still works.",
                f"Check that this file can be written to: {_tilde(config.receipts_path())}")
-    if bad:
+    if bad and bad[0][0] > total:            # only the newest records are missing (open item 87)
+        msg = receipts.verify()[2]
+        s.note("Records are missing", f"{msg[:1].upper()}{msg[1:]}. Masking still works.", "See:  `omna log --verify`")
+    elif bad:
         s.note(f"{len(bad):,} of {_count(total, 'record')} don't check out",
                f"The first one: {_when(bad[0][1])}. All others do. Masking still works.")
     if not pol.reports_enabled:
@@ -1791,6 +1794,18 @@ def cmd_forget(a) -> int:
                 "Your records are not touched.")
 
 
+# The ChatGPT app reads Codex's settings only when it starts.
+REOPEN_CHATGPT = "Quit the ChatGPT app and reopen it."
+
+
+def _codex_in_chatgpt_app() -> bool:
+    """Omna's line is in Codex's settings and the ChatGPT app (which is Codex) is on this Mac."""
+    try:
+        return codex.APP.exists() and codex.status(codex.settings_file())["ours"]
+    except (OSError, ValueError):  # a settings file Omna cannot read never stops a screen
+        return False
+
+
 def _auto_wire_other_tools(port: int) -> None:
     """Wire aider and Codex CLI too, but only if they're actually installed —
     `omna init` shouldn't scatter config files for tools the person doesn't use.
@@ -1802,19 +1817,22 @@ def _auto_wire_other_tools(port: int) -> None:
             files = ([str(aider.conf_file())] if ch["openai_base"] else []) + ([str(aider.env_file())] if ch["anthropic_base"] else [])
             if files:
                 _one_line("ok", "aider is connected", f"Its settings: {', '.join(files)}")
+            if why := ch["problem"] or aider.problem(port):
+                _one_line("note", f"WARNING: aider is NOT protected. {why}")
         except OSError as e:
             _one_line("note", f"WARNING: aider could not be connected ({e}). Everything else continues.")
-    if shutil.which("codex"):
+    if shutil.which("codex") or codex.detected():
         try:
             ch = codex.init(codex.settings_file(), port)
             if ch["base_url"]:
-                _one_line("ok", "Codex is connected", f"Its settings: {codex.settings_file()}")
+                _one_line("ok", "Codex is connected", f"Its settings: {codex.settings_file()}"
+                          + (f"  {REOPEN_CHATGPT}" if codex.APP.exists() else ""))
             elif ch.get("problem"):
                 _one_line("note", f"WARNING: Codex was NOT connected. {ch['problem']}")
             xst = codex.status(codex.settings_file())
             if xst["base_url"] == f"{config.base_url(port)}/v1" and not xst["routed"]:
                 _one_line("note", f"WARNING: Codex is NOT protected. {xst['problem']}")
-        except OSError as e:
+        except (OSError, ValueError) as e:  # ValueError: the file is not UTF-8 text
             _one_line("note", f"WARNING: Codex could not be connected ({e}). Everything else continues.")
     if continue_dev.detected():
         try:
@@ -1865,14 +1883,12 @@ def _init(a) -> int:
     with _quiet_unless(details):
         _auto_wire_other_tools(a.port)
         _pair_chrome()
-    todo: list[str] = []
+    restart = False
     s = Screen(wrap=sys.stdout.isatty())
     if on_mac:
         from .mac import setup as mac_setup
 
         _system_door_on()
-        cert = config.ca_dir() / "mitmproxy-ca-cert.pem"
-        cert_before = cert.read_bytes() if cert.exists() else None
         if not details:
             _one_line("topic", "Omna needs your Mac password once, so it can check the messages going to AI.",
                       "See exactly what it runs:  `omna init --details`")
@@ -1898,11 +1914,9 @@ def _init(a) -> int:
         from .mac import browsers
 
         browsers.bring_back()       # item 77; a service that starts after this does it once more
-        todo += [f"Quit {app} and reopen it." for app in ("Chrome", *browsers.around())]
-        if cert.exists() and cert.read_bytes() != cert_before and _open_claude_code():
-            # Owner 2026-12-12: a Claude Code window open since before this
-            # certificate trusts only the old one, and refuses Omna until restarted.
-            todo.append("Restart your open Claude Code windows. (`claude --resume` keeps the chat)")
+        # An app or browser open since before this setup keeps its old connection (and
+        # an open Claude Code window trusts only the old certificate) until it restarts.
+        restart = True
         vs = res.get("vscode")
         if vs is not None:
             skip = vs.get("skipped")
@@ -1914,8 +1928,10 @@ def _init(a) -> int:
         # No system-wide setup (Linux, or --no-system): only the wired coding tools are covered (B26).
         s.ok("Omna is active for Claude Code and the other coding tools it found.",
              *(["The Mac-wide part was skipped, because you asked for that (--no-system)."] if a.no_system else []))
-    if todo:
-        s.topic(f"{'One thing' if len(todo) == 1 else 'A few things' if len(todo) > 2 else 'Two things'} to do once", *(f"{i}. {t}" for i, t in enumerate(todo, 1)))
+    if restart:
+        s.topic("To use Omna, restart your AI apps and browsers.")
+    elif _codex_in_chatgpt_app():
+        s.topic(f"To use Omna, {REOPEN_CHATGPT[0].lower()}{REOPEN_CHATGPT[1:]}")
     s.gap()
     s.commands([("omna status", "Is Omna on, and what is protected?"), ("omna uninstall", "Remove Omna. Dragging it to the Trash is not enough.")],
                indent=2)
@@ -2058,7 +2074,11 @@ def cmd_uninstall(a) -> int:
     ach = aider.uninstall()
     if ach["openai_base"] or ach["anthropic_base"]:
         done("aider settings put back", "")
-    if codex.uninstall(codex.settings_file())["base_url"]:
+    try:
+        codex_back = codex.uninstall(codex.settings_file())["base_url"]
+    except (OSError, ValueError):  # a settings file Omna cannot read never stops the uninstall
+        codex_back = False
+    if codex_back:
         done("Codex settings put back", "")
     if extension_auth.unregister():
         done("Link to Chrome removed", "")
@@ -2127,8 +2147,11 @@ def cmd_uninstall(a) -> int:
     if mac:
         s.topic("What stays", "One key and the last record's fingerprint, in your Keychain. If you install Omna again, your records continue from there.",
                 "Reports you saved yourself.")
-    if restart:
-        s.topic("One thing to do once", "Restart your open Claude Code windows.", "(`claude --resume` keeps the chat)")
+    # An open ChatGPT app still holds Omna's address, where nothing answers any more.
+    once = ((["Restart your open Claude Code windows.", "(`claude --resume` keeps the chat)"] if restart else [])
+            + ([REOPEN_CHATGPT] if codex_back and codex.APP.exists() else []))
+    if once:
+        s.topic("Two things to do once" if restart and len(once) == 3 else "One thing to do once", *once)
     if state == "removed":
         s.say("To come back any time:", f"`{COME_BACK}`")
         s.topic(f"Omna is removed from {place}.")
@@ -2214,11 +2237,11 @@ def _set_tool(a, state: str) -> int:
     elif a.tool in ("aider", "codex"):
         if state == "off":
             aider.uninstall() if a.tool == "aider" else codex.uninstall(codex.settings_file())
-        elif not shutil.which(a.tool):
+        elif not (shutil.which(a.tool) or a.tool == "codex" and codex.detected()):
             _say("bad", f"{a.tool} was not found on {config.this_computer()}", "Install it first, then:", f"    `omna enable {a.tool}`")
             return 1
         elif a.tool == "aider":
-            aider.init(a.port)
+            problem = aider.init(a.port)["problem"] or aider.problem(a.port)
         else:
             path = codex.settings_file()
             ch = codex.init(path, a.port)
@@ -2229,22 +2252,26 @@ def _set_tool(a, state: str) -> int:
         if state == "off":
             continue_dev.uninstall()
         elif continue_dev.detected():
-            continue_dev.init(a.port)
+            ch = continue_dev.init(a.port)
+            if not continue_dev.status()["wired"]:
+                problem = ch.get("skipped") or (f"No model in {_tilde(Path(continue_dev.config_file()))} goes through Omna. "
+                                                "Omna covers anthropic and openai models without an address (apiBase) of their own.")
         else:
             _say("bad", "Continue was not set up on this computer yet",
                  f"Its settings file is missing: {_tilde(Path(continue_dev.config_file()))}",
                  "Open Continue once (it makes that file itself), then:", "    `omna enable continue`")
             return 1
     when = _save_policy(pol, a)
+    reopen = [REOPEN_CHATGPT] if a.tool == "codex" and codex.APP.exists() else []
     if a.tool == NOTED_ONLY:
         _say("note", f"Saved: {a.tool} is {state.upper()}, but Omna does not cover it yet",
              "What you type there goes to the AI as it is, on or off.", when)
     elif problem:
-        _say("bad", "Codex is NOT protected", str(problem), when)
+        _say("bad", f"{'Codex' if a.tool == 'codex' else a.tool} is NOT protected", str(problem), when)
     elif state == "on":
-        _say("ok", f"{a.tool} is ON", "Omna hides private details in what it sends.", when)
+        _say("ok", f"{a.tool} is ON", "Omna hides private details in what it sends.", *reopen, when)
     else:
-        _say("off", f"{a.tool} is OFF", "Omna took its own settings out of it.", when, "", f"Turn it back on:  `omna enable {a.tool}`")
+        _say("off", f"{a.tool} is OFF", "Omna took its own settings out of it.", *reopen, when, "", f"Turn it back on:  `omna enable {a.tool}`")
     return 0
 
 
@@ -2336,7 +2363,11 @@ def _company_facts(s: Screen, d: dict) -> Screen:
             "and when it was last seen.",
             "Once an hour: how many of each kind Omna hid (like 12 emails), how many messages it blocked, "
             "and how often it was paused or stopped.",
+            *(["Also once an hour: which AI apps were used, by name (like ChatGPT in Chrome), and how many messages each "
+               "one got; how many uploads Omna checked; how many things went out as they were and why (like a PDF Omna "
+               "could not read); and how long Omna was off."] if company.more_facts() else []),
             "Omna's company service also gets a random ID and a public key for this computer, to know the counts are its own.",
+            "Never your messages, what Omna hid, your files or their names, or a web address." if company.more_facts() else
             "Never your messages, what Omna hid, your files or the websites you use.")
     s.topic("What your company decides here")
     s.under(*(company.decides() or ["Nothing yet. Your own settings apply."]))
@@ -2643,7 +2674,7 @@ def cmd_welcome(a) -> int:
     from . import smart as smart_models
     from . import welcome
 
-    welcome.show(MAIN_COMMANDS, mac=sys.platform == "darwin", chrome=a.chrome, claude_code=a.claude_code,
+    welcome.show(MAIN_COMMANDS, mac=sys.platform == "darwin", restart=a.restart,
                  new_window=a.new_window, smart=Policy.load().smart == "on",
                  privacy_filter=smart_models.PRIVACY_FILTER in smart_models.models_here())
     return 0
@@ -2843,8 +2874,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_port(s); s.set_defaults(fn=cmd_tls)
     s = sub.add_parser("version", help="Which version you have"); s.set_defaults(fn=cmd_version)
     s = sub.add_parser("welcome", help="The welcome screen from the install")
-    s.add_argument("--chrome", action="store_true", help="also say: quit Chrome and open it again")
-    s.add_argument("--claude-code", action="store_true", help="also say: restart your open Claude Code windows")
+    s.add_argument("--restart", action="store_true", help="also say: restart your AI apps and browsers")
     s.add_argument("--new-window", action="store_true", help="also say: open a new Terminal window first")
     s.set_defaults(fn=cmd_welcome)
     return p

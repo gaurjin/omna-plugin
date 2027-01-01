@@ -16,7 +16,7 @@ import zlib
 import httpx
 import pytest
 
-from omna_plugin import receipts
+from omna_plugin import picture, receipts
 from omna_plugin.engine import MaskingSession
 from omna_plugin.proxy import create_app
 from tests.test_proxy import Upstream
@@ -34,6 +34,7 @@ def png(w: int, h: int, seed: int) -> bytes:
 @pytest.fixture
 def api(tmp_path, monkeypatch):
     monkeypatch.setenv("OMNA_HOME", str(tmp_path))
+    monkeypatch.setattr(picture, "redact", lambda data, detect: None)   # a picture Omna cannot read (Linux, a rotated photo)
     up = Upstream()
     upc = httpx.AsyncClient(transport=httpx.ASGITransport(app=up.app))
     app = create_app(MaskingSession(), anthropic_upstream="http://anthropic.test", client=upc)

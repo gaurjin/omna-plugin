@@ -325,16 +325,65 @@ def _kinds(counts: dict[str, int]) -> dict[str, int]:
     return out
 
 
+# Open item 85: the fuller facts the team report needs, so it can show what the
+# one-person report shows. On since the owner's yes of 2026-12-30. The employee's
+# screen (`cli._company_facts`) and the privacy page say exactly what is sent.
+MORE_FACTS = True
+
+
+def more_facts() -> bool:
+    return MORE_FACTS
+
+
+def _facts(recs: list[dict], off_seconds: int) -> dict:
+    """One hour's fuller facts: the one-person report's own numbers (`report.plain`).
+    Names Omna knows itself only: never a web address, a file's name or a program's name.
+    shortcut: a message an agent works on across the turn of an hour counts in both hours;
+    count it once when a client's team report must match to the message."""
+    from . import report
+
+    p = report.plain([r for r in recs if r.get("note") not in report.CONTROL_NOTES], (True, 0), known_only=True)
+    return {"messages": p["messages_checked"], "uploads": p["uploads_protected"], "off_seconds": off_seconds,
+            "secrets": p["secrets"],
+            "as_is": {u["what"]: u["count"] for u in p["sent_as_is_detail"]},
+            "apps": [{"tool": t["tool"], "by": "chrome" if t["checked_by"] == "Omna Chrome extension" else "mac",
+                      "messages": t["messages"], "fields": t["fields_masked"], "uploads": t["uploads_protected"],
+                      "as_is": t["sent_as_is"]} for t in p["tools"]]}
+
+
+def _off_by_hour(control: list[dict], first: int, last: int, since: float) -> dict[int, int]:
+    """{hour: seconds protection was off in it}, from the pause / stop / back-on records."""
+    from . import report
+
+    lines = [(t, r) for r in control if (t := report._parse_ts(str(r.get("ts")))) is not None]
+    if not lines:
+        return {}
+    zone = lines[0][0].tzinfo
+    end = datetime.fromtimestamp((last + 1) * HOUR, zone)
+    out: dict[int, int] = {}
+    for p in report._off_periods(lines, datetime.fromtimestamp(max(since, first * HOUR), zone), end):
+        start = p["start"].timestamp()
+        stop = start + p["seconds"]
+        for hour in range(int(start // HOUR), int(max(start, stop - 1) // HOUR) + 1):
+            secs = int(min(stop, (hour + 1) * HOUR) - max(start, hour * HOUR))
+            if secs > 0 and first <= hour <= last:
+                out[hour] = out.get(hour, 0) + secs
+    return out
+
+
 def hour_counts(first: int, last: int, since: float) -> dict[int, dict]:
     """{hour: {"counts", "blocked", "pauses"}} for hours ``first``..``last`` (hours since 1970, UTC),
-    from this computer's own records made after ``since``. The same count as every Omna screen."""
+    from this computer's own records made after ``since``. The same count as every Omna screen.
+    With ``more_facts()`` each hour also holds ``facts`` (open item 85)."""
     from . import pause, receipts
 
     days = [datetime.fromtimestamp(t).date() for t in (first * HOUR, (last + 1) * HOUR)]
     by_hour: dict[int, list[dict]] = {}
+    control: list[dict] = []
     paused = False
     for at, rec in sorted(((_at(r), r) for r in receipts.tail(0, since=days[0], until=days[1])), key=lambda x: x[0] or 0):
         if (note := rec.get("note")) in pause.NOTES:
+            control.append(rec)
             again = paused and note == pause.NOTE_STOPPED      # `omna stop` during a Pause: one pause, as in the person's own report
             paused = note == pause.NOTE_PAUSED or again
             if again:
@@ -342,11 +391,14 @@ def hour_counts(first: int, last: int, since: float) -> dict[int, dict]:
         if at is not None and at >= since and first <= int(at // HOUR) <= last:
             by_hour.setdefault(int(at // HOUR), []).append(rec)
     out = {}
-    for hour, recs in by_hour.items():
+    off = _off_by_hour(control, first, last, since) if more_facts() else {}
+    for hour in sorted(set(by_hour) | set(off)):
+        recs = by_hour.get(hour, [])
         got = {"counts": _kinds(receipts.details_once(recs)), "blocked": sum(map(receipts.was_blocked, recs)),
                "pauses": sum(r.get("note") in (pause.NOTE_PAUSED, pause.NOTE_STOPPED) for r in recs)}
-        if any(got.values()):
-            out[hour] = got
+        facts = _facts(recs, off.get(hour, 0)) if more_facts() else None
+        if any(got.values()) or (facts and any(facts.values())):
+            out[hour] = {**got, "facts": facts} if facts else got
     return out
 
 

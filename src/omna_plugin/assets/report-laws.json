@@ -1,0 +1,84 @@
+{
+  "about": "The laws page of the report (open item 86), for the one-person report made by the curl command and the team report made on omna.dev. omna-website keeps a byte-for-byte copy (src/content/report-laws.json); change both together. Each line names the numbers of the same report that support it. Words to keep: 'supports'.",
+  "words": "Which numbers in this report support which rule. Each line points to a number shown above, in this same report.",
+  "limit": "This page is not legal advice and not a certificate. Omna supports these rules for what people send to AI; it does not make a company meet a rule by itself, and Omna holds no SOC 2 or ISO 27001 certificate of its own.",
+  "labels": {
+    "messages_checked": "AI messages checked",
+    "fields_masked": "Fields masked",
+    "uploads_protected": "Uploads protected",
+    "sent_as_is": "Sent as-is",
+    "off_times": "Times protection was off"
+  },
+  "laws": [
+    {
+      "rule": "SEC Regulation S-P · Safeguards Rule",
+      "where": "17 CFR 248.30(a)",
+      "asks": "Written policies and procedures that protect customer records and information against access or use by someone who should not have it.",
+      "does": "Hides customer details in messages and files on the computer, before they go to an AI service.",
+      "numbers": ["fields_masked", "uploads_protected", "messages_checked"]
+    },
+    {
+      "rule": "SEC Regulation S-P · Incident response and records",
+      "where": "17 CFR 248.30(a)(3) and (c), as amended in 2024",
+      "asks": "Find out when customer information went where it should not, respond to it, and keep written records.",
+      "does": "Keeps a record for every message it checks, and lists what went out as it was and when protection was off.",
+      "numbers": ["sent_as_is", "off_times", "proof"]
+    },
+    {
+      "rule": "HIPAA Privacy Rule · Minimum necessary",
+      "where": "45 CFR 164.502(b)",
+      "asks": "Use or share only as much health information as the task needs.",
+      "does": "Hides who the patient is before a message goes to AI. The medical facts stay, so the answer is still useful.",
+      "numbers": ["fields_masked"]
+    },
+    {
+      "rule": "HIPAA Security Rule · Audit controls",
+      "where": "45 CFR 164.312(b)",
+      "asks": "Record and examine activity in systems that hold or use health information.",
+      "does": "Writes one record per message checked: the time, the AI app, the kinds and counts. Never the message.",
+      "numbers": ["messages_checked", "proof"]
+    },
+    {
+      "rule": "GDPR · Data protection by design, security of processing",
+      "where": "Articles 25 and 32(1)(a)",
+      "asks": "Build protection into how personal data is handled, for example by replacing it with stand-ins.",
+      "does": "Replaces personal details with stand-ins before a message leaves the computer.",
+      "numbers": ["fields_masked", "uploads_protected"]
+    },
+    {
+      "rule": "GDPR · Accountability",
+      "where": "Article 5(2)",
+      "asks": "Be able to show that the rules for personal data are followed.",
+      "does": "This report, made from records that show when one was changed or deleted.",
+      "numbers": ["messages_checked", "sent_as_is", "proof"]
+    },
+    {
+      "rule": "SOC 2 · Information on the move",
+      "where": "Trust Services Criteria CC6.7",
+      "asks": "Limit where information may go, and protect it while it is sent.",
+      "does": "Checks what people send to AI and hides private details first.",
+      "numbers": ["messages_checked", "fields_masked", "uploads_protected"]
+    },
+    {
+      "rule": "SOC 2 · Watching for things that go wrong",
+      "where": "Trust Services Criteria CC7.2",
+      "asks": "Watch systems for events that could mean a control did not work.",
+      "does": "Lists every time something went out as it was, and every time protection was off.",
+      "numbers": ["sent_as_is", "off_times"]
+    },
+    {
+      "rule": "ISO/IEC 27001:2022 · Data masking and data leakage prevention",
+      "where": "Annex A 8.11 and 8.12",
+      "asks": "Mask data in line with the organisation's rules, and stop sensitive information leaving by systems that handle it.",
+      "does": "Masks private details in messages and uploads on their way to AI.",
+      "numbers": ["fields_masked", "uploads_protected", "sent_as_is"]
+    },
+    {
+      "rule": "ISO/IEC 27001:2022 · Logging",
+      "where": "Annex A 8.15",
+      "asks": "Produce, keep, protect and review logs of activity.",
+      "does": "Keeps linked records of every message checked; a changed or deleted record shows.",
+      "numbers": ["messages_checked", "proof"]
+    }
+  ]
+}

@@ -16,6 +16,24 @@ def test_init_creates_config_and_uninstall_reverts(tmp_path):
     assert "openai_base_url" not in p.read_text()
 
 
+def test_the_copy_of_codex_settings_is_as_private_as_the_file(tmp_path):
+    """Codex keeps its settings readable by the owner only (they can hold keys for
+    MCP servers). Omna's copy must not open them to the Mac's other accounts,
+    and a copy an older Omna left open is closed too."""
+    p = tmp_path / "config.toml"
+    p.write_text('model = "gpt-5"\n')
+    p.chmod(0o600)
+    codex.init(p, port=7799)
+    backup = p.with_name("config.toml.omna-backup")
+    assert backup.stat().st_mode & 0o777 == 0o600
+    backup.chmod(0o644)  # as Omna 1.24 left it
+    codex.init(p, port=7799)
+    assert backup.stat().st_mode & 0o777 == 0o600
+    p.chmod(0o644)  # the file opened up later: the copy with the old keys stays closed
+    codex.init(p, port=7799)
+    assert backup.stat().st_mode & 0o777 == 0o600
+
+
 def test_init_preserves_other_toml_content_and_backs_up(tmp_path):
     p = tmp_path / "config.toml"
     before = (

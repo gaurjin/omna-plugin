@@ -109,7 +109,7 @@ INIT_OK = """omna: Omna needs your Mac password once, to set up your Mac (`omna 
       ✓ Claude Code   ✓ Mac apps   ·  Chrome: quit and reopen it once
       The O icon in the menu bar shows what Omna hides.
       To remove Omna, type `omna uninstall` — not dragging the app to the Trash.
-      Restart your open Claude Code windows (`claude --resume` keeps the chat): they don't know Omna's new certificate yet.
+  To use Omna, restart your AI apps and browsers.
       Mac: WARNING — VS Code was NOT fully wired (settings.json unreadable); its AI chat may not be masked.
 Omna is active. Everything you send to an AI from this Mac is masked. `omna status` any time."""
 
@@ -139,10 +139,8 @@ def _install_with_init_saying(tmp_path, init_out: str, init_rc: int):
 def test_the_install_screen_shows_what_init_asks_the_person_to_do(tmp_path):
     rc, screen = _install_with_init_saying(tmp_path, INIT_OK, 0)
     assert rc == 0 and "Welcome to Omna." in screen
-    # Said once, by the welcome screen, under "Two things to do once".
-    assert "Two things to do once" in screen
-    assert screen.count("Restart your open Claude Code windows") == 1
-    assert screen.count("Quit Chrome and open it again.") == 1 and "quit and reopen it once" not in screen
+    # Said once, by the welcome screen.
+    assert screen.count("To use Omna, restart your AI apps and browsers.") == 1 and "quit and reopen it once" not in screen
     assert "VS Code was NOT fully wired" in screen
     assert "Installed 1 executable" not in screen          # the technical lines stay in the log
 
@@ -160,12 +158,10 @@ def test_without_a_terminal_one_clear_line_says_open_terminal_and_run_omna_init(
     assert not (tmp_path / ".omna" / "init.out").exists()
 
 
-def test_things_to_do_once_show_only_when_init_asked_for_them(tmp_path):
-    # An update: the certificate did not change, so no Claude Code restart is asked.
-    quiet = "\n".join(ln for ln in INIT_OK.splitlines() if "Restart your" not in ln)
+def test_the_restart_line_shows_only_when_init_asked_for_it(tmp_path):
+    quiet = "\n".join(ln for ln in INIT_OK.splitlines() if "To use Omna" not in ln)
     rc, screen = _install_with_init_saying(tmp_path, quiet, 0)
-    assert rc == 0 and "One thing to do once" in screen and "Quit Chrome and open it again." in screen
-    assert "Claude Code windows" not in screen
+    assert rc == 0 and "Welcome to Omna." in screen and "restart your AI apps" not in screen
 
 
 def test_an_init_crash_still_shows_the_log(tmp_path):

@@ -56,12 +56,13 @@ def test_times_sent_skips_older_records_of_the_same_stand_in(home):
                           "app": "Claude Code", "ts": f"2026-09-{day % 28 + 1:02d}T10:00:00+0000"})
     s = MaskingSession()
     s.mask_text("email john.smith@acme.com", style=TOKENS)
+    ts = _later(1)
     receipts.append({"tokens": ["EMAIL_1"], "upstream": "api.openai.com", "app": "aider",
-                      "ts": _later(1)})
+                      "ts": ts})
     mappings.invalidate_cache()
     r = mappings.snapshot(s)["rows"][0]
     assert r["times_sent"] == 1
-    assert r["last_sent"] == _later(1)
+    assert r["last_sent"] == ts
     assert r["providers"] == ["api.openai.com"]
     assert r["apps"] == ["aider"]
 
@@ -451,3 +452,23 @@ async def test_mappings_delete_ignores_non_object_json_body(app_env):
         r = await client.post("/omna/mappings/delete", headers=auth, json=payload)
         assert r.status_code == 200 and r.json() == {"ok": False}
     assert len(session.registry_rows()) == 1
+def test_sort_by_value_does_not_leak_order_until_reveal_all(home):
+    s = MaskingSession()
+    s.mask_text("middle@example.com", style=TOKENS)
+    s.mask_text("zeta@example.com", style=TOKENS)
+    s.mask_text("alpha@example.com", style=TOKENS)
+    mappings.invalidate_cache()
+
+    for direction in ("asc", "desc"):
+        created_order = [r["label"] for r in mappings.snapshot(s, sort="created", dir=direction)["rows"]]
+        hidden_value_order = [r["label"] for r in mappings.snapshot(s, sort="value", dir=direction)["rows"]]
+        single_reveal_order = [
+            r["label"] for r in mappings.snapshot(s, sort="value", dir=direction, reveal="EMAIL_1")["rows"]
+        ]
+        assert hidden_value_order == created_order
+        assert single_reveal_order == created_order
+
+    asc_revealed = [r["value"] for r in mappings.snapshot(s, sort="value", dir="asc", reveal="all")["rows"]]
+    desc_revealed = [r["value"] for r in mappings.snapshot(s, sort="value", dir="desc", reveal="all")["rows"]]
+    assert asc_revealed == ["alpha@example.com", "middle@example.com", "zeta@example.com"]
+    assert desc_revealed == ["zeta@example.com", "middle@example.com", "alpha@example.com"]

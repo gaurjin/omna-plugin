@@ -205,6 +205,34 @@ def load_anchor() -> str | None:
     return v if v and len(v) == 64 and all(c in "0123456789abcdef" for c in v) else None
 
 
+# The newest record's code and the number of records (open item 87), saved a
+# moment after each record is written. A record file that no longer holds that
+# record was cut short or replaced. `receipts` picks the account: a test copy
+# with its own OMNA_HOME gets its own, so it can never raise an alarm on the
+# real install.
+HEAD_ACCOUNT = "receipts-head"
+
+
+def save_head(n: int, last_hash: str, account: str = HEAD_ACCOUNT) -> bool:
+    if not keychain_supported() or not last_hash:
+        return False
+    try:
+        _kc_write(account, f"{int(n)}:{last_hash}")
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
+
+
+def load_head(account: str = HEAD_ACCOUNT) -> tuple[int, str] | None:
+    """(number of records, the newest record's code), or None."""
+    if not keychain_supported():
+        return None
+    n, _, h = (_kc_read(account) or "").partition(":")
+    if not n.isdigit() or len(h) != 64 or not all(c in "0123456789abcdef" for c in h):
+        return None
+    return int(n), h
+
+
 # ------------------------------------------------------------------- envelope
 def seal(data: dict, key: bytes) -> str:
     nonce = os.urandom(NONCE_BYTES)

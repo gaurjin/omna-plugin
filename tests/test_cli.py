@@ -146,10 +146,101 @@ def test_enable_aider_or_codex_refuses_when_not_on_path(monkeypatch, capsys):
     assert Policy.load().tools.get("codex") != "on"
 
 
+def test_codex_inside_the_chatgpt_app_is_connected_without_a_codex_command(monkeypatch, tmp_path, capsys):
+    """The ChatGPT app (26.1218) is Codex and adds no `codex` command: init, enable
+    and status must find it anyway."""
+    from omna_plugin import codex, config
+    app = tmp_path / "ChatGPT.app" / "codex-cli"
+    app.mkdir(parents=True)
+    monkeypatch.setattr("omna_plugin.cli.shutil.which", lambda name: None)
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: None)
+    monkeypatch.setattr("omna_plugin.codex.APP", app)
+    main(["status", "--details"])
+    line = " ".join(capsys.readouterr().out.split("Connected\n", 1)[1].split("\n\n", 1)[0].split())
+    assert "Codex Not connected" in line and "omna enable codex" in line, line
+    _cli_module._auto_wire_other_tools(config.DEFAULT_PORT)
+    out = capsys.readouterr().out
+    assert "Codex is connected" in out and "reopen" in out
+    assert codex.status(codex.settings_file())["routed"]
+    codex.uninstall(codex.settings_file())
+    assert main(["enable", "codex"]) == 0
+    assert codex.status(codex.settings_file())["base_url"] == f"{config.base_url(config.DEFAULT_PORT)}/v1"
+
+
+def test_every_screen_that_changes_codex_says_to_reopen_the_chatgpt_app(monkeypatch, tmp_path_factory, home, capsys):
+    """The ChatGPT app reads Codex's settings only when it starts: until it is quit and
+    reopened it sends unmasked (after enable) or to an address nobody answers (after
+    disable, stop, uninstall). Every one of those screens has to say so."""
+    from omna_plugin import codex, config
+    app = tmp_path_factory.mktemp("apps") / "ChatGPT.app" / "codex-cli"   # not in Omna's folder: uninstall deletes that
+    app.mkdir(parents=True)
+    monkeypatch.setattr("omna_plugin.cli.shutil.which", lambda name: None)
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: None)
+    monkeypatch.setattr("omna_plugin.codex.APP", app)
+    monkeypatch.setattr("sys.platform", "linux")       # no Mac-wide steps in a test
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    monkeypatch.setattr("os.kill", lambda pid, sig: (_ for _ in ()).throw(ProcessLookupError()))
+    reopen = "Quit the ChatGPT app and reopen it."
+
+    def screen(*words):
+        assert main(list(words)) == 0
+        return " ".join(capsys.readouterr().out.split())
+
+    assert reopen in screen("enable", "codex")
+    assert reopen in screen("disable", "codex")
+    # setup without the Mac-wide part shows no "restart your AI apps" line, so it says this one
+    out = screen("init", "--no-system")
+    assert "quit the ChatGPT app and reopen it" in out and codex.status(codex.settings_file())["ours"]
+    config.pid_path().write_text("4242")
+    assert "The ChatGPT app and other coding tools cannot connect until Omna is back on." in screen("stop")
+    out = screen("uninstall")
+    assert "Codex settings put back" in out and reopen in out
+
+
+def test_codex_settings_omna_cannot_read_never_stop_a_screen(monkeypatch, tmp_path_factory, home, capsys):
+    """Codex's settings file is not text Omna can read: `omna stop` still says that
+    Omna is OFF, and the setup and the uninstall still finish."""
+    from omna_plugin import codex, config
+    app = tmp_path_factory.mktemp("apps") / "ChatGPT.app" / "codex-cli"
+    app.mkdir(parents=True)
+    monkeypatch.setattr("omna_plugin.cli.shutil.which", lambda name: None)
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: None)
+    monkeypatch.setattr("omna_plugin.codex.APP", app)
+    monkeypatch.setattr("sys.platform", "linux")
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    monkeypatch.setattr("os.kill", lambda pid, sig: (_ for _ in ()).throw(ProcessLookupError()))
+    codex.settings_file().parent.mkdir(parents=True, exist_ok=True)
+    codex.settings_file().write_bytes(b'model = "\xff\xfe"\n')
+    assert main(["init", "--no-system"]) == 0
+    assert "Codex could not be connected" in capsys.readouterr().out
+    config.pid_path().write_text("4242")
+    assert main(["stop"]) == 0
+    assert "Omna is OFF. Nothing is masked." in " ".join(capsys.readouterr().out.split())
+    assert main(["uninstall"]) == 0
+
+
+def test_no_word_about_the_chatgpt_app_on_a_computer_without_it(monkeypatch, home, capsys):
+    from omna_plugin import config
+    monkeypatch.setattr("omna_plugin.cli.shutil.which", lambda name: "/usr/bin/codex" if name == "codex" else None)
+    monkeypatch.setattr("omna_plugin.cli._health", lambda port, **k: None)
+    monkeypatch.setattr("sys.platform", "linux")
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    monkeypatch.setattr("os.kill", lambda pid, sig: (_ for _ in ()).throw(ProcessLookupError()))
+    out = []
+    for words in (["enable", "codex"], ["init", "--no-system"], ["stop"], ["uninstall"]):
+        if words == ["stop"]:
+            config.pid_path().write_text("4242")
+        assert main(words) == 0
+        out.append(capsys.readouterr().out)
+    assert "ChatGPT app" not in "".join(out)
+    assert "Other coding tools cannot connect until Omna is back on." in " ".join(out[2].split())
+
+
 def test_enable_aider_and_codex_wire_when_on_path(monkeypatch):
     monkeypatch.setattr("omna_plugin.cli.shutil.which", lambda name: f"/usr/local/bin/{name}")
     calls = []
-    monkeypatch.setattr("omna_plugin.aider.init", lambda port: calls.append(("aider", port)))
+    monkeypatch.setattr("omna_plugin.aider.init", lambda port: calls.append(("aider", port)) or {"problem": None})
+    monkeypatch.setattr("omna_plugin.aider.problem", lambda port: None)
     monkeypatch.setattr("omna_plugin.codex.init", lambda path, port: calls.append(("codex", port)) or {"base_url": True})
     # `enable codex` reads Codex's config back to prove the wiring (finding 8);
     # never the real ~/.codex in a test.
@@ -162,6 +253,26 @@ def test_enable_aider_and_codex_wire_when_on_path(monkeypatch):
     assert ("codex", 7788) in calls
     assert Policy.load().tools["aider"] == "on"
     assert Policy.load().tools["codex"] == "on"
+
+
+def test_enable_continue_says_when_it_is_not_protected(monkeypatch, capsys, tmp_path):
+    from omna_plugin import continue_dev
+
+    conf = tmp_path / "config.yaml"
+    conf.write_text("models:\n  - name: Claude\n    provider: anthropic\n    apiBase: https://gateway.example.test\n")
+    monkeypatch.setattr(continue_dev, "config_file", lambda: conf)
+    monkeypatch.setattr("omna_plugin.cli.continue_dev.detected", lambda: True)
+    assert main(["enable", "continue"]) == 0
+    out = capsys.readouterr().out
+    assert "continue is NOT protected" in out and "is ON" not in out
+
+
+def test_enable_aider_says_when_it_is_not_protected(monkeypatch, capsys):
+    monkeypatch.setattr("omna_plugin.cli.shutil.which", lambda name: f"/usr/local/bin/{name}")
+    monkeypatch.setattr("omna_plugin.aider.init", lambda port: {"problem": "Omna cannot read your own address."})
+    assert main(["enable", "aider"]) == 0
+    out = capsys.readouterr().out
+    assert "aider is NOT protected" in out and "cannot read your own address" in out and "aider is ON" not in out
 
 
 def test_disable_aider_and_codex_always_runs_even_when_not_on_path(monkeypatch):
@@ -190,7 +301,8 @@ def test_enable_continue_refuses_when_not_detected(monkeypatch, capsys):
 def test_enable_continue_wires_when_detected(monkeypatch):
     monkeypatch.setattr("omna_plugin.cli.continue_dev.detected", lambda: True)
     calls = []
-    monkeypatch.setattr("omna_plugin.continue_dev.init", lambda port: calls.append(("continue", port)))
+    monkeypatch.setattr("omna_plugin.continue_dev.init", lambda port: calls.append(("continue", port)) or {})
+    monkeypatch.setattr("omna_plugin.continue_dev.status", lambda: {"wired": True})
 
     assert main(["enable", "continue"]) == 0
 
@@ -1768,36 +1880,27 @@ def test_status_waits_for_a_busy_copy_before_saying_not_running(monkeypatch):
     assert cli._health(7788) is None
 
 
-def test_init_with_a_new_certificate_says_to_restart_open_claude_code(monkeypatch, capsys, tmp_path):
-    """Owner 2026-12-12: `omna uninstall` then `omna init` made a NEW
-    certificate; the Claude Code windows already open trusted only the old one
-    and refused Omna (64 refusals) until restarted. init now says so."""
+def test_init_says_to_restart_ai_apps_and_browsers(monkeypatch, capsys, tmp_path):
+    """An app or browser open since before the setup keeps its old connection:
+    the ChatGPT app sends past Omna, an open Claude Code window refuses the new
+    certificate. One line says what to do, the same for every app."""
     monkeypatch.setattr("sys.platform", "darwin")
     monkeypatch.setenv("OMNA_HOME", str(tmp_path / ".omna"))
-    monkeypatch.setattr("omna_plugin.claude_code.init", lambda path, port=None, **k: {"backup": None})
-
-    def apply(api_port=None):
-        cert = tmp_path / ".omna" / "ca" / "mitmproxy-ca-cert.pem"
-        cert.parent.mkdir(parents=True, exist_ok=True)
-        cert.write_text("new")
-        return {"sudo_rc": 0}
-    monkeypatch.setattr("omna_plugin.mac.setup.apply", apply)
-    monkeypatch.setattr("omna_plugin.cli._open_claude_code", lambda: 2)
-    assert main(["init"]) == 0
-    assert "Restart your open Claude Code windows" in capsys.readouterr()[0]
-
-
-def test_init_keeping_the_same_certificate_says_nothing_extra(monkeypatch, capsys, tmp_path):
-    monkeypatch.setattr("sys.platform", "darwin")
-    monkeypatch.setenv("OMNA_HOME", str(tmp_path / ".omna"))
-    cert = tmp_path / ".omna" / "ca" / "mitmproxy-ca-cert.pem"
-    cert.parent.mkdir(parents=True)
-    cert.write_text("same")
     monkeypatch.setattr("omna_plugin.claude_code.init", lambda path, port=None, **k: {"backup": None})
     monkeypatch.setattr("omna_plugin.mac.setup.apply", lambda api_port=None: {"sudo_rc": 0})
-    monkeypatch.setattr("omna_plugin.cli._open_claude_code", lambda: 2, raising=False)
     assert main(["init"]) == 0
-    assert "Restart your open Claude Code" not in capsys.readouterr()[0]
+    out = capsys.readouterr()[0]
+    assert out.count("To use Omna, restart your AI apps and browsers.") == 1 and "to do once" not in out
+
+
+def test_init_whose_password_step_failed_does_not_ask_for_a_restart(monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr("sys.platform", "darwin")
+    monkeypatch.setenv("OMNA_HOME", str(tmp_path / ".omna"))
+    monkeypatch.setattr("omna_plugin.claude_code.init", lambda path, port=None, **k: {"backup": None})
+    monkeypatch.setattr("omna_plugin.mac.setup.apply", lambda api_port=None: {"sudo_rc": 1})
+    monkeypatch.setattr("omna_plugin.cli._mac_apps_route", lambda: None)
+    assert main(["init"]) == 1
+    assert "restart your AI apps" not in capsys.readouterr()[0]
 
 
 # ---- reviewer F07/F08 (2026-12-12): never point at a command that does not exist ----

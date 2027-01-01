@@ -39,7 +39,10 @@ def _never_touch_the_real_home_folder(monkeypatch, tmp_path_factory):
     would edit the developer's REAL files — one such test existed
     (found 2026-11-14 while checking that uninstall reverses everything).
     The whole suite now has a throwaway home folder."""
-    monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("HOME", str(home))
+    # The ChatGPT app on the developer's Mac must not make a test "find" Codex.
+    monkeypatch.setattr("omna_plugin.codex.APP", home / "no-chatgpt-app")
     # The smart models' old cache (smart.old_model_caches) follows HOME, or
     # XDG_CACHE_HOME when set: never let a test move the real one (item 48).
     monkeypatch.delenv("XDG_CACHE_HOME", raising=False)

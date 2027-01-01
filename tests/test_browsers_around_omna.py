@@ -200,7 +200,7 @@ def test_it_waits_until_the_old_helper_is_gone(mac, monkeypatch):
 
 
 @pytest.mark.parametrize("allowed", [True, False])
-def test_init_reconnects_and_asks_only_when_that_failed(mac, monkeypatch, capsys, allowed):
+def test_init_reconnects_and_asks_for_a_restart(mac, monkeypatch, capsys, allowed):
     def kill(pid, sig):
         if not allowed:
             raise PermissionError
@@ -210,7 +210,7 @@ def test_init_reconnects_and_asks_only_when_that_failed(mac, monkeypatch, capsys
     monkeypatch.setattr(cli, "_system_door_on", lambda: None)
     assert cli.main(["init"]) == 0
     out = capsys.readouterr().out
-    assert (10 in mac, "Quit Safari and reopen it." in out) == (not allowed, not allowed) and "Quit Chrome and reopen it." in out
+    assert (10 in mac) == (not allowed) and "To use Omna, restart your AI apps and browsers." in out
 
 
 def test_a_failed_password_step_reconnects_nothing(mac, monkeypatch):
