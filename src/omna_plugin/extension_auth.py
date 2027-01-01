@@ -112,7 +112,7 @@ def request_ok(ts: str | None, sig: str | None, method: str, path: str, body: by
     No secret on this machine yet means nobody can pass (fail closed)."""
     import time
     t = read_token()
-    if not (t and ts and sig and ts.isdigit()):
+    if not (t and ts and sig and ts.isascii() and ts.isdigit()):
         return False
     if abs((now if now is not None else time.time()) - int(ts)) > MAX_SKEW_S:
         return False
