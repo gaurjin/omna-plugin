@@ -167,3 +167,26 @@ def test_timed_pause_crossing_midnight_counts_exact_remaining_off_seconds(servic
     expected = int((t_pause + timedelta(seconds=3600)).timestamp() - h_next * 3600)
     assert got[h_next]["pauses"] == 0
     assert got[h_next]["facts"]["off_seconds"] == expected
+
+
+def test_a_pause_until_resumed_keeps_counting_its_time_off_after_three_days(service, monkeypatch):
+    """Open item 103: "Until resumed" on Monday morning; an hour on Thursday is still a whole hour off."""
+    from datetime import datetime
+    from omna_plugin import pause
+
+    monkeypatch.setattr(pause, "_mac_wide", lambda step: None)
+    monkeypatch.setattr(pause, "_claude_code", lambda step: None)
+    local_tz = datetime.now().astimezone().tzinfo
+    t_pause = datetime(2026, 8, 3, 10, 0, 0, tzinfo=local_tz)
+    h_later = int(datetime(2026, 8, 6, 15, 0, 0, tzinfo=local_tz).timestamp() // 3600)
+
+    pause.begin("menubar", now=t_pause.timestamp(), seconds=None)
+    for f in receipts.files():
+        f.unlink(missing_ok=True)
+    receipts._HEAD.clear()
+    receipts.append({"v": receipts.FORMAT, "product": "curl", "door": "control", "note": "protection-paused",
+                     "ts": t_pause.strftime("%Y-%m-%dT%H:%M:%S%z"), "finds": []})
+
+    got = company.hour_counts(h_later, h_later, 0)
+    assert got[h_later]["pauses"] == 0
+    assert got[h_later]["facts"]["off_seconds"] == 3600

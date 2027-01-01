@@ -379,6 +379,8 @@ def hour_counts(first: int, last: int, since: float) -> dict[int, dict]:
 
     days = [datetime.fromtimestamp(t).date() for t in (first * HOUR, (last + 1) * HOUR)]
     pad = timedelta(days=2)        # two days' room for timezone changes and midnight-crossing pauses
+    if live := pause.state():      # a pause that is still on: its start line is read however long ago it began
+        days[0] = min(days[0], datetime.fromtimestamp(live["since"]).date())
     by_hour: dict[int, list[dict]] = {}
     control: list[dict] = []
     paused = False
