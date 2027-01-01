@@ -607,3 +607,31 @@ def test_starting_values_of_the_wrong_kind_keep_the_new_rules(service):
 @pytest.mark.parametrize("said, minutes", [(5, 5), (0, 1), (9_999, 60), ("x", 5), (None, 5), ([], 5)])
 def test_the_service_cannot_stop_the_check_for_rules(said, minutes):
     assert company._minutes(said) == minutes
+
+
+def test_cross_timezone_receipts_are_not_dropped_by_hour_counts(service):
+    from datetime import datetime
+    from omna_plugin import receipts
+    cases = [
+        ("2026-12-28T23:30:00-1100", _sent("EMAIL", 2), {"EMAIL": 2}),
+        ("2026-12-30T01:30:00+1400", _sent("PHONE", 3), {"PHONE": 3}),
+    ]
+    for ts_str, sent, expected in cases:
+        receipts.append({"v": receipts.FORMAT, "product": "curl", "door": "api", "route": "/v1/messages",
+                         "host": "api.anthropic.com", "status": 200, "ts": ts_str, "finds": [], "sent": sent})
+        h = int(datetime.strptime(ts_str, "%Y-%m-%dT%H:%M:%S%z").timestamp() // 3600)
+        assert company.hour_counts(h, h, 0)[h]["counts"] == expected
+
+
+def test_midnight_crossing_stop_during_pause_is_not_double_counted(service):
+    from datetime import datetime
+    from omna_plugin import receipts
+    local_tz = datetime.now().astimezone().tzinfo
+    t_pause = datetime(2026, 12, 28, 23, 55, 0, tzinfo=local_tz)
+    t_stop = datetime(2026, 12, 29, 0, 45, 0, tzinfo=local_tz)
+    receipts.append({"v": receipts.FORMAT, "product": "curl", "door": "control", "note": "protection-paused",
+                     "ts": t_pause.strftime("%Y-%m-%dT%H:%M:%S%z"), "finds": []})
+    receipts.append({"v": receipts.FORMAT, "product": "curl", "door": "control", "note": "protection-stopped",
+                     "ts": t_stop.strftime("%Y-%m-%dT%H:%M:%S%z"), "finds": []})
+    h_stop = int(t_stop.timestamp() // 3600)
+    assert company.hour_counts(h_stop, h_stop, 0).get(h_stop, {}).get("pauses", 0) == 0
