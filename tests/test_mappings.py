@@ -439,3 +439,15 @@ async def test_deleting_while_the_page_reads_receipts_does_not_hold_up_masking(a
     finally:
         release.set()
     assert (await page).status_code == 200
+
+
+@pytest.mark.anyio
+async def test_mappings_delete_ignores_non_object_json_body(app_env):
+    session, client = app_env
+    session.mask_text("email john.smith@acme.com", style=TOKENS)
+    k = config.dashboard_token(create=True)
+    auth = {"authorization": f"Bearer {k}"}
+    for payload in ([1, 2], "EMAIL_1", True, 123):
+        r = await client.post("/omna/mappings/delete", headers=auth, json=payload)
+        assert r.status_code == 200 and r.json() == {"ok": False}
+    assert len(session.registry_rows()) == 1

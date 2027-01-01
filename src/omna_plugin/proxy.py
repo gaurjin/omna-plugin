@@ -746,7 +746,7 @@ def create_app(
             body = await request.json()
         except ValueError:
             body = {}
-        label = str((body or {}).get("label") or "")
+        label = str(body.get("label") or "") if isinstance(body, dict) else ""
         ok = bool(label) and session.delete_mapping(label)
         if ok:
             mappings.invalidate_cache()
