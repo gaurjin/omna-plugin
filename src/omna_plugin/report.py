@@ -592,7 +592,22 @@ _LEGACY_TZ_OFFSETS = {
     "BST": timedelta(hours=1),
     "CET": timedelta(hours=1),
     "CEST": timedelta(hours=2),
+    "EET": timedelta(hours=2),
+    "EEST": timedelta(hours=3),
     "JST": timedelta(hours=9),
+    "AEDT": timedelta(hours=11),
+    "AEST": timedelta(hours=10),
+    "ACDT": timedelta(hours=10, minutes=30),
+    "ACST": timedelta(hours=9, minutes=30),
+    "AWST": timedelta(hours=8),
+    "NZDT": timedelta(hours=13),
+    "NZST": timedelta(hours=12),
+    "HKT": timedelta(hours=8),
+    "SAST": timedelta(hours=2),
+    "PKT": timedelta(hours=5),
+    "AKST": timedelta(hours=-9),
+    "AKDT": timedelta(hours=-8),
+    "HST": timedelta(hours=-10),
 }
 _LEGACY_TS_RE = re.compile(
     r"(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)\s+([A-Za-z]+|[+-]\d{2}:?\d{2})"
@@ -682,10 +697,27 @@ def merge(shares: list[dict]) -> dict:
     latest: list[dict] = []
     for did, entries in by_device.items():
         if len({bool(s.get("generated_at")) for _, s in entries}) == 2:
-            # Made before and after an update to 1.21: an older export's zone may be misread, so
-            # compare the Mac's own clock (both have it), then the exact instant.
-            no_instant = datetime.min.replace(tzinfo=timezone.utc)
-            entries = [((str(s.get("generated") or "")[:16], ts if s.get("generated_at") else no_instant), s) for ts, s in entries]
+            # A daylight saving transition can move the local clock backwards. Use
+            # instants when the precise export confirms the displayed zone offset.
+            labels = [str(s.get("generated") or "") for _, s in entries]
+            matches = [_LEGACY_TS_RE.fullmatch(label) for label in labels]
+            known = all(m and m[3].upper() in _LEGACY_TZ_OFFSETS for m in matches)
+            try:
+                confirmed = known and all(
+                    0 <= (ts - _parse_share_ts({"generated": label})).total_seconds() < 60
+                    for (ts, s), label in zip(entries, labels) if s.get("generated_at")
+                )
+            except ValueError:
+                confirmed = False
+            if confirmed:
+                # A legacy label only has minute precision. Prefer the precise
+                # export when both resolve to the start of the same minute.
+                entries = [((ts, bool(s.get("generated_at"))), s) for ts, s in entries]
+            else:
+                # Older exports can use ambiguous zone names. Compare the Mac's
+                # own clock when the precise export cannot confirm the offset.
+                no_instant = datetime.min.replace(tzinfo=timezone.utc)
+                entries = [((str(s.get("generated") or "")[:16], ts if s.get("generated_at") else no_instant), s) for ts, s in entries]
         max_ts = max(ts for ts, _ in entries)
         at_max = [s for ts, s in entries if ts == max_ts]
         unique: dict[str, dict] = {}
