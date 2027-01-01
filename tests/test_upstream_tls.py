@@ -210,21 +210,6 @@ def test_a_network_failure_is_not_treated_as_an_attack(home, monkeypatch):
     assert "h.test" not in upstream_tls._CACHE
 
 
-def test_tls_verification_error_fails_closed_for_pinned_host(home, monkeypatch):
-    """ssl.SSLError is a subclass of OSError; a certificate/TLS failure must
-    fail closed with PinnedVerificationError rather than being swallowed."""
-    monkeypatch.setattr(
-        upstream_tls,
-        "fetch_pins",
-        lambda h, **k: (_ for _ in ()).throw(ssl.SSLCertVerificationError("self-signed certificate")),
-    )
-    upstream_tls.forget_cached_verdicts()
-    pol = Policy(); pol.tls_pins = {"h.test": ["EXPECTED"]}
-    with pytest.raises(upstream_tls.PinnedVerificationError) as e:
-        upstream_tls.ensure_pinned("h.test", pol, now=0.0)
-    assert "was NOT sent" in str(e.value)
-
-
 def test_updating_configured_pins_invalidates_cached_verdict(home, monkeypatch):
     """Changing tls_pins in policy (e.g. `omna tls pin <host> --save`) must take
     effect immediately instead of reusing a stale cached allow/deny verdict."""

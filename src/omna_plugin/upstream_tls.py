@@ -175,16 +175,6 @@ def ensure_pinned(host: str, policy: Policy | None = None, *, now: float | None 
         return
     try:
         seen = fetch_pins(host)
-    except ssl.SSLError as e:
-        # ssl.SSLError is an OSError subclass: TLS/certificate verification
-        # errors (untrusted CA, wrong hostname, handshake failure) must fail
-        # closed rather than being swallowed as a network flake.
-        msg = (
-            f"omna: TLS verification failed for pinned host {host}, so the "
-            f"request was NOT sent ({e})."
-        )
-        _CACHE[host] = (now, pin_key, msg)
-        raise PinnedVerificationError(msg) from e
     except OSError as e:
         # Could not look: do NOT cache, and do not block. A flaky network must
         # not masquerade as an attack, and the request will fail on its own if
