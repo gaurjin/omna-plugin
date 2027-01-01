@@ -23,7 +23,7 @@ import platform
 import secrets
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -378,10 +378,11 @@ def hour_counts(first: int, last: int, since: float) -> dict[int, dict]:
     from . import pause, receipts
 
     days = [datetime.fromtimestamp(t).date() for t in (first * HOUR, (last + 1) * HOUR)]
+    pad = timedelta(days=2)        # two days' room for timezone changes and midnight-crossing pauses
     by_hour: dict[int, list[dict]] = {}
     control: list[dict] = []
     paused = False
-    for at, rec in sorted(((_at(r), r) for r in receipts.tail(0, since=days[0], until=days[1])), key=lambda x: x[0] or 0):
+    for at, rec in sorted(((_at(r), r) for r in receipts.tail(0, since=days[0] - pad, until=days[1] + pad)), key=lambda x: x[0] or 0):
         if (note := rec.get("note")) in pause.NOTES:
             control.append(rec)
             again = paused and note == pause.NOTE_STOPPED      # `omna stop` during a Pause: one pause, as in the person's own report

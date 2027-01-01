@@ -120,3 +120,50 @@ def test_the_employees_screen_says_what_is_sent(service, monkeypatch, capsys):
     main(["enroll"])
     after = " ".join(capsys.readouterr().out.split())
     assert "which AI apps were used" in after and "how long Omna was off" in after
+
+
+def test_active_pause_crossing_midnight_counts_off_seconds_for_next_day_hour(service, monkeypatch):
+    from datetime import datetime
+    from omna_plugin import pause
+
+    monkeypatch.setattr(pause, "_mac_wide", lambda step: None)
+    monkeypatch.setattr(pause, "_claude_code", lambda step: None)
+    local_tz = datetime.now().astimezone().tzinfo
+    t_pause = datetime(2026, 12, 28, 23, 55, 0, tzinfo=local_tz)
+    t_next = datetime(2026, 12, 29, 0, 45, 0, tzinfo=local_tz)
+    h_next = int(t_next.timestamp() // 3600)
+
+    pause.begin("menubar", now=t_pause.timestamp(), seconds=None)
+    for f in receipts.files():
+        f.unlink(missing_ok=True)
+    receipts._HEAD.clear()
+    receipts.append({"v": receipts.FORMAT, "product": "curl", "door": "control", "note": "protection-paused",
+                     "ts": t_pause.strftime("%Y-%m-%dT%H:%M:%S%z"), "finds": []})
+
+    got = company.hour_counts(h_next, h_next, 0)
+    assert got[h_next]["pauses"] == 0
+    assert got[h_next]["facts"]["off_seconds"] == 3600
+
+
+def test_timed_pause_crossing_midnight_counts_exact_remaining_off_seconds(service, monkeypatch):
+    from datetime import datetime, timedelta
+    from omna_plugin import pause
+
+    monkeypatch.setattr(pause, "_mac_wide", lambda step: None)
+    monkeypatch.setattr(pause, "_claude_code", lambda step: None)
+    local_tz = datetime.now().astimezone().tzinfo
+    t_pause = datetime(2026, 12, 28, 23, 55, 0, tzinfo=local_tz)
+    t_next = datetime(2026, 12, 29, 0, 45, 0, tzinfo=local_tz)
+    h_next = int(t_next.timestamp() // 3600)
+
+    pause.begin("menubar", now=t_pause.timestamp(), seconds=3600)
+    for f in receipts.files():
+        f.unlink(missing_ok=True)
+    receipts._HEAD.clear()
+    receipts.append({"v": receipts.FORMAT, "product": "curl", "door": "control", "note": "protection-paused",
+                     "ts": t_pause.strftime("%Y-%m-%dT%H:%M:%S%z"), "finds": []})
+
+    got = company.hour_counts(h_next, h_next, 0)
+    expected = int((t_pause + timedelta(seconds=3600)).timestamp() - h_next * 3600)
+    assert got[h_next]["pauses"] == 0
+    assert got[h_next]["facts"]["off_seconds"] == expected
