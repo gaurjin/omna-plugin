@@ -211,6 +211,14 @@ def test_merge_selects_latest_same_minute_export_regardless_of_order():
     assert forward["company"]["requests"] == reverse["company"]["requests"] == 2
 
 
+def test_merge_mixed_exports_across_daylight_saving_fall_back():
+    earlier = _share(device="d1", generated="2026-11-01 01:55 EDT", requests=1)
+    later = _share(device="d1", generated="2026-11-01 01:05 EST",
+                   generated_at="2026-11-01T06:05:20Z", requests=2)
+    for exports in ([earlier, later], [later, earlier]):
+        assert report.merge(exports)["company"]["requests"] == 2
+
+
 def test_merge_compares_legacy_timestamps_across_timezones():
     ist_earlier = _share(device="d1", generated="2026-12-10 15:00 IST", requests=3)   # 09:30 UTC
     utc_later = _share(device="d1", generated="2026-12-10 10:00 UTC", requests=6)     # 10:00 UTC
