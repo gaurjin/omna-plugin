@@ -219,6 +219,26 @@ def test_merge_mixed_exports_across_daylight_saving_fall_back():
         assert report.merge(exports)["company"]["requests"] == 2
 
 
+@pytest.mark.parametrize(("daylight", "standard", "precise"), [
+    ("AEDT", "AEST", "2026-04-04T16:05:20Z"),
+    ("NZDT", "NZST", "2026-04-04T14:05:20Z"),
+])
+def test_merge_mixed_exports_across_oceania_fall_back(daylight, standard, precise):
+    earlier = _share(device="d1", generated=f"2026-04-05 02:55 {daylight}", requests=1)
+    later = _share(device="d1", generated=f"2026-04-05 02:05 {standard}",
+                   generated_at=precise, requests=2)
+    for exports in ([earlier, later], [later, earlier]):
+        assert report.merge(exports)["company"]["requests"] == 2
+
+
+def test_merge_legacy_export_can_be_newer_across_daylight_saving_fall_back():
+    earlier = _share(device="d1", generated="2026-11-01 01:55 EDT",
+                     generated_at="2026-11-01T05:55:30Z", requests=1)
+    later = _share(device="d1", generated="2026-11-01 01:30 EST", requests=2)
+    for exports in ([earlier, later], [later, earlier]):
+        assert report.merge(exports)["company"]["requests"] == 2
+
+
 def test_merge_compares_legacy_timestamps_across_timezones():
     ist_earlier = _share(device="d1", generated="2026-12-10 15:00 IST", requests=3)   # 09:30 UTC
     utc_later = _share(device="d1", generated="2026-12-10 10:00 UTC", requests=6)     # 10:00 UTC

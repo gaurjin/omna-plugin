@@ -592,7 +592,22 @@ _LEGACY_TZ_OFFSETS = {
     "BST": timedelta(hours=1),
     "CET": timedelta(hours=1),
     "CEST": timedelta(hours=2),
+    "EET": timedelta(hours=2),
+    "EEST": timedelta(hours=3),
     "JST": timedelta(hours=9),
+    "AEDT": timedelta(hours=11),
+    "AEST": timedelta(hours=10),
+    "ACDT": timedelta(hours=10, minutes=30),
+    "ACST": timedelta(hours=9, minutes=30),
+    "AWST": timedelta(hours=8),
+    "NZDT": timedelta(hours=13),
+    "NZST": timedelta(hours=12),
+    "HKT": timedelta(hours=8),
+    "SAST": timedelta(hours=2),
+    "PKT": timedelta(hours=5),
+    "AKST": timedelta(hours=-9),
+    "AKDT": timedelta(hours=-8),
+    "HST": timedelta(hours=-10),
 }
 _LEGACY_TS_RE = re.compile(
     r"(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)\s+([A-Za-z]+|[+-]\d{2}:?\d{2})"
