@@ -7,9 +7,8 @@
 // Usage: node leak_test.mjs <site> <chrome binary> <outfile>
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { PROFILE } from './profile.mjs';
 // Always invisible: an off-screen window still shows up on a second monitor and
 // in the Dock (owner, 2026-10-24). Hidden Chrome normally says "HeadlessChrome"
 // in its browser ID, which some sites (ChatGPT) refuse — so send the normal one.
@@ -34,7 +33,7 @@ const PORT = 9333;
 
 const chrome = spawn(CHROME, [
   `--remote-debugging-port=${PORT}`,
-  `--user-data-dir=${join(homedir(), '.omna-live-profile')}`,
+  `--user-data-dir=${PROFILE}`,
   '--proxy-server=http://127.0.0.1:7789',   // ONLY this browser goes through Omna
   '--ignore-certificate-errors',            // trust Omna's sandbox certificate in THIS browser only
   '--disable-extensions',                   // test the curl command alone

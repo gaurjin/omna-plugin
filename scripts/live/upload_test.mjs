@@ -6,9 +6,8 @@
 // Usage: node upload_test.mjs <site> <chrome binary> <file to attach> <outfile>
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { PROFILE } from './profile.mjs';
 // Always invisible: an off-screen window still shows up on a second monitor and
 // in the Dock (owner, 2026-10-24). Hidden Chrome normally says "HeadlessChrome"
 // in its browser ID, which some sites (ChatGPT) refuse — so send the normal one.
@@ -25,7 +24,7 @@ const FAKE_KEY = 'AKIA' + 'Q7WZ' + 'LMNO' + 'PS3X' + 'TUV2';
 const FAKE = ['jane.doe@example.com', '555-123-4567', FAKE_KEY];
 const PORT = 9334;
 const chrome = spawn(CHROME, [
-  `--remote-debugging-port=${PORT}`, `--user-data-dir=${join(homedir(), '.omna-live-profile')}`,
+  `--remote-debugging-port=${PORT}`, `--user-data-dir=${PROFILE}`,
   '--proxy-server=http://127.0.0.1:7789', '--ignore-certificate-errors', '--disable-extensions',
   '--headless=new', HUMAN_UA, '--window-size=1280,900', '--no-first-run', '--no-default-browser-check', 'about:blank',
 ], { stdio: 'ignore' });
